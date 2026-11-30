@@ -1,6 +1,7 @@
 using System.Security.Cryptography;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
+using Soc.Business.Models;
 using Soc.Data.Context;
 using Soc.Data.Entities;
 using static Soc.Business.Services.SocService;
@@ -11,7 +12,7 @@ public sealed class OrganizationService(SocDbContext db, SocService platform)
 {
     public async Task<List<Tenant>> Organizations(AppUser user)
     {
-        if (user.Role == "Beheerder")
+        if (user.Role == SocRoles.Beheerder)
         {
             return await db.Tenants.OrderBy(organization => organization.Name).ToListAsync();
         }
@@ -24,7 +25,7 @@ public sealed class OrganizationService(SocDbContext db, SocService platform)
     public async Task<Tenant> Organization(AppUser user, Guid id)
     {
         var tenant = await platform.Tenant(id);
-        Require(user.Role == "Beheerder" || tenant.IsActive && (await platform.Scopes(user, id)).Count > 0, "Klant niet gevonden.", 404);
+        Require(user.Role == SocRoles.Beheerder || tenant.IsActive && (await platform.Scopes(user, id)).Count > 0, "Klant niet gevonden.", 404);
         return tenant;
     }
     public async Task<Tenant> CreateOrganization(AppUser user, CreateOrganizationRequest input)

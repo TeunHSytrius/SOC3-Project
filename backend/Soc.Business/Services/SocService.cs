@@ -4,6 +4,7 @@ using System.Text;
 using System.Text.Json;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
+using Soc.Business.Models;
 using Soc.Data.Context;
 using Soc.Data.Entities;
 
@@ -24,7 +25,7 @@ public sealed partial class SocService
         this.config = config;
     }
 
-    internal static readonly string[] Roles = ["Analist", "Senior analist", "Beheerder", "Klant", "Accountmanager"];
+    internal static readonly string[] Roles = SocRoles.All;
     public static void Require(bool condition, string message = "Toegang geweigerd.", int status = 403)
     {
         if (!condition)
@@ -69,7 +70,7 @@ public sealed partial class SocService
 
     private bool NeedsTwoFactor(AppUser user)
     {
-        bool internalRole = user.Role is "Analist" or "Senior analist" or "Beheerder";
+        bool internalRole = SocRoles.InternalRoles.Contains(user.Role);
         if (user.TwoFactorEnabled || !internalRole)
         {
             return false;
