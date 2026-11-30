@@ -1,5 +1,6 @@
 import { useState } from 'react';
-import { PageHeader, Panel } from '../../components/Ui';
+import { Button, PageHeader, Panel } from '../../components/Ui';
+import { EmptyState, ErrorState } from '../../components/PageStates';
 import Pagination from '../../components/Pagination';
 import { usePagination } from '../../hooks/usePagination';
 import type { State } from '../../types/soc';
@@ -26,7 +27,13 @@ export default function DemoAlertsPage({ state, navigate }: DemoAlertsPageProps)
     ...DEFAULT_DEMO_ALERT_FILTERS,
   });
   const alerts = getDemoAlerts(state.orgs, state.org);
-  const matchingAlerts = filterAndSortDemoAlerts(alerts, searchQuery, filters);
+  // ISO dates (yyyy-mm-dd) compare correctly as strings.
+  const invalidDateRange = Boolean(
+    filters.startDate && filters.endDate && filters.startDate > filters.endDate,
+  );
+  const matchingAlerts = invalidDateRange
+    ? []
+    : filterAndSortDemoAlerts(alerts, searchQuery, filters);
   const pagination = usePagination(matchingAlerts, 12);
   const selectedAlert = alerts.find((alert) => alert.id === state.selected);
 
@@ -54,20 +61,52 @@ export default function DemoAlertsPage({ state, navigate }: DemoAlertsPageProps)
   return (
     <div className="fragment">
       <PageHeader title="Alerts" sub="Overzicht van beveiligingsmeldingen" />
-      <Panel title="Meldingen" sub={matchingAlerts.length + ' voorbeeldmeldingen'}>
+      <Panel
+        title="Meldingen"
+        sub={
+          invalidDateRange
+            ? 'Controleer de gekozen periode'
+            : matchingAlerts.length + ' voorbeeldmeldingen'
+        }
+      >
         <DemoAlertFilters
           search={searchQuery}
           filters={filters}
+          invalidDateRange={invalidDateRange}
           onSearchChange={handleSearchChange}
           onFiltersChange={handleFiltersChange}
           onClear={clearFilters}
         />
-        <DemoAlertTable
-          alerts={pagination.visibleRecords}
-          onOpen={(alertId) => navigate('alerts', alertId)}
-        />
-        {pagination.pageCount > 1 && (
-          <Pagination {...pagination} label="Voorbeeldmeldingen paginering" />
+        <p className="demo-visually-hidden" role="status" aria-live="polite">
+          {/* The invalid-range ErrorState already announces itself via role="alert". */}
+          {invalidDateRange ? '' : matchingAlerts.length + ' voorbeeldmeldingen gevonden'}
+        </p>
+        {invalidDateRange ? (
+          <ErrorState
+            title="Ongeldige periode"
+            description="De datum 'Ontvangen tot en met' mag niet vóór 'Ontvangen vanaf' liggen. Pas een van beide datums aan."
+          />
+        ) : matchingAlerts.length === 0 ? (
+          <EmptyState
+            title="Geen meldingen gevonden"
+            description={
+              alerts.length === 0
+                ? 'Er zijn geen voorbeeldmeldingen voor de gekozen klantcontext.'
+                : 'Geen voorbeeldmeldingen voldoen aan deze filters. Pas de filters aan of wis ze.'
+            }
+          >
+            {alerts.length > 0 && <Button onClick={clearFilters}>Filters wissen</Button>}
+          </EmptyState>
+        ) : (
+          <>
+            <DemoAlertTable
+              alerts={pagination.visibleRecords}
+              onOpen={(alertId) => navigate('alerts', alertId)}
+            />
+            {pagination.pageCount > 1 && (
+              <Pagination {...pagination} label="Voorbeeldmeldingen paginering" />
+            )}
+          </>
         )}
       </Panel>
     </div>

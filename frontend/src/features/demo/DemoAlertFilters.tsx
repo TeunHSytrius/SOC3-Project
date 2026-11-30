@@ -9,6 +9,7 @@ import {
 interface DemoAlertFiltersProps {
   search: string;
   filters: DemoAlertFilterValues;
+  invalidDateRange: boolean;
   onSearchChange: (value: string) => void;
   onFiltersChange: (changes: Partial<DemoAlertFilterValues>) => void;
   onClear: () => void;
@@ -17,13 +18,14 @@ interface DemoAlertFiltersProps {
 export default function DemoAlertFilters({
   search,
   filters,
+  invalidDateRange,
   onSearchChange,
   onFiltersChange,
   onClear,
 }: DemoAlertFiltersProps) {
   return (
-    <div className="filters">
-      <label className="field">
+    <div className="filters demo-alert-filters" role="group" aria-label="Meldingen filteren">
+      <label className="field demo-alert-filters__search">
         <span>Zoeken</span>
         <input
           type="search"
@@ -72,6 +74,7 @@ export default function DemoAlertFilters({
         <input
           type="date"
           value={filters.startDate}
+          aria-invalid={invalidDateRange}
           onChange={(event) => onFiltersChange({ startDate: event.target.value })}
         />
       </label>
@@ -81,6 +84,7 @@ export default function DemoAlertFilters({
         <input
           type="date"
           value={filters.endDate}
+          aria-invalid={invalidDateRange}
           onChange={(event) => onFiltersChange({ endDate: event.target.value })}
         />
       </label>
