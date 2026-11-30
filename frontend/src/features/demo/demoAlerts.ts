@@ -8,15 +8,19 @@ export interface DemoAlert {
   title: string;
   description: string;
   source: string;
-  priority: 'Kritiek' | 'Hoog' | 'Gemiddeld' | 'Laag';
+  priority: DemoAlertPriority;
   status: DemoAlertStatus;
   receivedAt: string;
   sourceIp: string;
 }
 
+// Ordered from highest to lowest; the priority sort relies on this order.
+export const demoAlertPriorities = Object.freeze(['Kritiek', 'Hoog', 'Gemiddeld', 'Laag'] as const);
+export type DemoAlertPriority = (typeof demoAlertPriorities)[number];
+
 // Subset of the backend AlertStatus enum (Soc.Data): Nieuw = New,
 // In beoordeling = UnderReview, Afgehandeld = Resolved.
-export const demoAlertStatuses = ['Nieuw', 'In beoordeling', 'Afgehandeld'] as const;
+export const demoAlertStatuses = Object.freeze(['Nieuw', 'In beoordeling', 'Afgehandeld'] as const);
 export type DemoAlertStatus = (typeof demoAlertStatuses)[number];
 
 // Fixed reference date keeps the demo reproducible; it is not the current date.

@@ -53,7 +53,6 @@
   overflow-wrap: anywhere;
 }
 
-/* Filter bar: even columns that wrap per breakpoint, button aligned with the inputs. */
 .filters.demo-alert-filters {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(170px, 1fr));

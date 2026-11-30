@@ -1,36 +1,36 @@
-import type { DemoAlert, DemoAlertStatus } from './demoAlerts';
+import {
+  demoAlertPriorities,
+  type DemoAlert,
+  type DemoAlertPriority,
+  type DemoAlertStatus,
+} from './demoAlerts';
 
 export type DemoAlertSortOrder = 'newest' | 'oldest' | 'priority';
 
 export interface DemoAlertFilterValues {
-  priority: '' | DemoAlert['priority'];
+  priority: '' | DemoAlertPriority;
   status: '' | DemoAlertStatus;
   startDate: string;
   endDate: string;
   sortOrder: DemoAlertSortOrder;
 }
 
-export const DEFAULT_DEMO_ALERT_FILTERS: DemoAlertFilterValues = {
+export const DEFAULT_DEMO_ALERT_FILTERS: Readonly<DemoAlertFilterValues> = Object.freeze({
   priority: '',
   status: '',
   startDate: '',
   endDate: '',
   sortOrder: 'newest',
-};
+});
 
-export const demoAlertPriorities: DemoAlert['priority'][] = [
-  'Kritiek',
-  'Hoog',
-  'Gemiddeld',
-  'Laag',
-];
+// ISO dates (yyyy-mm-dd) compare correctly as strings.
+export function isInvalidDateRange({ startDate, endDate }: DemoAlertFilterValues): boolean {
+  return Boolean(startDate && endDate && startDate > endDate);
+}
 
-const priorityRank: Record<DemoAlert['priority'], number> = {
-  Kritiek: 4,
-  Hoog: 3,
-  Gemiddeld: 2,
-  Laag: 1,
-};
+function priorityIndex(priority: DemoAlertPriority): number {
+  return demoAlertPriorities.indexOf(priority);
+}
 
 // Compare against the local calendar date, matching what the user sees in the table.
 function localDate(value: string): string {
@@ -76,9 +76,9 @@ export function filterAndSortDemoAlerts(
       }
 
       if (filters.sortOrder === 'priority') {
-        // Highest priority first; newest first within the same priority.
+        // Newest first within the same priority.
         return (
-          priorityRank[b.priority] - priorityRank[a.priority] || receivedTime(b) - receivedTime(a)
+          priorityIndex(a.priority) - priorityIndex(b.priority) || receivedTime(b) - receivedTime(a)
         );
       }
 

@@ -12,6 +12,7 @@ import { getDemoAlerts } from './demoAlerts';
 import {
   DEFAULT_DEMO_ALERT_FILTERS,
   filterAndSortDemoAlerts,
+  isInvalidDateRange,
   type DemoAlertFilterValues,
 } from './demoAlertFilterUtils';
 import './DemoAlerts.css';
@@ -27,17 +28,13 @@ export default function DemoAlertsPage({ state, navigate }: DemoAlertsPageProps)
     ...DEFAULT_DEMO_ALERT_FILTERS,
   });
   const alerts = getDemoAlerts(state.orgs, state.org);
-  // ISO dates (yyyy-mm-dd) compare correctly as strings.
-  const invalidDateRange = Boolean(
-    filters.startDate && filters.endDate && filters.startDate > filters.endDate,
-  );
+  const invalidDateRange = isInvalidDateRange(filters);
   const matchingAlerts = invalidDateRange
     ? []
     : filterAndSortDemoAlerts(alerts, searchQuery, filters);
   const pagination = usePagination(matchingAlerts, 12);
   const selectedAlert = alerts.find((alert) => alert.id === state.selected);
 
-  // Every filter or sort change starts again on page 1.
   function handleSearchChange(value: string) {
     setSearchQuery(value);
     pagination.setPage(1);

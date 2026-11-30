@@ -1,10 +1,6 @@
 import { Button } from '../../components/Ui';
-import { demoAlertStatuses } from './demoAlerts';
-import {
-  demoAlertPriorities,
-  type DemoAlertFilterValues,
-  type DemoAlertSortOrder,
-} from './demoAlertFilterUtils';
+import { demoAlertPriorities, demoAlertStatuses } from './demoAlerts';
+import type { DemoAlertFilterValues, DemoAlertSortOrder } from './demoAlertFilterUtils';
 
 interface DemoAlertFiltersProps {
   search: string;
