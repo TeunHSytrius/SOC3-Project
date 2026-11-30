@@ -4,6 +4,7 @@ import {
   type DemoAlertPriority,
   type DemoAlertStatus,
 } from './demoAlerts';
+import { localDate } from '../../utils/date';
 
 export type DemoAlertSortOrder = 'newest' | 'oldest' | 'priority';
 
@@ -30,16 +31,6 @@ export function isInvalidDateRange({ startDate, endDate }: DemoAlertFilterValues
 
 function priorityIndex(priority: DemoAlertPriority): number {
   return demoAlertPriorities.indexOf(priority);
-}
-
-// Compare against the local calendar date, matching what the user sees in the table.
-function localDate(value: string): string {
-  const date = new Date(value);
-  const year = date.getFullYear();
-  const month = String(date.getMonth() + 1).padStart(2, '0');
-  const day = String(date.getDate()).padStart(2, '0');
-
-  return `${year}-${month}-${day}`;
 }
 
 function receivedTime(alert: DemoAlert): number {

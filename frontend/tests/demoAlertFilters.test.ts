@@ -150,12 +150,17 @@ describe('getDemoAlerts', () => {
 
   test('skips inactive organizations and respects the selected organization', () => {
     const all = getDemoAlerts(organizations, '');
+    assert.equal(all.length, 16);
     assert.deepEqual([...new Set(all.map((item) => item.organizationId))], ['a', 'b']);
-    assert.ok(getDemoAlerts(organizations, 'b').every((item) => item.organizationId === 'b'));
+
+    const selected = getDemoAlerts(organizations, 'b');
+    assert.equal(selected.length, 8);
+    assert.ok(selected.every((item) => item.organizationId === 'b'));
   });
 
   test('stays recognizable as demo data and covers every status', () => {
     const all = getDemoAlerts(organizations, '');
+    assert.equal(all.length, 16);
     assert.ok(all.every((item) => item.number.startsWith('DEMO-')));
     assert.deepEqual(new Set(all.map((item) => item.status)), new Set(demoAlertStatuses));
   });
