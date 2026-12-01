@@ -299,7 +299,7 @@ Stop de ontwikkelprocessen met Ctrl+C. Stop eventueel SQL Server met `docker com
 | Schermen per functionaliteit | `frontend/src/features` |
 | Herbruikbare UI | `frontend/src/components` |
 | API-verzoeken en types | `frontend/src/services` en `frontend/src/types` |
-| Tests | `backend/Soc.Tests` en `tests/smoke.mjs` |
+| Tests | `backend/Soc.Tests`, `frontend/tests` en `tests/smoke.mjs` |
 
 Lees eerst de bijbehorende Trello-story, FO/TO en bestaande implementatie. Volg bestaande patterns voor controllers, services, dependency injection, datatoegang en frontendcomponenten. Voeg geen tweede datamodel of losse databaseverbinding toe zonder teamafspraak. De backend bepaalt de toegangsrechten; de frontend mag niet rechtstreeks met SQL communiceren.
 
@@ -397,7 +397,9 @@ SOC3-Project/
 │   │   ├── features/       Schermen per functionaliteit
 │   │   ├── hooks/          Herbruikbare React-logica
 │   │   ├── services/       API- en sessieverzoeken
-│   │   └── types/          TypeScript-types
+│   │   ├── types/          TypeScript-types
+│   │   └── utils/          Gedeelde hulpfuncties
+│   ├── tests/              Frontend-unittests (npm test)
 │   ├── .nvmrc
 │   ├── package.json
 │   └── package-lock.json
@@ -595,10 +597,13 @@ cd frontend
 npm ci
 npm run build
 npm run format:check
+npm test
 cd ..
 ```
 
 De build voert TypeScript-controle en Vite-build uit. Voor opmaak is Prettier geconfigureerd; er bestaat momenteel geen npm-script voor linting. Gebruik `npm run format` alleen voor bewuste opmaakwijzigingen en controleer de diff.
+
+De frontend-unittests staan in `frontend/tests/` als `*.test.ts`-bestanden en testen pure functies, zoals filter- en sorteerlogica, rechtstreeks op de productiecode. `npm test` draait ze met de ingebouwde testrunner van Node.js, zonder extra dependencies. Hiervoor is Node.js 24 nodig (zie `frontend/.nvmrc`), omdat Node vanaf 22.18 TypeScript zelf kan lezen. `frontend/tests/resolve-ts.mjs` zorgt ervoor dat imports zonder `.ts`-extensie net als in Vite worden gevonden. Met `npm test -- --test-name-pattern="sorts"` draai je alleen tests waarvan de naam het opgegeven woord bevat. De frontendtests draaien nog niet in CI.
 
 ### 7.3 Integratie- en smoketest
 

@@ -1,12 +1,20 @@
 import { useState } from 'react';
-import { PageHeader, Panel } from '../../components/Ui';
+import { Button, PageHeader, Panel } from '../../components/Ui';
+import { EmptyState, ErrorState } from '../../components/PageStates';
 import Pagination from '../../components/Pagination';
 import { usePagination } from '../../hooks/usePagination';
 import type { State } from '../../types/soc';
 import type { Navigate } from '../../types/workspace';
 import DemoAlertDetails from './DemoAlertDetails';
+import DemoAlertFilters from './DemoAlertFilters';
 import DemoAlertTable from './DemoAlertTable';
 import { getDemoAlerts } from './demoAlerts';
+import {
+  DEFAULT_DEMO_ALERT_FILTERS,
+  filterAndSortDemoAlerts,
+  isInvalidDateRange,
+  type DemoAlertFilterValues,
+} from './demoAlertFilterUtils';
 import './DemoAlerts.css';
 
 interface DemoAlertsPageProps {
@@ -16,20 +24,32 @@ interface DemoAlertsPageProps {
 
 export default function DemoAlertsPage({ state, navigate }: DemoAlertsPageProps) {
   const [searchQuery, setSearchQuery] = useState('');
-  const [selectedPriority, setSelectedPriority] = useState('');
-  const alerts = getDemoAlerts(state.orgs, state.org);
-  const normalizedQuery = searchQuery.trim().toLowerCase();
-  const matchingAlerts = alerts.filter((alert) => {
-    const searchableValues = [alert.number, alert.title, alert.organizationName, alert.source];
-    const matchesQuery = searchableValues.some((value) =>
-      value.toLowerCase().includes(normalizedQuery),
-    );
-    const matchesPriority = !selectedPriority || alert.priority === selectedPriority;
-
-    return matchesQuery && matchesPriority;
+  const [filters, setFilters] = useState<DemoAlertFilterValues>({
+    ...DEFAULT_DEMO_ALERT_FILTERS,
   });
+  const alerts = getDemoAlerts(state.orgs, state.org);
+  const invalidDateRange = isInvalidDateRange(filters);
+  const matchingAlerts = invalidDateRange
+    ? []
+    : filterAndSortDemoAlerts(alerts, searchQuery, filters);
   const pagination = usePagination(matchingAlerts, 12);
   const selectedAlert = alerts.find((alert) => alert.id === state.selected);
+
+  function handleSearchChange(value: string) {
+    setSearchQuery(value);
+    pagination.setPage(1);
+  }
+
+  function handleFiltersChange(changes: Partial<DemoAlertFilterValues>) {
+    setFilters((current) => ({ ...current, ...changes }));
+    pagination.setPage(1);
+  }
+
+  function clearFilters() {
+    setSearchQuery('');
+    setFilters({ ...DEFAULT_DEMO_ALERT_FILTERS });
+    pagination.setPage(1);
+  }
 
   if (selectedAlert) {
     return <DemoAlertDetails alert={selectedAlert} onBack={() => navigate('alerts')} />;
@@ -38,38 +58,52 @@ export default function DemoAlertsPage({ state, navigate }: DemoAlertsPageProps)
   return (
     <div className="fragment">
       <PageHeader title="Alerts" sub="Overzicht van beveiligingsmeldingen" />
-      <Panel title="Meldingen" sub={matchingAlerts.length + ' voorbeeldmeldingen'}>
-        <div className="filters">
-          <input
-            aria-label="Zoek meldingen"
-            placeholder="Zoek titel, klant of bron"
-            value={searchQuery}
-            onChange={(event) => {
-              setSearchQuery(event.target.value);
-              pagination.setPage(1);
-            }}
-          />
-          <select
-            aria-label="Prioriteit"
-            value={selectedPriority}
-            onChange={(event) => {
-              setSelectedPriority(event.target.value);
-              pagination.setPage(1);
-            }}
-          >
-            <option value="">Alle prioriteiten</option>
-            <option>Kritiek</option>
-            <option>Hoog</option>
-            <option>Gemiddeld</option>
-            <option>Laag</option>
-          </select>
-        </div>
-        <DemoAlertTable
-          alerts={pagination.visibleRecords}
-          onOpen={(alertId) => navigate('alerts', alertId)}
+      <Panel
+        title="Meldingen"
+        sub={
+          invalidDateRange
+            ? 'Controleer de gekozen periode'
+            : matchingAlerts.length + ' voorbeeldmeldingen'
+        }
+      >
+        <DemoAlertFilters
+          search={searchQuery}
+          filters={filters}
+          invalidDateRange={invalidDateRange}
+          onSearchChange={handleSearchChange}
+          onFiltersChange={handleFiltersChange}
+          onClear={clearFilters}
         />
-        {pagination.pageCount > 1 && (
-          <Pagination {...pagination} label="Voorbeeldmeldingen paginering" />
+        <p className="demo-visually-hidden" role="status" aria-live="polite">
+          {/* The invalid-range ErrorState already announces itself via role="alert". */}
+          {invalidDateRange ? '' : matchingAlerts.length + ' voorbeeldmeldingen gevonden'}
+        </p>
+        {invalidDateRange ? (
+          <ErrorState
+            title="Ongeldige periode"
+            description="De datum 'Ontvangen tot en met' mag niet vóór 'Ontvangen vanaf' liggen. Pas een van beide datums aan."
+          />
+        ) : matchingAlerts.length === 0 ? (
+          <EmptyState
+            title="Geen meldingen gevonden"
+            description={
+              alerts.length === 0
+                ? 'Er zijn geen voorbeeldmeldingen voor de gekozen klantcontext.'
+                : 'Geen voorbeeldmeldingen voldoen aan deze filters. Pas de filters aan of wis ze.'
+            }
+          >
+            {alerts.length > 0 && <Button onClick={clearFilters}>Filters wissen</Button>}
+          </EmptyState>
+        ) : (
+          <>
+            <DemoAlertTable
+              alerts={pagination.visibleRecords}
+              onOpen={(alertId) => navigate('alerts', alertId)}
+            />
+            {pagination.pageCount > 1 && (
+              <Pagination {...pagination} label="Voorbeeldmeldingen paginering" />
+            )}
+          </>
         )}
       </Panel>
     </div>
