@@ -1,6 +1,4 @@
 using Microsoft.Extensions.Configuration;
-using System.Security.Cryptography;
-using System.Text;
 using System.Text.Json;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
@@ -58,7 +56,6 @@ public sealed partial class SocService
         return priority;
     }
 
-    internal static string Hash(string key) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(key)));
     internal const int DefaultResponseMinutes = 60;
     internal static int SlaMinutes(int? minutes)
     {
