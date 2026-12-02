@@ -201,7 +201,7 @@ if (demo)
             app.Logger.LogInformation("SOC-demo gereed.");
             break;
         }
-        catch (Microsoft.Data.SqlClient.SqlException ex) when (attempt < 30 && ex.Number is -2 or 53 or 64 or 233 or 258 or 10053 or 10054 or 10061 or 11001)
+        catch (Microsoft.Data.SqlClient.SqlException ex) when (attempt < 30 && ex.Number is -2 or 53 or 64 or 233 or 258 or 10053 or 10054 or 10060 or 10061 or 11001)
         {
             app.Logger.LogWarning("SQL Server niet bereikbaar (poging {Attempt}/30, SQL-code {Code}).", attempt, ex.Number);
             await Task.Delay(3000);
