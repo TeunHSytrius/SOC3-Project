@@ -1,3 +1,4 @@
+
 using Soc.Api.Diagnostics;
 using Microsoft.AspNetCore.Antiforgery;
 using Microsoft.AspNetCore.RateLimiting;
@@ -88,6 +89,7 @@ builder.Services.AddScoped<SocService>();
 builder.Services.AddScoped<OrganizationService>();
 builder.Services.AddScoped<AdministrationService>();
 builder.Services.AddScoped<UserManagementService>();
+builder.Services.AddScoped<ApiKeyService>();
 builder.Services.AddSingleton<ApiErrorLog>();
 var app = builder.Build();
 app.UseMiddleware<ApiErrorMiddleware>();
@@ -199,7 +201,7 @@ if (demo)
             app.Logger.LogInformation("SOC-demo gereed.");
             break;
         }
-        catch (Microsoft.Data.SqlClient.SqlException ex) when (attempt < 30 && ex.Number is -2 or 53 or 64 or 233 or 258 or 10053 or 10054 or 10060 or 10061 or 11001)
+        catch (Microsoft.Data.SqlClient.SqlException ex) when (attempt < 30 && ex.Number is -2 or 53 or 64 or 233 or 258 or 10053 or 10054 or 10061 or 11001)
         {
             app.Logger.LogWarning("SQL Server niet bereikbaar (poging {Attempt}/30, SQL-code {Code}).", attempt, ex.Number);
             await Task.Delay(3000);
