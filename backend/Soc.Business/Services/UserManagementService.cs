@@ -57,7 +57,7 @@ public sealed class UserManagementService(SocDbContext db, UserManager<AppUser> 
         var result = await users.CreateAsync(account, RequiredPassword(input.Password));
         Require(result.Succeeded, string.Join(" ", result.Errors.Select(error => error.Description)), 400);
         await platform.SetGrants(account, role, organizationIds);
-        await platform.Log(currentUser, "Gebruiker aangemaakt", target: email);
+        await platform.LogForTenants(currentUser, "Gebruiker aangemaakt", organizationIds, account.Id.ToString());
         await transaction.CommitAsync();
 
         return await platform.PublicUser(account);
@@ -71,11 +71,16 @@ public sealed class UserManagementService(SocDbContext db, UserManager<AppUser> 
         Require(account.DeletedAt == null, "Gebruiker is verwijderd.", 404);
         await using var transaction = await db.Database.BeginTransactionAsync();
 
+        var tenantIds = await db.Assignments
+            .Where(assignment => assignment.UserId == id)
+            .Select(assignment => assignment.TenantId)
+            .ToListAsync();
+        tenantIds.AddRange(input.OrganizationIds ?? []);
         await platform.SetGrants(account, Required(input.Role, 30), input.OrganizationIds ?? []);
         var securityStampResult = await users.UpdateSecurityStampAsync(account);
         Require(securityStampResult.Succeeded, "Gebruikersrechten wijzigen mislukt.", 500);
 
-        await platform.Log(currentUser, "Gebruikersrechten gewijzigd", target: account.Email);
+        await platform.LogForTenants(currentUser, "Gebruikersrechten gewijzigd", tenantIds, account.Id.ToString());
         await transaction.CommitAsync();
         return await platform.PublicUser(account);
     }
@@ -87,12 +92,16 @@ public sealed class UserManagementService(SocDbContext db, UserManager<AppUser> 
         await using var transaction = await db.Database.BeginTransactionAsync();
         var user = await users.FindByIdAsync(id.ToString()) ?? throw new SocException(404, "Gebruiker niet gevonden.");
         Require(user.DeletedAt == null, "Gebruiker is al verwijderd.", 404);
+        var tenantIds = await db.Assignments
+            .Where(assignment => assignment.UserId == id)
+            .Select(assignment => assignment.TenantId)
+            .ToListAsync();
         user.IsActive = false;
         user.DeletedAt = DateTimeOffset.UtcNow;
         db.Assignments.RemoveRange(await db.Assignments.Where(assignment => assignment.UserId == id).ToListAsync());
         var result = await users.UpdateSecurityStampAsync(user);
         Require(result.Succeeded, "Account verwijderen mislukt.", 500);
-        await platform.Log(actor, "Gebruiker verwijderd", target: id.ToString());
+        await platform.LogForTenants(actor, "Gebruiker verwijderd", tenantIds, id.ToString());
         await transaction.CommitAsync();
         return new
         {
@@ -125,6 +134,11 @@ public sealed class UserManagementService(SocDbContext db, UserManager<AppUser> 
         Require(duplicate == null || duplicate.Id == id, "E-mailadres is al in gebruik.", 409);
         var duplicateName = await users.FindByNameAsync(email);
         Require(duplicateName == null || duplicateName.Id == id, "Gebruikersnaam is al in gebruik.", 409);
+        var tenantIds = await db.Assignments
+            .Where(assignment => assignment.UserId == id)
+            .Select(assignment => assignment.TenantId)
+            .ToListAsync();
+        tenantIds.AddRange(organizationIds);
         user.Name = name;
         if (!string.Equals(user.Email, email, StringComparison.OrdinalIgnoreCase))
         {
@@ -146,10 +160,10 @@ public sealed class UserManagementService(SocDbContext db, UserManager<AppUser> 
         await platform.SetGrants(user, role, organizationIds);
         var stamp = await users.UpdateSecurityStampAsync(user);
         Require(stamp.Succeeded, string.Join(" ", stamp.Errors.Select(error => error.Description)), 500);
-        await platform.Log(actor, "Gebruikersaccount gewijzigd", target: user.Id.ToString());
+        await platform.LogForTenants(actor, "Gebruikersaccount gewijzigd", tenantIds, user.Id.ToString());
         if (!string.IsNullOrEmpty(input.Password))
         {
-            await platform.Log(actor, "Gebruikerswachtwoord gereset", target: user.Id.ToString());
+            await platform.LogForTenants(actor, "Gebruikerswachtwoord gereset", tenantIds, user.Id.ToString());
         }
         await transaction.CommitAsync();
         return await platform.PublicUser(user);
