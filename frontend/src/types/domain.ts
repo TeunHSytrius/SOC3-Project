@@ -1,4 +1,14 @@
-export const roles = ['Analist', 'Senior analist', 'Beheerder', 'Klant', 'Accountmanager'];
+export const roles = [
+  'Analist',
+  'Senior analist',
+  'Beheerder',
+  'Klant',
+  'Accountmanager',
+  'Ticket Intake Officer',
+  'Security Coordinator',
+  'System Owner',
+  'SOC-teamleider',
+];
 
 export const fmt = (date: string | null | undefined) =>
   date
