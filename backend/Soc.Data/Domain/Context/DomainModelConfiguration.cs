@@ -12,7 +12,7 @@ internal static class DomainModelConfiguration
     internal static void Configure(ModelBuilder modelBuilder)
     {
         modelBuilder.Entity<Alert>().ToTable("Alerts", Schema);
-        modelBuilder.Entity<Research>().ToTable("Researches", Schema);
+        modelBuilder.Entity<ResearchCase>().ToTable("Researches", Schema);
         modelBuilder.Entity<Ticket>().ToTable("Tickets", Schema);
         modelBuilder.Entity<Note>().ToTable("Notes", Schema);
         modelBuilder.Entity<Tenant>().ToTable("Tenants", Schema);
@@ -71,8 +71,9 @@ internal static class DomainModelConfiguration
                 }
             ).IsUnique();
         });
-        // Evidence relationships.
-        modelBuilder.Entity<Evidence>(entity =>
+        // Evidence relationships.this has to change
+        // deze relatie moet nog worden opgelost want evidence gaat eruit
+      /*  modelBuilder.Entity<Evidence>(entity =>
         {
             entity.HasOne(e => e.Research)
                 .WithMany(r => r.Evidences)
@@ -85,7 +86,8 @@ internal static class DomainModelConfiguration
                 .IsRequired()
                 .OnDelete(DeleteBehavior.Restrict);
 
-        });
+        }); */
+
         // Alert constraints and relationships.
         modelBuilder.Entity<Alert>(entity =>
         {

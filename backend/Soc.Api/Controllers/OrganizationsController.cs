@@ -59,7 +59,7 @@ public sealed class OrganizationsController(SocService service, OrganizationServ
         var organization = await organizations.SetOrganization(currentUser, id, true);
         return Ok(ToResponse(organization));
     }
-
+    //turn this into an org object?
     private static OrganizationResponse ToResponse(Tenant organization)
     {
         return new OrganizationResponse

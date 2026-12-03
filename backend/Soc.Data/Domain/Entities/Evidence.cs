@@ -11,7 +11,7 @@ public class Evidence
 
     [Required]
     public int ResearchId { get; set; }
-    public  Research Research { get; set; }
+    // public  Research Research { get; set; }
 
     [Required]
     public DateTimeOffset CreatedAt { get; set; } = DateTimeOffset.UtcNow;

@@ -14,13 +14,15 @@ public class Tenant
     [Key]
     public Guid TenantId { get; set; } = Guid.NewGuid();
 
-    [Required]
+    //figure out how to clean this p by seperating org and cust
+    public string Name { get; set; } = "";
+
     public string FirstName { get; set; } = "";
 
-    [Required]
+
     public string LastName { get; set; } = "";
 
-    [Required]
+
     public string Email { get; set; }
 
     public ICollection<TenantOrganisation>  CustomerOrganizations { get; set; } = new List<TenantOrganisation>();
