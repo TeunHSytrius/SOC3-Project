@@ -30,8 +30,10 @@ public sealed class OrganizationService(SocDbContext db, SocService platform)
     public async Task<Tenant> CreateOrganization(AppUser user, CreateOrganizationRequest input)
     {
         Admin(user);
+        await using var transaction = await db.Database.BeginTransactionAsync();
         var organization = await platform.CreateTenant(Required(input.Name, 120));
-        await platform.Log(user, "Klant aangemaakt", organization.Id);
+        await platform.Log(user, "Klant aangemaakt", organization.Id, organization.Id.ToString());
+        await transaction.CommitAsync();
         return organization;
     }
     public async Task<Tenant> RenameOrganization(AppUser user, Guid id, string? name)
@@ -50,7 +52,7 @@ public sealed class OrganizationService(SocDbContext db, SocService platform)
         var organization = await platform.Tenant(id);
         organization.IsActive = active;
         organization.DeactivatedAt = active ? null : DateTimeOffset.UtcNow;
-        await platform.Log(user, "Klantstatus gewijzigd", id);
+        await platform.Log(user, "Klantstatus gewijzigd", id, id.ToString());
         return organization;
     }
 }

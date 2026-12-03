@@ -145,6 +145,21 @@ public sealed partial class SocService
         await db.SaveChangesAsync();
     }
 
+    internal async Task LogForTenants(AppUser user, string action, IEnumerable<Guid> tenants, string target)
+    {
+        var tenantIds = tenants.Distinct().ToArray();
+        if (tenantIds.Length == 0)
+        {
+            await Log(user, action, target: target);
+            return;
+        }
+
+        foreach (var tenantId in tenantIds)
+        {
+            await Log(user, action, tenantId, target);
+        }
+    }
+
     internal static void LogTenant(TenantDbContext tenantDb, Guid scope, string actor, string action, string target)
     {
         tenantDb.Audit.Add(new TenantAudit

@@ -473,6 +473,21 @@ Het dashboard bevat een alertoverzicht met zoeken, filters, paginering en detail
 | Gebruikersbeheer | De uitgebreide rol- en organisatiekoppelingen en aanvullende beheercriteria volgen in [US-47](https://trello.com/c/Z3aV3yEd). |
 | Audit en isolatie | Volledige operationele audit, integriteit en tenantisolatie van de domeingegevens volgen in [US-48](https://trello.com/c/oDklQQlg). |
 
+#### Auditdekking bestaande beheeracties
+
+| Beheeractie | Platformauditactie | Doel en klantcontext |
+| --- | --- | --- |
+| Gebruiker aanmaken | `Gebruiker aangemaakt` | Gebruikers-ID; elke gekoppelde klant |
+| Gebruikerstoegang wijzigen | `Gebruikersrechten gewijzigd` | Gebruikers-ID; oude en nieuwe klanten |
+| Gebruikersaccount wijzigen | `Gebruikersaccount gewijzigd` | Gebruikers-ID; oude en nieuwe klanten |
+| Wachtwoord wijzigen via gebruikersbeheer | `Gebruikerswachtwoord gereset` | Gebruikers-ID; oude en nieuwe klanten; nooit het wachtwoord |
+| Gebruiker verwijderen/deactiveren | `Gebruiker verwijderd` | Gebruikers-ID; gekoppelde klanten vóór het verwijderen van de koppelingen |
+| Klant aanmaken | `Klant aangemaakt` | Klant-ID in doel en klantcontext |
+| Klant hernoemen | `Klantinstellingen gewijzigd` | Klant-ID in doel en klantcontext |
+| Klant activeren/deactiveren | `Klantstatus gewijzigd` | Klant-ID in doel en klantcontext; audit blijft behouden |
+
+Gebruikersmutaties zonder klantkoppeling krijgen één record zonder klantcontext; acties met meerdere klantkoppelingen krijgen per betrokken klant een record. Het auditoverzicht is alleen leesbaar voor beheerders. Er zijn geen publieke toevoeg-, wijzig- of verwijderroutes voor platformaudit. Wachtwoorden, 2FA-geheimen en API-sleutels worden niet als auditdoel opgeslagen. Deze dekking betreft uitsluitend de bestaande beheeracties; operationele audit en verdere tenantisolatie blijven expliciet vervolgwerk in [US-48](https://trello.com/c/oDklQQlg).
+
 De feedback van de opdrachtgever over het vijfstappenproces, SLA en bewaartermijnen is verwerkt in de vervolgstories op Trello. Werk de relevante requirements, het FO en TO bij wanneer afspraken of ontwerpkeuzes veranderen. De huidige versie is een sprintincrement, geen productieklare SOC-oplossing.
 
 ## 6. Samenwerken via GitHub en Trello
@@ -619,7 +634,7 @@ Met een draaiende native backend:
 node tests/smoke.mjs
 ```
 
-De [smoketest](tests/smoke.mjs) controleert onder andere login/logout, gebruikersbeheer, klantenbeheer, geweigerde toegang, klantgebonden werkruimtes, CSRF, audit en de afwezigheid van nog niet opgeleverde operationele endpoints. De test maakt fictieve records aan; voer hem uit op een eigen demodatabase. Activeer geen 2FA op de generieke smoke-testaccounts.
+De [smoketest](tests/smoke.mjs) controleert onder andere login/logout, gebruikersbeheer, klantenbeheer, geweigerde toegang, klantgebonden werkruimtes, CSRF, audit en de afwezigheid van nog niet opgeleverde operationele endpoints. [audit.sql](tests/audit.sql) controleert daarna de auditcontext en het bewaren van records rechtstreeks in SQL. Beide tests maken fictieve records aan; voer ze uit op een eigen demodatabase. Activeer geen 2FA op de generieke smoke-testaccounts.
 
 ### 7.4 GitHub Actions
 

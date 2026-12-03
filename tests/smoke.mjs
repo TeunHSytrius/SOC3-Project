@@ -127,6 +127,11 @@ const created = await admin.post("users", {
   role: "Klant",
   organizationIds: [north.id],
 });
+const accessChanged = await admin.ok(`users/${created.id}/access`, {
+  method: "POST",
+  body: { role: "Klant", organizationIds: [delta.id] },
+});
+assert.deepEqual(accessChanged.organizationIds, [delta.id]);
 const createdClient = new Client();
 await createdClient.post("auth/login", {
   username: `accounttest-${unique}@soc.demo`,
@@ -200,9 +205,65 @@ await admin.ok(`users/${created.id}`, {
 assert(
   (await admin.ok("audit")).some(
     (a) =>
-      a.action === "Gebruikersaccount gewijzigd" && a.target === created.id,
+      a.action === "Gebruikersaccount gewijzigd" &&
+      a.target === created.id &&
+      a.organizationId === delta.id,
   ),
 );
+const auditAfterUserChanges = await admin.ok("audit");
+for (const action of [
+  "Gebruiker aangemaakt",
+  "Gebruikersrechten gewijzigd",
+  "Gebruikersaccount gewijzigd",
+  "Gebruikerswachtwoord gereset",
+]) {
+  assert(
+    auditAfterUserChanges.some(
+      (entry) =>
+        entry.action === action &&
+        entry.target === created.id &&
+        [north.id, delta.id].includes(entry.organizationId),
+    ),
+    `Audit ontbreekt of mist klantcontext: ${action}`,
+  );
+}
+assert(
+  auditAfterUserChanges.some(
+    (entry) =>
+      entry.action === "Gebruiker aangemaakt" &&
+      entry.target === created.id &&
+      entry.organizationId === north.id,
+  ),
+  "Gebruikersaanmaak mist de oorspronkelijke klantcontext",
+);
+for (const organizationId of [north.id, delta.id]) {
+  assert(
+    auditAfterUserChanges.some(
+      (entry) =>
+        entry.action === "Gebruikersrechten gewijzigd" &&
+        entry.target === created.id &&
+        entry.organizationId === organizationId,
+    ),
+    "Toegangsaanpassing mist oude of nieuwe klantcontext",
+  );
+}
+assert(
+  auditAfterUserChanges.every(
+    (entry) =>
+      typeof entry.actor === "string" &&
+      entry.actor.length > 0 &&
+      Number.isFinite(Date.parse(entry.createdAt)),
+  ),
+  "Auditrecords moeten actor en tijdstip bevatten",
+);
+const auditJson = JSON.stringify(auditAfterUserChanges);
+for (const secret of [
+  " TestAccount2026! ",
+  " NewAccount2026! ",
+  "123456",
+]) {
+  assert(!auditJson.includes(secret), "Geheim gevonden in platformaudit");
+}
 
 // Organization rename uses the same stable tenant ID and does not reprovision its schema.
 const temporaryOrg = await admin.post("organizations", {
@@ -214,10 +275,36 @@ const renamed = await admin.ok(`organizations/${temporaryOrg.id}`, {
 });
 assert.equal(renamed.id, temporaryOrg.id);
 assert.equal(renamed.name, "Hernoemde klant " + unique);
+assert(
+  (await admin.ok("audit")).some(
+    (entry) =>
+      entry.action === "Klantinstellingen gewijzigd" &&
+      entry.organizationId === temporaryOrg.id &&
+      entry.target === temporaryOrg.id,
+  ),
+  "Auditrecord klantwijziging ontbreekt",
+);
 await admin.post(`organizations/${temporaryOrg.id}/deactivate`);
 assert.equal(
   (await admin.ok(`organizations/${temporaryOrg.id}`)).isActive,
   false,
+);
+const deactivatedOrganizationAudit = (await admin.ok("audit")).find(
+  (entry) =>
+    entry.action === "Klantstatus gewijzigd" &&
+    entry.organizationId === temporaryOrg.id &&
+    entry.target === temporaryOrg.id,
+);
+assert(deactivatedOrganizationAudit, "Auditrecord klantdeactivatie ontbreekt");
+await admin.post(`organizations/${temporaryOrg.id}/activate`);
+assert(
+  (await admin.ok(`organizations/${temporaryOrg.id}`)).isActive,
+  "Klantactivering mislukt",
+);
+await admin.post(`organizations/${temporaryOrg.id}/deactivate`);
+assert(
+  !(await admin.ok(`organizations/${temporaryOrg.id}`)).isActive,
+  "Klantdeactivatie mislukt",
 );
 const removable = await admin.post("users", {
   name: "Verwijdertest",
@@ -245,9 +332,19 @@ assert(!(await admin.ok("users")).some((u) => u.id === removable.id));
 assert.equal((await removedSession.request("auth/me")).status, 401);
 assert(
   (await admin.ok("audit")).some(
-    (a) => a.action === "Gebruiker verwijderd" && a.target === removable.id,
+    (a) =>
+      a.action === "Gebruiker verwijderd" &&
+      a.target === removable.id &&
+      a.organizationId === north.id,
   ),
 );
+const auditCreate = (await admin.ok("audit")).find(
+  (entry) =>
+    entry.action === "Klant aangemaakt" &&
+    entry.organizationId === temporaryOrg.id &&
+    entry.target === temporaryOrg.id,
+);
+assert(auditCreate, "Auditrecord klantaanmaak ontbreekt");
 // Tenant isolation and current workspace assignments.
 const customerOrganizations = await customer.ok("organizations");
 assert.deepEqual(customerOrganizations.map((organization) => organization.id), [north.id]);
@@ -255,6 +352,18 @@ const access = await customer.ok("me/access");
 assert(access.workspaces.length > 0);
 assert(access.workspaces.every((workspace) => workspace.workspaceId === north.id));
 assert.equal((await customer.request("audit")).status, 403);
+for (const method of ["POST", "PATCH", "DELETE"]) {
+  assert.equal(
+    (
+      await customer.request("audit", {
+        method,
+        body: { actor: "spoofed", action: "fake", target: "fake" },
+      })
+    ).status,
+    404,
+    `Audit ${method} route must not be exposed`,
+  );
+}
 assert.equal((await admin.request("organizations", {
   method: "POST", csrf: false, body: { name: "Forbidden without CSRF" },
 })).status, 400);
