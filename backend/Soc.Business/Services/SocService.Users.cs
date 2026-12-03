@@ -13,7 +13,7 @@ public sealed partial class SocService
 {
     internal async Task SetGrants(AppUser user, string role, Guid[] organizationIds)
     {
-        Require(Roles.Contains(role), "Ongeldige rol.", 400);
+        Require(SocRoles.All.Contains(role), "Ongeldige rol.", 400);
         organizationIds = organizationIds.Distinct().ToArray();
         Require(role != SocRoles.Klant || organizationIds.Length == 1, "Een klantaccount moet precies één klant hebben.", 400);
         Require(await db.Tenants.CountAsync(organization => organizationIds.Contains(organization.Id)) == organizationIds.Length, "Ongeldige klant.", 400);

@@ -38,7 +38,7 @@ public sealed class UserManagementService(SocDbContext db, UserManager<AppUser> 
         var role = Required(input.Role, 30);
         var organizationIds = input.OrganizationIds ?? [];
         Require(
-            Roles.Contains(role) &&
+            SocRoles.All.Contains(role) &&
             (role != SocRoles.Klant || organizationIds.Distinct().Count() == 1) &&
             await db.Tenants.CountAsync(organization => organizationIds.Contains(organization.Id)) ==
                 organizationIds.Distinct().Count(),
@@ -112,7 +112,7 @@ public sealed class UserManagementService(SocDbContext db, UserManager<AppUser> 
         Require(input.OrganizationIds != null && input.IsActive.HasValue, "Klanttoegang en accountstatus zijn verplicht.", 400);
         var organizationIds = input.OrganizationIds!.Distinct().ToArray();
         Require(
-            Roles.Contains(role) &&
+            SocRoles.All.Contains(role) &&
             (role != SocRoles.Klant || organizationIds.Length == 1) &&
             await db.Tenants.CountAsync(organization => organizationIds.Contains(organization.Id)) ==
                 organizationIds.Length,

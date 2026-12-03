@@ -4,12 +4,12 @@ using Soc.Data.Entities;
 
 namespace Soc.Tests;
 
+// US-45A: rolvalidatie tegen de daadwerkelijke productiecode
+// (SocService.Roles/Admin/Analyst en SocRoles.InternalRoles).
 public class RoleValidationTests
 {
     private static AppUser UserWithRole(string role) => new() { Role = role };
-    private static bool IsValidRole(string role) => SocRoles.All.Contains(role);
 
-    // Alle geldige rolwaarden worden geaccepteerd
     [Theory]
     [InlineData(SocRoles.Analist)]
     [InlineData(SocRoles.SeniorAnalist)]
@@ -20,12 +20,11 @@ public class RoleValidationTests
     [InlineData(SocRoles.SecurityCoordinator)]
     [InlineData(SocRoles.SystemOwner)]
     [InlineData(SocRoles.SocTeamleider)]
-    public void AllValidRoles_AreAcceptedByRoleCatalog(string role)
+    public void AllValidRoles_AreAcceptedByRoleValidation(string role)
     {
-        Assert.True(IsValidRole(role));
+        Assert.Contains(role, (IReadOnlySet<string>)SocRoles.All);
     }
 
-    // Onbekende/verboden rolwaarden worden geweigerd
     [Theory]
     [InlineData("")]
     [InlineData("   ")]
@@ -36,12 +35,11 @@ public class RoleValidationTests
     [InlineData("analist")]
     [InlineData("Ticket intake officer")]
     [InlineData("OnbekendRol")]
-    public void UnknownRoles_AreRejectedByRoleCatalog(string role)
+    public void UnknownRoles_AreRejectedByRoleValidation(string role)
     {
-        Assert.False(IsValidRole(role));
+        Assert.DoesNotContain(role, (IReadOnlySet<string>)SocRoles.All);
     }
 
-    // Alleen Beheerder mag admin-functies aanroepen
     [Theory]
     [InlineData(SocRoles.Analist)]
     [InlineData(SocRoles.SeniorAnalist)]
@@ -66,7 +64,27 @@ public class RoleValidationTests
         Assert.Null(ex);
     }
 
-    // Interne rollen vereisen 2FA
+    [Theory]
+    [InlineData(SocRoles.Analist)]
+    [InlineData(SocRoles.SeniorAnalist)]
+    public void AnalystRoles_PassAnalystCheck(string role)
+    {
+        Assert.True(SocService.Analyst(UserWithRole(role)));
+    }
+
+    [Theory]
+    [InlineData(SocRoles.Beheerder)]
+    [InlineData(SocRoles.Klant)]
+    [InlineData(SocRoles.Accountmanager)]
+    [InlineData(SocRoles.TicketIntakeOfficer)]
+    [InlineData(SocRoles.SecurityCoordinator)]
+    [InlineData(SocRoles.SystemOwner)]
+    [InlineData(SocRoles.SocTeamleider)]
+    public void NonAnalystRoles_FailAnalystCheck(string role)
+    {
+        Assert.False(SocService.Analyst(UserWithRole(role)));
+    }
+
     [Theory]
     [InlineData(SocRoles.Analist)]
     [InlineData(SocRoles.SeniorAnalist)]
@@ -77,7 +95,7 @@ public class RoleValidationTests
     [InlineData(SocRoles.SocTeamleider)]
     public void InternalRoles_AreMarkedAsRequiring2FA(string role)
     {
-        Assert.Contains(role, SocRoles.InternalRoles);
+        Assert.Contains(role, (IReadOnlySet<string>)SocRoles.InternalRoles);
     }
 
     [Theory]
@@ -85,32 +103,12 @@ public class RoleValidationTests
     [InlineData(SocRoles.Accountmanager)]
     public void ExternalRoles_AreNotMarkedAsRequiring2FA(string role)
     {
-        Assert.DoesNotContain(role, SocRoles.InternalRoles);
+        Assert.DoesNotContain(role, (IReadOnlySet<string>)SocRoles.InternalRoles);
     }
 
     [Fact]
     public void RoleCatalog_ContainsExactlyNineRoles()
     {
-        Assert.Equal(9, SocRoles.All.Length);
-    }
-
-    [Fact]
-    public void RoleCatalog_ContainsNoDuplicates()
-    {
-        Assert.Equal(SocRoles.All.Length, SocRoles.All.Distinct().Count());
-    }
-
-    // Nieuwe interne rollen vereisen geen koppeling aan precies 1 organisatie (alleen Klant)
-    [Theory]
-    [InlineData(SocRoles.TicketIntakeOfficer)]
-    [InlineData(SocRoles.SecurityCoordinator)]
-    [InlineData(SocRoles.SystemOwner)]
-    [InlineData(SocRoles.SocTeamleider)]
-    [InlineData(SocRoles.Analist)]
-    [InlineData(SocRoles.Beheerder)]
-    public void NewInternalRoles_DoNotRequireSingleOrganization(string role)
-    {
-        bool requiresSingleOrg = role == SocRoles.Klant;
-        Assert.False(requiresSingleOrg);
+        Assert.Equal(9, SocRoles.All.Count);
     }
 }

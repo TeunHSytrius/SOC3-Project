@@ -1,3 +1,5 @@
+using System.Collections.Frozen;
+
 namespace Soc.Business.Models;
 
 // Centrale rolcatalogus (US-45A).
@@ -24,8 +26,8 @@ public static class SocRoles
     public const string SocTeamleider = "SOC-teamleider";
 
     // Alle geldige rolwaarden — bron van waarheid voor validatie
-    public static readonly string[] All =
-    [
+    public static FrozenSet<string> All { get; } = new[]
+    {
         Analist,
         SeniorAnalist,
         Beheerder,
@@ -35,11 +37,11 @@ public static class SocRoles
         SecurityCoordinator,
         SystemOwner,
         SocTeamleider,
-    ];
+    }.ToFrozenSet(StringComparer.Ordinal);
 
     // Interne rollen waarvoor 2FA verplicht is
-    public static readonly string[] InternalRoles =
-    [
+    public static FrozenSet<string> InternalRoles { get; } = new[]
+    {
         Analist,
         SeniorAnalist,
         Beheerder,
@@ -47,5 +49,5 @@ public static class SocRoles
         SecurityCoordinator,
         SystemOwner,
         SocTeamleider,
-    ];
+    }.ToFrozenSet(StringComparer.Ordinal);
 }

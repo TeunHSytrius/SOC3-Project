@@ -204,6 +204,83 @@ assert(
   ),
 );
 
+// US-45A: nieuwe SOC-procesrollen.
+const intakeOfficer = await admin.post("users", {
+  name: "Intaketest",
+  email: `intake-${unique}@soc.demo`,
+  password: "TestAccount2026!",
+  role: "Ticket Intake Officer",
+  organizationIds: [north.id],
+});
+assert.equal(intakeOfficer.role, "Ticket Intake Officer");
+const teamLeader = await admin.post("users", {
+  name: "Teamleider test",
+  email: `teamleider-${unique}@soc.demo`,
+  password: "TestAccount2026!",
+  role: "SOC-teamleider",
+  organizationIds: [north.id],
+});
+assert.equal(teamLeader.role, "SOC-teamleider");
+const intakeSession = new Client();
+await intakeSession.post("auth/login", {
+  username: `intake-${unique}@soc.demo`,
+  password: "TestAccount2026!",
+});
+const intakeMe = await intakeSession.ok("auth/me");
+assert.equal(intakeMe.id, intakeOfficer.id);
+assert.equal(intakeMe.role, "Ticket Intake Officer");
+assert.equal(intakeMe.requiresTwoFactorSetup, false);
+assert.equal((await intakeSession.request("users")).status, 403);
+assert.equal((await intakeSession.request("audit")).status, 403);
+assert.equal((await intakeSession.request("errors")).status, 403);
+const changedRole = await admin.ok(`users/${intakeOfficer.id}/access`, {
+  method: "POST",
+  body: { role: "System Owner", organizationIds: [delta.id] },
+});
+assert.equal(changedRole.role, "System Owner");
+const changedSession = new Client();
+await changedSession.post("auth/login", {
+  username: `intake-${unique}@soc.demo`,
+  password: "TestAccount2026!",
+});
+assert.equal((await changedSession.ok("auth/me")).role, "System Owner");
+assert.equal(
+  (await admin.request("users", {
+    method: "POST",
+    body: {
+      name: "Ongeldige rol",
+      email: `badrole-${unique}@soc.demo`,
+      password: "TestAccount2026!",
+      role: "SecurityAnalyst",
+      organizationIds: [north.id],
+    },
+  })).status,
+  400,
+);
+assert.equal(
+  (await admin.request(`users/${teamLeader.id}/access`, {
+    method: "POST",
+    body: { role: "admin", organizationIds: [north.id] },
+  })).status,
+  400,
+);
+// Nieuwe interne rol buiten demo-modus vereist 2FA.
+const coordinator = await admin.post("users", {
+  name: "Coördinator test",
+  email: `coordinator-${unique}@test.nl`,
+  password: "TestAccount2026!",
+  role: "Security Coordinator",
+  organizationIds: [north.id],
+});
+assert.equal(coordinator.role, "Security Coordinator");
+const coordinatorSession = new Client();
+await coordinatorSession.post("auth/login", {
+  username: `coordinator-${unique}@test.nl`,
+  password: "TestAccount2026!",
+});
+assert.equal((await coordinatorSession.ok("auth/me")).requiresTwoFactorSetup, true);
+assert.equal((await coordinatorSession.request("me/access")).status, 403);
+
 // Organization rename uses the same stable tenant ID and does not reprovision its schema.
 const temporaryOrg = await admin.post("organizations", {
   name: "Tijdelijke klant " + unique,
@@ -266,4 +343,4 @@ for (const path of ["alerts", "cases", "keys", "portal/cases", "ticket-register"
 assert.equal((await guest.request("ingest/alerts", { method: "POST", body: {} })).status, 404);
 await customer.post("auth/logout");
 assert.equal((await customer.request("auth/me")).status, 401);
-console.log("PASS: Sprint 1 login/logout, accountbeheer, klantbeheer, rol- en klanttoegang, CSRF, audit, ontbrekende latere endpoints.");
+console.log("PASS: Sprint 1 login/logout, accountbeheer, klantbeheer, rol- en klanttoegang, CSRF, audit, ontbrekende latere endpoints, US-45A SOC-procesrollen (toekennen, inloggen, 400, 403, 2FA).");

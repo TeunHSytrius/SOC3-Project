@@ -25,7 +25,6 @@ public sealed partial class SocService
         this.config = config;
     }
 
-    internal static readonly string[] Roles = SocRoles.All;
     public static void Require(bool condition, string message = "Toegang geweigerd.", int status = 403)
     {
         if (!condition)
@@ -49,8 +48,8 @@ public sealed partial class SocService
         return password!;
     }
 
-    public static bool Analyst(AppUser user) => user.Role is "Analist" or "Senior analist";
-    public static void Admin(AppUser user) => Require(user.Role == "Beheerder");
+    public static bool Analyst(AppUser user) => user.Role is SocRoles.Analist or SocRoles.SeniorAnalist;
+    public static void Admin(AppUser user) => Require(user.Role == SocRoles.Beheerder);
     internal static bool Closed(ResearchCase researchCase) => researchCase.Status == TicketStatus.Closed;
 
     internal static PriorityLevel Priority(string? value)
