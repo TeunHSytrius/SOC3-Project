@@ -31,7 +31,7 @@ public sealed class OrganizationService(SocDbContext db, SocService platform)
     {
         Admin(user);
         var organization = await platform.CreateTenant(Required(input.Name, 120));
-        await platform.Log(user, "Klant aangemaakt", organization.Id);
+        await platform.Log(user, "Klant aangemaakt", organization.TenantId);
         return organization;
     }
     public async Task<Tenant> RenameOrganization(AppUser user, Guid id, string? name)
@@ -39,9 +39,9 @@ public sealed class OrganizationService(SocDbContext db, SocService platform)
         Admin(user);
         var value = Required(name, 120);
         var organization = await platform.Tenant(id);
-        Require(!await db.Tenants.AnyAsync(organization => organization.Id != id && organization.Name == value), "Naam bestaat al.", 409);
+        Require(!await db.Tenants.AnyAsync(organization => organization.TenantId != id && organization.Name == value), "Naam bestaat al.", 409);
         organization.Name = value;
-        await platform.Log(user, "Klantinstellingen gewijzigd", organization.Id, organization.Id.ToString());
+        await platform.Log(user, "Klantinstellingen gewijzigd", organization.TenantId, organization.TenantId.ToString());
         return organization;
     }
     public async Task<Tenant> SetOrganization(AppUser user, Guid id, bool active)

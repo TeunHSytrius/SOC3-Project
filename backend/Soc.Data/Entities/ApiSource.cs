@@ -4,15 +4,9 @@ public class ApiSource
 {
     public Guid Id { get; set; } = Guid.NewGuid();
 
-    public Guid TenantId
-    {
-        get; set;
-    }
+    public Guid TenantId { get; set; }
 
-    public Guid ScopeId
-    {
-        get; set;
-    }
+    public Guid ScopeId { get; set; }
 
     public string Name { get; set; } = "";
 

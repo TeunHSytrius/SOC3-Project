@@ -1,4 +1,4 @@
-namespace Soc.Data.Domain.Entities;
+namespace Soc.Data.Entities;
 using System.ComponentModel.DataAnnotations;
 
 public class Note
@@ -10,7 +10,7 @@ public class Note
     [Required] public DateTimeOffset CreatedAt { get; set; } = DateTimeOffset.UtcNow;
 
     [Required] public int EmployeeId { get; set; }
-    [Required] public Employee Employee { get; set; } = null!;
+    [Required] public AppUser Employee { get; set; } = null!;
 
     [Required] public int TicketId { get; set; }
     [Required] public Ticket Ticket { get; set; } = null!;

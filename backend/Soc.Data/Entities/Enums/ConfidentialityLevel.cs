@@ -1,4 +1,4 @@
-namespace Soc.Data.Domain.Entities.Enums;
+namespace Soc.Data.Entities.Enums;
 
 public enum ConfidentialityLevel
 {

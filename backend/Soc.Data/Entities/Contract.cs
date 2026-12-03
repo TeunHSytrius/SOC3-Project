@@ -1,6 +1,6 @@
 using Soc.Data.Domain.Entities.Enums;
 
-namespace Soc.Data.Domain.Entities;
+namespace Soc.Data.Entities;
 using System.ComponentModel.DataAnnotations;
 
 public class Contract
@@ -18,8 +18,8 @@ public class Contract
     [Required]
     public DateTimeOffset EndDate { get; set; }
 
-    public int CustomerOrganizationId { get; set; }
-    public CustomerOrganization CustomerOrganization { get; set; } = null!;
+    public Guid TenantOrganizationId { get; set; }
+    public TenantOrganisation TenantOrganization { get; set; } = null!;
 
     // temporary tot we een fix voor opslag hebben
     public string ContractContent { get; set; }

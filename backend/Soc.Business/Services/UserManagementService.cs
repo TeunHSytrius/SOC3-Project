@@ -39,7 +39,7 @@ public sealed class UserManagementService(SocDbContext db, UserManager<AppUser> 
         Require(
             Roles.Contains(role) &&
             (role != "Klant" || organizationIds.Distinct().Count() == 1) &&
-            await db.Tenants.CountAsync(organization => organizationIds.Contains(organization.Id)) ==
+            await db.Tenants.CountAsync(organization => organizationIds.Contains(organization.TenantId)) ==
                 organizationIds.Distinct().Count(),
             "Ongeldige rol of klant.",
             400);
@@ -113,7 +113,7 @@ public sealed class UserManagementService(SocDbContext db, UserManager<AppUser> 
         Require(
             Roles.Contains(role) &&
             (role != "Klant" || organizationIds.Length == 1) &&
-            await db.Tenants.CountAsync(organization => organizationIds.Contains(organization.Id)) ==
+            await db.Tenants.CountAsync(organization => organizationIds.Contains(organization.TenantId)) ==
                 organizationIds.Length,
             "Ongeldige rol of klant.",
             400);

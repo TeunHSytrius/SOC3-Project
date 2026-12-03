@@ -1,6 +1,6 @@
 using System.ComponentModel.DataAnnotations;
 using SlaStatus = Soc.Data.Domain.Entities.Enums.SlaStatus;
-namespace Soc.Data.Domain.Entities;
+namespace Soc.Data.Entities;
 
 public class Ticket
 {
@@ -12,12 +12,12 @@ public class Ticket
     public DateTimeOffset? ResolvedAt { get; set; }
 
     public int? ResolvedById { get; set; }
-    public Employee? ResolvedBy { get; set; }
+    public AppUser? ResolvedBy { get; set; }
 
     [Required] public int AlertId { get; set; }
     [Required] public Alert Alert { get; set; } = null!;
 
     public int? ResearchId { get; set; }
-    public Research? Research { get; set; }
+    public ResearchCase? Research { get; set; }
     public ICollection<Note> Notes { get; set; } = new List<Note>();
 }

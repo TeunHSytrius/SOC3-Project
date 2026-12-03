@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Soc.Data.Domain.Entities;
+using Soc.Data.Entities;
 
 namespace Soc.Data.Domain.Context;
 
@@ -14,9 +15,9 @@ internal static class DomainModelConfiguration
         modelBuilder.Entity<Research>().ToTable("Researches", Schema);
         modelBuilder.Entity<Ticket>().ToTable("Tickets", Schema);
         modelBuilder.Entity<Note>().ToTable("Notes", Schema);
-        modelBuilder.Entity<Customer>().ToTable("Customers", Schema);
+        modelBuilder.Entity<Tenant>().ToTable("Tenants", Schema);
         modelBuilder.Entity<Organization>().ToTable("Organizations", Schema);
-        modelBuilder.Entity<CustomerOrganization>().ToTable("CustomerOrganizations", Schema);
+        modelBuilder.Entity<TenantOrganisation>().ToTable("TenantOrganisations", Schema);
         modelBuilder.Entity<Contract>().ToTable("Contracts", Schema);
         modelBuilder.Entity<Employee>().ToTable("Employees", Schema);
         modelBuilder.Entity<Evidence>().ToTable("Evidences", Schema);
@@ -50,23 +51,23 @@ internal static class DomainModelConfiguration
         });
 
         // Customer-organization relationships.
-        modelBuilder.Entity<CustomerOrganization>(entity =>
+        modelBuilder.Entity<TenantOrganisation>(entity =>
         {
 
-            entity.HasOne(co => co.Customer)
+            entity.HasOne(co => co.Tenant)
                 .WithMany(c => c.CustomerOrganizations)
-                .HasForeignKey(co => co.CustomerId)
+                .HasForeignKey(co => co.TenantId)
                 .OnDelete(DeleteBehavior.Restrict);
 
             entity.HasOne(co => co.Organization)
                 .WithMany(c => c.CustomerOrganizations)
-                .HasForeignKey(co => co.organizationId)
+                .HasForeignKey(co => co.OrganisationId)
                 .OnDelete(DeleteBehavior.Restrict);
 
             entity.HasIndex(co => new
                 {
-                    co.CustomerId,
-                    co.organizationId
+                    co.TenantId,
+                    co.OrganisationId
                 }
             ).IsUnique();
         });
@@ -88,9 +89,9 @@ internal static class DomainModelConfiguration
         // Alert constraints and relationships.
         modelBuilder.Entity<Alert>(entity =>
         {
-            entity.HasOne(a => a.Customer)
+            entity.HasOne(a => a.Tenant)
                 .WithMany()
-                .HasForeignKey(a => a.CustomerId)
+                .HasForeignKey(a => a.TenantId)
                 .IsRequired()
                 .OnDelete(DeleteBehavior.Restrict);
             entity.HasOne(a => a.Employee)
@@ -106,7 +107,7 @@ internal static class DomainModelConfiguration
                 .IsRequired()
                 .HasConversion<string>()
                 .HasMaxLength(15);
-            entity.Property(a => a.AlertCreatedAt)
+            entity.Property(a => a.CreatedAt)
                 .IsRequired();
             entity.Property(a => a.AlertDescription)
                 .IsRequired()
@@ -135,9 +136,9 @@ internal static class DomainModelConfiguration
                     "[SlaInDays] > 0"
                 );
             });
-            entity.HasOne(c => c.CustomerOrganization)
+            entity.HasOne(c => c.TenantOrganization)
                 .WithOne(c => c.Contract)
-                .HasForeignKey<Contract>(c => c.CustomerOrganizationId)
+                .HasForeignKey<Contract>(c => c.TenantOrganizationId)
                 .IsRequired()
                 .OnDelete(DeleteBehavior.Restrict);
 
@@ -158,12 +159,12 @@ internal static class DomainModelConfiguration
                 .OnDelete(DeleteBehavior.Restrict);
 
         });
-        modelBuilder.Entity<Research>(entity =>
+        modelBuilder.Entity<ResearchCase>(entity =>
         {
-            entity.HasOne(r => r.Alert)
-                .WithOne()
-                .HasForeignKey<Research>(r => r.AlertID)
-                .IsRequired()
+            entity.HasMany(r => r.Alerts)
+                .WithOne(a => a.Case)
+                .HasForeignKey(a => a.CaseId)
+                .IsRequired(false)
                 .OnDelete(DeleteBehavior.Restrict);
 
             entity.HasOne(r => r.Employee)
@@ -171,14 +172,9 @@ internal static class DomainModelConfiguration
                 .HasForeignKey(r => r.EmployeeId)
                 .IsRequired(false)
                 .OnDelete(DeleteBehavior.Restrict);
-            entity.HasMany(r => r.Evidences)
-                .WithOne(e => e.Research)
-                .HasForeignKey(e => e.ResearchId)
-                .IsRequired()
-                .OnDelete(DeleteBehavior.Restrict);
-            entity.HasOne(r => r.Ticket)
-                .WithOne(t => t.Research)
-                .HasForeignKey<Research>(r => r.TicketId)
+            entity.HasMany(r => r.Observables)
+                .WithOne(o => o.Case)
+                .HasForeignKey(o => o.CaseId)
                 .IsRequired()
                 .OnDelete(DeleteBehavior.Restrict);
 

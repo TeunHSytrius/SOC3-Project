@@ -43,8 +43,6 @@ builder.Services.AddRateLimiter(options =>
             }));
 });
 builder.Services.AddDbContext<SocDbContext>(options => options.UseSqlServer(connection));
-builder.Services.AddScoped<DomainSchemaInitializer>();
-builder.Services.AddSingleton(new TenantDbFactory(connection));
 builder.Services.AddIdentity<AppUser, IdentityRole<Guid>>(options =>
 {
     options.User.RequireUniqueEmail = true;
@@ -193,8 +191,13 @@ if (demo)
         using var scope = app.Services.CreateScope();
         try
         {
-            await scope.ServiceProvider.GetRequiredService<SocService>().InitializeAsync();
-            await scope.ServiceProvider.GetRequiredService<DomainSchemaInitializer>()
+            var database = scope.ServiceProvider
+                .GetRequiredService<SocDbContext>();
+
+            await database.Database.MigrateAsync();
+
+            await scope.ServiceProvider
+                .GetRequiredService<SocService>()
                 .InitializeAsync();
             app.Logger.LogInformation("SOC-demo gereed.");
             break;

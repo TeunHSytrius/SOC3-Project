@@ -49,7 +49,7 @@ public sealed partial class SocService
             .OrderBy(organization => organization.Name == "Northstar Finance" ? 0 :
                 organization.Name == "Delta Logistics" ? 1 : 2)
             .ThenBy(organization => organization.Name)
-            .Select(organization => organization.Id)
+            .Select(organization => organization.TenantId)
             .ToArrayAsync();
         Require(tenants.Length > 0, "Geen demoklanten beschikbaar.", 500);
         var members = new (string Name, string Login, string Role)[]
@@ -97,16 +97,10 @@ public sealed partial class SocService
     }
     public async Task InitializeAsync()
     {
-        await db.Database.EnsureCreatedAsync();
-        await db.Database.ExecuteSqlRawAsync("IF COL_LENGTH('platform.AspNetUsers','DeletedAt') IS NULL ALTER TABLE [platform].[AspNetUsers] ADD [DeletedAt] datetimeoffset NULL;");
-        await db.Database.ExecuteSqlRawAsync("IF COL_LENGTH('platform.Tenants','ResponseMinutes') IS NULL ALTER TABLE [platform].[Tenants] ADD ResponseMinutes int NOT NULL CONSTRAINT DF_Tenants_ResponseMinutes DEFAULT(60);");
         if (await db.Tenants.AnyAsync())
         {
             Require(await db.Audit.AnyAsync(entry => entry.Action == "Demonstratiegegevens aangemaakt"), "Onvolledige demodatabase: reset uitsluitend de demo-volumes en start opnieuw.", 500);
             foreach (var tenant in await db.Tenants.ToListAsync())
-            {
-                await factory.UpgradeDemoAsync(tenant);
-            }
             await InitializeTeamAccountsAsync();
             return;
         }
@@ -115,7 +109,7 @@ public sealed partial class SocService
         {
             demoTenants.Add(await CreateTenant(name));
         }
-        var organizationIds = demoTenants.Select(organization => organization.Id).ToArray();
+        var organizationIds = demoTenants.Select(organization => organization.TenantId).ToArray();
         var demoAnalyst = new AppUser
         {
             Id = Guid.NewGuid(),

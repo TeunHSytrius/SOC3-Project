@@ -32,7 +32,7 @@ public sealed class OrganizationsController(SocService service, OrganizationServ
         var organization = await organizations.CreateOrganization(currentUser, input);
         return CreatedAtAction(nameof(GetById), new
         {
-            id = organization.Id
+            id = organization.TenantId
         }, ToResponse(organization));
     }
 
@@ -64,7 +64,7 @@ public sealed class OrganizationsController(SocService service, OrganizationServ
     {
         return new OrganizationResponse
         {
-            Id = organization.Id,
+            Id = organization.TenantId,
             Name = organization.Name,
             IsActive = organization.IsActive,
             CreatedAt = organization.CreatedAt,

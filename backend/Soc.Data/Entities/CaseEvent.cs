@@ -1,29 +1,28 @@
 namespace Soc.Data.Entities;
+using System.ComponentModel.DataAnnotations;
 
 public class CaseEvent
 {
-    public Guid Id { get; set; } = Guid.NewGuid();
+    [Key]
+    public Guid CaseEventId { get; set; } = Guid.NewGuid();
 
-    public Guid ScopeId
-    {
-        get; set;
-    }
+    public Guid ScopeId { get; set; }
 
-    public Guid CaseId
-    {
-        get; set;
-    }
+    [Required]
+    public Guid CaseId {  get; set; }
+    [Required]
+    public ResearchCase ResearchCase { get; set; }
 
-    public DateTimeOffset At { get; set; } = DateTimeOffset.UtcNow;
+    [Required]
+    public DateTimeOffset CreatedAt { get; set; } = DateTimeOffset.UtcNow;
 
-    public string Actor { get; set; } = "";
+    public string Content { get; set; } = "";
 
-    public string Kind { get; set; } = "";
+    [Required]
+    public Guid Author { get; set; }
+    public AppUser Employee { get; set; }
 
-    public string Text { get; set; } = "";
+    [Required]
+    public ConfidentialityLevel ConfidentialityLevel { get; set; }
 
-    public bool Visible
-    {
-        get; set;
-    }
 }

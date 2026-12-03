@@ -12,8 +12,7 @@ public class Research
     [Required]
     public int AlertID { get; set; }
     public Alert Alert { get; set; } = null!;
-    [Required]
-    public ConfidentialityLevel ConfidentialityLevel { get; set; }
+
     [Required]
     public PriorityLevel PriorityLevel { get; set; }
 

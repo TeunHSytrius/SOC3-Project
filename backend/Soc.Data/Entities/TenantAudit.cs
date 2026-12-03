@@ -5,9 +5,7 @@ public class TenantAudit
     public Guid Id { get; set; } = Guid.NewGuid();
 
     public Guid ScopeId
-    {
-        get; set;
-    }
+    { get; set; }
 
     public DateTimeOffset CreatedAt { get; set; } = DateTimeOffset.UtcNow;
 
@@ -15,8 +13,5 @@ public class TenantAudit
 
     public string Action { get; set; } = "";
 
-    public string? Target
-    {
-        get; set;
-    }
+    public string? Target { get; set; }
 }

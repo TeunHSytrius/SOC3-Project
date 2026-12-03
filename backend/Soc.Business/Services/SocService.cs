@@ -12,14 +12,12 @@ namespace Soc.Business.Services;
 public sealed partial class SocService
 {
     private readonly SocDbContext db;
-    private readonly TenantDbFactory factory;
     private readonly UserManager<AppUser> users;
     private readonly IConfiguration config;
 
-    public SocService(SocDbContext db, TenantDbFactory factory, UserManager<AppUser> users, IConfiguration config)
+    public SocService(SocDbContext db, UserManager<AppUser> users, IConfiguration config)
     {
         this.db = db;
-        this.factory = factory;
         this.users = users;
         this.config = config;
     }
@@ -50,7 +48,6 @@ public sealed partial class SocService
 
     public static bool Analyst(AppUser user) => user.Role is "Analist" or "Senior analist";
     public static void Admin(AppUser user) => Require(user.Role == "Beheerder");
-    internal static bool Closed(ResearchCase researchCase) => researchCase.Status == TicketStatus.Closed;
 
     internal static PriorityLevel Priority(string? value)
     {
@@ -116,11 +113,11 @@ public sealed partial class SocService
         var workspaces = await (
             from assignment in db.Assignments
             join scope in db.Scopes on assignment.ScopeId equals scope.Id
-            join tenant in db.Tenants on assignment.TenantId equals tenant.Id
+            join tenant in db.Tenants on assignment.TenantId equals tenant.TenantId
             where assignment.UserId == user.Id
             select new
             {
-                workspaceId = tenant.Id,
+                workspaceId = tenant.TenantId,
                 tenantName = tenant.Name,
                 scopeId = scope.Id,
                 scopeName = scope.Name
@@ -145,7 +142,7 @@ public sealed partial class SocService
         await db.SaveChangesAsync();
     }
 
-    internal static void LogTenant(TenantDbContext tenantDb, Guid scope, string actor, string action, string target)
+   /*  internal static void LogTenant(Guid scope, string actor, string action, string target)
     {
         tenantDb.Audit.Add(new TenantAudit
         {
@@ -154,11 +151,11 @@ public sealed partial class SocService
             Action = action,
             Target = target
         });
-    }
+    } */
 
     internal async Task<Tenant> Tenant(Guid? id)
     {
-        return await db.Tenants.SingleOrDefaultAsync(organization => organization.Id == id)
+        return await db.Tenants.SingleOrDefaultAsync(organization => organization.TenantId == id)
             ?? throw new SocException(404, "Klant niet gevonden.");
     }
 
@@ -179,17 +176,17 @@ public sealed partial class SocService
             .ToListAsync();
         if (tenant.HasValue)
         {
-            Require(organizationIds.Contains(tenant.Value) && await db.Tenants.AnyAsync(organization => organization.Id == tenant.Value && organization.IsActive));
+            Require(organizationIds.Contains(tenant.Value) && await db.Tenants.AnyAsync(organization => organization.TenantId == tenant.Value && organization.IsActive));
         }
         var activeTenants = await db.Tenants
             .Where(organization => organization.IsActive &&
-                organizationIds.Contains(organization.Id) &&
-                (!tenant.HasValue || organization.Id == tenant.Value))
+                organizationIds.Contains(organization.TenantId) &&
+                (!tenant.HasValue || organization.TenantId == tenant.Value))
             .ToListAsync();
         var result = new List<(Tenant, List<Guid>)>();
         foreach (var organization in activeTenants)
         {
-            var scopes = await Scopes(user, organization.Id);
+            var scopes = await Scopes(user, organization.TenantId);
             if (scope.HasValue)
             {
                 scopes = scopes.Where(scopeId => scopeId == scope.Value).ToList();
@@ -209,12 +206,10 @@ public sealed partial class SocService
     {
         Require(!await db.Tenants.AnyAsync(organization => organization.Name == name), "Naam bestaat al.", 409);
         var organization = new Tenant { Name = name, ResponseMinutes = responseMinutes };
-        organization.SchemaName = "tenant_" + organization.Id.ToString("N");
-        await factory.ProvisionAsync(organization);
         db.Tenants.Add(organization);
         db.Scopes.Add(new()
         {
-            TenantId = organization.Id,
+            TenantId = organization.TenantId,
             Name = "Algemeen"
         });
         await db.SaveChangesAsync();

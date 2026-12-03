@@ -3,7 +3,6 @@ using Microsoft.AspNetCore.Identity.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore;
 using Soc.Data.Entities;
 using Soc.Data.Domain.Context;
-using DomainEntities = global::Soc.Data.Domain.Entities;
 
 namespace Soc.Data.Context;
 
@@ -20,16 +19,17 @@ public sealed class SocDbContext : IdentityDbContext<AppUser, IdentityRole<Guid>
     public DbSet<ApiSource> Sources => Set<ApiSource>();
     public DbSet<PlatformAudit> Audit => Set<PlatformAudit>();
 
-    public DbSet<DomainEntities.Alert> Alerts => Set<DomainEntities.Alert>();
-    public DbSet<DomainEntities.Research> Researches => Set<DomainEntities.Research>();
-    public DbSet<DomainEntities.Ticket> Tickets => Set<DomainEntities.Ticket>();
-    public DbSet<DomainEntities.Note> Notes => Set<DomainEntities.Note>();
-    public DbSet<DomainEntities.Customer> Customers => Set<DomainEntities.Customer>();
-    public DbSet<DomainEntities.Organization> Organizations => Set<DomainEntities.Organization>();
-    public DbSet<DomainEntities.CustomerOrganization> CustomerOrganizations => Set<DomainEntities.CustomerOrganization>();
-    public DbSet<DomainEntities.Contract> Contracts => Set<DomainEntities.Contract>();
-    public DbSet<DomainEntities.Employee> Employees => Set<DomainEntities.Employee>();
-    public DbSet<DomainEntities.Evidence> Evidences => Set<DomainEntities.Evidence>();
+    public DbSet<Alert> Alerts => Set<Alert>();
+    public DbSet<ResearchCase> Researches => Set<ResearchCase>();
+
+    //this has to go
+    public DbSet<Ticket> Tickets => Set<Ticket>();
+    public DbSet<Note> Notes => Set<Note>();
+    public DbSet<Organization> Organizations => Set<Organization>();
+    public DbSet<TenantOrganisation> CustomerOrganizations => Set<TenantOrganisation>();
+    public DbSet<Contract> Contracts => Set<Contract>();
+    public DbSet<AppUser> Employees => Set<AppUser>();
+    public DbSet<Observable> Observables => Set<Observable>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -48,10 +48,7 @@ public sealed class SocDbContext : IdentityDbContext<AppUser, IdentityRole<Guid>
     {
         var tenants = modelBuilder.Entity<Tenant>();
 
-        tenants.HasIndex(tenant => tenant.Name)
-            .IsUnique();
-
-        tenants.HasIndex(tenant => tenant.SchemaName)
+        tenants.HasIndex(tenant => tenant.TenantId)
             .IsUnique();
     }
 

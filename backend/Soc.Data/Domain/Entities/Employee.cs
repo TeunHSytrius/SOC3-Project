@@ -22,5 +22,6 @@ public class Analyst : Employee
     [Required]
     public string analystType { get; set; }
 
-
 }
+
+

@@ -1,4 +1,4 @@
-namespace Soc.Data.Domain.Entities;
+namespace Soc.Data.Entities;
 using System.ComponentModel.DataAnnotations;
 
 public class Organization
@@ -8,6 +8,6 @@ public class Organization
     [Required]
     public string Name { get; set; }
 
-    public ICollection<CustomerOrganization> CustomerOrganizations { get; set; } = new List<CustomerOrganization>();
+    public ICollection<TenantOrganisation> CustomerOrganizations { get; set; } = new List<TenantOrganisation>();
 
 }
