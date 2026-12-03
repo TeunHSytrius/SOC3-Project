@@ -4,8 +4,6 @@ using Soc.Data.Entities;
 
 namespace Soc.Tests;
 
-// US-45A: rolvalidatie tegen de daadwerkelijke productiecode
-// (SocService.Roles/Admin/Analyst en SocRoles.InternalRoles).
 public class RoleValidationTests
 {
     private static AppUser UserWithRole(string role) => new() { Role = role };

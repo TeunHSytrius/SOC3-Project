@@ -264,7 +264,8 @@ assert.equal(
   })).status,
   400,
 );
-// Nieuwe interne rol buiten demo-modus vereist 2FA.
+// @soc.demo accounts zijn in demo-modus van de 2FA-plicht vrijgesteld,
+// daarom test dit account met een gewoon domein de daadwerkelijke verplichting.
 const coordinator = await admin.post("users", {
   name: "Coördinator test",
   email: `coordinator-${unique}@test.nl`,
