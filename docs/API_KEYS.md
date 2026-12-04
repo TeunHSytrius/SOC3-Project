@@ -391,9 +391,7 @@ Na succesvolle validatie worden uitsluitend de servergeverifieerde identificatie
 
 ### 8.2 US-01 – Alert ingest
 
-US-01 gebruikt de door US-03B geverifieerde identificatiegegevens om alerts aan de juiste klant, scope en securitybron te koppelen.
-
-Het ingestendpoint en de opslag van alerts vallen buiten US-03A.
+De huidige implementatie gebruikt Tenant en Scope uit het platformschema. US-03B en US-01 zijn afhankelijk van de definitieve keuze voor het leidende klant- en alertmodel binnen US-46.
 
 ## 9. Verificatie
 
