@@ -8,7 +8,7 @@
 
 SOC3 is een casemanagementplatform voor een Security Operations Centre (SOC). Het beoogde platform ontvangt beveiligingsmeldingen, ondersteunt de beoordeling en afhandeling daarvan en legt onderzoeken centraal vast, met strikte scheiding van klantgegevens.
 
-De huidige versie bevat het technische fundament van Sprint 1: authenticatie, tweestapsverificatie, gebruikers- en klantenbeheer, navigatie, de geïntegreerde databasebasis en platformaudit. De operationele alert- en ticketworkflow volgt in volgende sprints.
+Sprint 1 levert het technische fundament: authenticatie, tweestapsverificatie, gebruikers- en klantenbeheer, navigatie, de geïntegreerde databasebasis en platformaudit. In Sprint 2 zijn het auditoverzicht en het demo-alertoverzicht uitgebreid op `develop`. API-sleutelbeheer (US-03A) is geïmplementeerd op een featurebranch en staat nog open voor reviewverwerking. De operationele alert- en ticketworkflow is vervolgwerk. Zie hoofdstuk 5 voor de actuele stand.
 
 [Trello — projectbord](https://trello.com/b/wobeDwUi/soc3) · [Pull requests](https://github.com/TeunHSytrius/SOC3-Project/pulls?q=is%3Apr) · [GitHub Actions](https://github.com/TeunHSytrius/SOC3-Project/actions) · [Uitgebreide installatiehandleiding](docs/INSTALLATIE.md)
 
@@ -18,7 +18,7 @@ De huidige versie bevat het technische fundament van Sprint 1: authenticatie, tw
 2. [Inloggen en controleren](#2-inloggen-en-controleren)
 3. [Database bekijken](#3-database-bekijken)
 4. [Projectstructuur en architectuur](#4-projectstructuur-en-architectuur)
-5. [Stand van Sprint 1](#5-stand-van-sprint-1)
+5. [Stand van Sprint 1 en 2](#5-stand-van-sprint-1-en-2)
 6. [Samenwerken via GitHub en Trello](#6-samenwerken-via-github-en-trello)
 7. [Codeafspraken en testen](#7-codeafspraken-en-testen)
 8. [Problemen oplossen](#8-problemen-oplossen)
@@ -91,13 +91,13 @@ Controleer bij problemen `dotnet --list-sdks`, `node --version` en `npm --versio
 
 Kies één van de twee installatieroutes. Beide gebruiken dezelfde ASP.NET Core-backend, React-frontend en SQL Server-datalaag.
 
-| | Met Docker | Zonder Docker |
-| --- | --- | --- |
+|          | Met Docker                                          | Zonder Docker                                                             |
+| -------- | --------------------------------------------------- | ------------------------------------------------------------------------- |
 | Benodigd | Git, Docker Desktop of Docker Engine met Compose v2 | Git, .NET 10 SDK, Node.js 24 LTS (aanbevolen), npm, bereikbare SQL Server |
-| Frontend | http://localhost:8081 | http://localhost:5173 |
-| Backend | http://localhost:8081 | http://localhost:8081 |
-| Database | SQL Server 2022 in container | Eigen lokale of externe SQL Server |
-| Gebruik | Geïntegreerde demo, reproduceerbare testomgeving | Dagelijks ontwikkelen, debugging en Vite hot reload |
+| Frontend | http://localhost:8081                               | http://localhost:5173                                                     |
+| Backend  | http://localhost:8081                               | http://localhost:8081                                                     |
+| Database | SQL Server 2022 in container                        | Eigen lokale of externe SQL Server                                        |
+| Gebruik  | Geïntegreerde demo, reproduceerbare testomgeving    | Dagelijks ontwikkelen, debugging en Vite hot reload                       |
 
 ### 1.1 Repository ophalen
 
@@ -288,18 +288,18 @@ Stop de ontwikkelprocessen met Ctrl+C. Stop eventueel SQL Server met `docker com
 
 **Waar schrijf je nieuwe code?**
 
-| Werk | Locatie |
-| --- | --- |
-| HTTP-endpoints en statuscodes | `backend/Soc.Api/Controllers` |
-| Bedrijfslogica | `backend/Soc.Business/Services` |
-| Request- en responsemodellen | `backend/Soc.Business/DTOs` |
-| Repositories en interfaces | `backend/Soc.Business/Repositories` |
-| EF Core-entiteiten | `backend/Soc.Data/Entities` en `backend/Soc.Data/Domain` |
-| Databasemapping en context | `backend/Soc.Data/Context` |
-| Schermen per functionaliteit | `frontend/src/features` |
-| Herbruikbare UI | `frontend/src/components` |
-| API-verzoeken en types | `frontend/src/services` en `frontend/src/types` |
-| Tests | `backend/Soc.Tests`, `frontend/tests` en `tests/smoke.mjs` |
+| Werk                          | Locatie                                                    |
+| ----------------------------- | ---------------------------------------------------------- |
+| HTTP-endpoints en statuscodes | `backend/Soc.Api/Controllers`                              |
+| Bedrijfslogica                | `backend/Soc.Business/Services`                            |
+| Request- en responsemodellen  | `backend/Soc.Business/DTOs`                                |
+| Repositories en interfaces    | `backend/Soc.Business/Repositories`                        |
+| EF Core-entiteiten            | `backend/Soc.Data/Entities` en `backend/Soc.Data/Domain`   |
+| Databasemapping en context    | `backend/Soc.Data/Context`                                 |
+| Schermen per functionaliteit  | `frontend/src/features`                                    |
+| Herbruikbare UI               | `frontend/src/components`                                  |
+| API-verzoeken en types        | `frontend/src/services` en `frontend/src/types`            |
+| Tests                         | `backend/Soc.Tests`, `frontend/tests` en `tests/smoke.mjs` |
 
 Lees eerst de bijbehorende Trello-story, FO/TO en bestaande implementatie. Volg bestaande patterns voor controllers, services, dependency injection, datatoegang en frontendcomponenten. Voeg geen tweede datamodel of losse databaseverbinding toe zonder teamafspraak. De backend bepaalt de toegangsrechten; de frontend mag niet rechtstreeks met SQL communiceren.
 
@@ -309,28 +309,28 @@ Pas entiteiten en EF Core-mappings samen aan, controleer relaties en constraints
 
 ## 2. Inloggen en controleren
 
-De demo-initialisatie maakt de volgende groepsaccounts aan. Het initiële wachtwoord is voor alle onderstaande lokale demoaccounts `Demo2026!`. Gewijzigde wachtwoorden blijven in de eigen database behouden.
+De demo-initialisatie maakt de volgende bestaande demoaccounts aan. Het initiële wachtwoord is voor alle onderstaande lokale demoaccounts `Demo2026!`. Gewijzigde wachtwoorden blijven in de eigen database behouden.
 
-| Groepslid | E-mailadres | Demorol |
-| --- | --- | --- |
-| Teun | teun@soc.demo | Beheerder |
-| Dominique | dominique@soc.demo | Senior analist |
-| Sergio | sergio@soc.demo | Analist |
-| Hamza | hamza@soc.demo | Analist |
-| Ruben | ruben@soc.demo | Accountmanager |
-| Thijs | thijs@soc.demo | Klant |
+| Demoaccount | E-mailadres        | Demorol        |
+| ----------- | ------------------ | -------------- |
+| Teun        | teun@soc.demo      | Beheerder      |
+| Dominique   | dominique@soc.demo | Senior analist |
+| Sergio      | sergio@soc.demo    | Analist        |
+| Hamza       | hamza@soc.demo     | Analist        |
+| Ruben       | ruben@soc.demo     | Accountmanager |
+| Thijs       | thijs@soc.demo     | Klant          |
 
-Deze rollen zijn bedoeld om functionaliteit te demonstreren en geven niet de Scrum-taakverdeling weer. De demoaccounts zijn uitsluitend voor lokale ontwikkeling. Interne demoaccounts met een `@soc.demo`-adres hoeven 2FA niet verplicht in te stellen zolang de demo-modus actief is; zij kunnen de beschikbare 2FA-functionaliteit wel gebruiken.
+Deze accounts en rollen zijn bedoeld om functionaliteit te demonstreren en geven niet de actuele groepssamenstelling of Scrum-taakverdeling weer. De demoaccounts zijn uitsluitend voor lokale ontwikkeling. Interne demoaccounts met een `@soc.demo`-adres hoeven 2FA niet verplicht in te stellen zolang de demo-modus actief is; zij kunnen de beschikbare 2FA-functionaliteit wel gebruiken.
 
-| Controle | Adres of actie |
-| --- | --- |
-| Applicatie met Docker | http://localhost:8081 |
-| Applicatie zonder Docker | http://localhost:5173 |
-| Backend en SQL-bereikbaarheid | http://localhost:8081/api/v1/health |
-| OpenAPI-document | http://localhost:8081/openapi/v1.json |
-| Authenticated sessie | Inloggen en accountpagina openen |
-| Autorisatie | Verschillende demorolaccounts gebruiken |
-| Databaseopslag | Klant of testgebruiker aanmaken en terugvinden in SQL |
+| Controle                      | Adres of actie                                        |
+| ----------------------------- | ----------------------------------------------------- |
+| Applicatie met Docker         | http://localhost:8081                                 |
+| Applicatie zonder Docker      | http://localhost:5173                                 |
+| Backend en SQL-bereikbaarheid | http://localhost:8081/api/v1/health                   |
+| OpenAPI-document              | http://localhost:8081/openapi/v1.json                 |
+| Authenticated sessie          | Inloggen en accountpagina openen                      |
+| Autorisatie                   | Verschillende demorolaccounts gebruiken               |
+| Databaseopslag                | Klant of testgebruiker aanmaken en terugvinden in SQL |
 
 Gebruik voor handmatige 2FA-tests een eigen testaccount, niet de generieke accounts die in de automatische smoketest worden gebruikt.
 
@@ -338,16 +338,16 @@ Gebruik voor handmatige 2FA-tests een eigen testaccount, niet de generieke accou
 
 Gebruik [DataGrip](https://www.jetbrains.com/datagrip/) of [SQL Server Management Studio (SSMS)](https://learn.microsoft.com/en-us/ssms/install/install) op Windows. Beide tools verbinden met de daadwerkelijke SQL Server, onafhankelijk van de frontend.
 
-| Instelling | Met Docker (standaard) | Zonder Docker |
-| --- | --- | --- |
-| Database type | Microsoft SQL Server | Microsoft SQL Server |
-| Host | 127.0.0.1 | Eigen SQL-host |
-| Poort | 14333 | Meestal 1433 |
-| Database | Soc3Demo | Eigen database, bijvoorbeeld Soc3Dev |
-| Gebruiker | sa | Eigen SQL-account of Windows-authenticatie |
-| Wachtwoord | SocDemo!2026Local, tenzij lokaal aangepast | Eigen wachtwoord |
-| Encrypt | true | true |
-| Trust server certificate | true, alleen voor lokale demo | Afhankelijk van certificaat; false bij externe vertrouwde server |
+| Instelling               | Met Docker (standaard)                     | Zonder Docker                                                    |
+| ------------------------ | ------------------------------------------ | ---------------------------------------------------------------- |
+| Database type            | Microsoft SQL Server                       | Microsoft SQL Server                                             |
+| Host                     | 127.0.0.1                                  | Eigen SQL-host                                                   |
+| Poort                    | 14333                                      | Meestal 1433                                                     |
+| Database                 | Soc3Demo                                   | Eigen database, bijvoorbeeld Soc3Dev                             |
+| Gebruiker                | sa                                         | Eigen SQL-account of Windows-authenticatie                       |
+| Wachtwoord               | SocDemo!2026Local, tenzij lokaal aangepast | Eigen wachtwoord                                                 |
+| Encrypt                  | true                                       | true                                                             |
+| Trust server certificate | true, alleen voor lokale demo              | Afhankelijk van certificaat; false bij externe vertrouwde server |
 
 **DataGrip:** maak een Microsoft SQL Server-data source aan, vul bovenstaande gegevens in, download de driver indien nodig en kies Test Connection. Selecteer de juiste database en schema's.
 
@@ -369,11 +369,11 @@ FROM platform.Tenants;
 
 De applicatie gebruikt één SQL Server-database met meerdere schema's. Het is niet nodig om databasebestanden te downloaden of te committen.
 
-| Schema | Inhoud |
-| --- | --- |
-| `platform` | Identity, gebruikers, klantorganisaties, scopes, rolkoppelingen en platformaudit |
-| `domain` | Geïntegreerde domeinentiteiten voor alerts, tickets, onderzoeken, medewerkers, klanten, organisaties, contracten, notities en bewijs |
-| `tenant_...` | Klantgebonden schema's uit de bestaande implementatie |
+| Schema       | Inhoud                                                                                                                               |
+| ------------ | ------------------------------------------------------------------------------------------------------------------------------------ |
+| `platform`   | Identity, gebruikers, klantorganisaties, scopes, rolkoppelingen, bronregistraties (`Sources`) en platformaudit                       |
+| `domain`     | Geïntegreerde domeinentiteiten voor alerts, tickets, onderzoeken, medewerkers, klanten, organisaties, contracten, notities en bewijs |
+| `tenant_...` | Klantgebonden schema's uit de bestaande implementatie                                                                                |
 
 De beheerfunctionaliteit gebruikt de platformtabellen. De oorspronkelijke domeintabellen zijn geïntegreerd, maar nog niet gekoppeld aan de operationele API. De alertschermen werken met voorbeeldmeldingen. De database-initialisatie gebruikt EF Core `EnsureCreatedAsync` en aanvullende initialisatiecode; er is nog geen volledige EF Core-migratiestrategie. Gebruik een lege eigen database bij een eerste installatie.
 
@@ -403,7 +403,7 @@ SOC3-Project/
 │   ├── .nvmrc
 │   ├── package.json
 │   └── package-lock.json
-├── docs/                   Installatiehandleiding
+├── docs/                   Installatiehandleiding en API-contracten
 ├── tests/smoke.mjs          API-smoketest
 ├── .editorconfig
 ├── .env.example
@@ -435,43 +435,65 @@ De frontend communiceert via de API, niet rechtstreeks met SQL Server. De backen
 
 Belangrijke bronbestanden:
 
-| Onderdeel | Bestand of map |
-| --- | --- |
-| API-configuratie | [Program.cs](backend/Soc.Api/Program.cs) |
-| Authenticatie | [AuthController.cs](backend/Soc.Api/Controllers/AuthController.cs) |
-| Gebruikersbeheer | [UsersController.cs](backend/Soc.Api/Controllers/UsersController.cs) |
-| Klantenbeheer | [OrganizationsController.cs](backend/Soc.Api/Controllers/OrganizationsController.cs) |
-| Datamodel | [SocDbContext.cs](backend/Soc.Data/Context/SocDbContext.cs) |
-| Domeinmodel | [Soc.Data/Domain](backend/Soc.Data/Domain) |
-| Native startprofiel | [launchSettings.json](backend/Soc.Api/Properties/launchSettings.json) |
-| Frontendproxy | [vite.config.ts](frontend/vite.config.ts) |
+| Onderdeel                  | Bestand of map                                                                                                                                                                                   |
+| -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| API-configuratie           | [Program.cs](backend/Soc.Api/Program.cs)                                                                                                                                                         |
+| Authenticatie              | [AuthController.cs](backend/Soc.Api/Controllers/AuthController.cs)                                                                                                                               |
+| Gebruikersbeheer           | [UsersController.cs](backend/Soc.Api/Controllers/UsersController.cs)                                                                                                                             |
+| Klantenbeheer              | [OrganizationsController.cs](backend/Soc.Api/Controllers/OrganizationsController.cs)                                                                                                             |
+| Datamodel                  | [SocDbContext.cs](backend/Soc.Data/Context/SocDbContext.cs)                                                                                                                                      |
+| Domeinmodel                | [Soc.Data/Domain](backend/Soc.Data/Domain)                                                                                                                                                       |
+| Native startprofiel        | [launchSettings.json](backend/Soc.Api/Properties/launchSettings.json)                                                                                                                            |
+| Frontendproxy              | [vite.config.ts](frontend/vite.config.ts)                                                                                                                                                        |
+| API-sleutelbeheer (US-03A) | [KeysController.cs](backend/Soc.Api/Controllers/KeysController.cs), [ApiKeyService.cs](backend/Soc.Business/Services/ApiKeyService.cs) en [ApiKeys.cs](backend/Soc.Business/Security/ApiKeys.cs) |
 
-## 5. Stand van Sprint 1
+## 5. Stand van Sprint 1 en 2
+
+### 5.1 Sprint 1 — Technisch fundament
 
 De eerste sprint levert het technische fundament op. De koppeling hieronder verwijst naar de betreffende Trello-stories. De kaartbeschrijvingen onderscheiden de opgeleverde basisscope van de uitgebreidere acceptatiecriteria.
 
-| Story | Realisatie in de huidige code |
-| --- | --- |
+| Story                                  | Realisatie in de huidige code                       |
+| -------------------------------------- | --------------------------------------------------- |
 | [US-20](https://trello.com/c/BSQtfu7Y) | Klantorganisaties aanmaken, wijzigen en deactiveren |
 | [US-21](https://trello.com/c/zhT2kzLv) | Klantgebonden toegang in het huidige beheerplatform |
-| [US-22](https://trello.com/c/2vh9l00Z) | Bestaande rollen en backendautorisatie |
-| [US-23](https://trello.com/c/dZ1i7Ude) | Gebruikersbeheer en rol-/organisatiekoppelingen |
-| [US-24](https://trello.com/c/52SyyA0g) | Login, logout en sessiebeheer |
-| [US-25](https://trello.com/c/DjqXj2BE) | TOTP-tweestapsverificatie en herstelcodes |
-| [US-26](https://trello.com/c/hr4kbJRQ) | Platformaudit en auditoverzicht |
-| [US-31](https://trello.com/c/xTqfEn7L) | Applicatiestructuur, navigatie en klantcontext |
-| [US-36](https://trello.com/c/bdHC7c1e) | Geïntegreerde SQL Server-databasebasis |
+| [US-22](https://trello.com/c/2vh9l00Z) | Bestaande rollen en backendautorisatie              |
+| [US-23](https://trello.com/c/dZ1i7Ude) | Gebruikersbeheer en rol-/organisatiekoppelingen     |
+| [US-24](https://trello.com/c/52SyyA0g) | Login, logout en sessiebeheer                       |
+| [US-25](https://trello.com/c/DjqXj2BE) | TOTP-tweestapsverificatie en herstelcodes           |
+| [US-26](https://trello.com/c/hr4kbJRQ) | Platformaudit en auditoverzicht                     |
+| [US-31](https://trello.com/c/xTqfEn7L) | Applicatiestructuur, navigatie en klantcontext      |
+| [US-36](https://trello.com/c/bdHC7c1e) | Geïntegreerde SQL Server-databasebasis              |
 
 Het dashboard bevat een alertoverzicht met zoeken, filters, paginering en detailweergave op voorbeeldgegevens uit `frontend/src/features/demo`. Echte ingest, triage, ticketafhandeling, onderzoeken en operationele SLA-bewaking zijn nog niet geïmplementeerd.
 
-### 5.1 Afwijkingen en vervolgwerk
+### 5.2 Sprint 2 — Actuele stand
 
-| Onderwerp | Actuele situatie en vervolg |
-| --- | --- |
-| Rollen | De bestaande rollen zijn Analist, Senior analist, Beheerder, Klant en Accountmanager. De nieuwe procesrollen en uitgebreide autorisatie volgen in [US-45](https://trello.com/c/4bK0Jydi). |
-| Datamodel | `platform` en `domain` bestaan naast elkaar. De koppeling tussen AppUser/Employee en Tenant/Customer/Organization, de leidende alert-/ticketmodellen en migraties volgen in [US-46](https://trello.com/c/NrUO2Gjd). |
-| Gebruikersbeheer | De uitgebreide rol- en organisatiekoppelingen en aanvullende beheercriteria volgen in [US-47](https://trello.com/c/Z3aV3yEd). |
-| Audit en isolatie | Volledige operationele audit, integriteit en tenantisolatie van de domeingegevens volgen in [US-48](https://trello.com/c/oDklQQlg). |
+Momentopname op 4 december 2026. `main` bevat de stabiele sprintversie; `develop` bevat de geïntegreerde uitbreidingen. Openstaande PR's zijn nog niet opgeleverd.
+
+| Story                                   | Status en gerealiseerde scope                                                                                                                                                 |
+| --------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| [US-27A](https://trello.com/c/ADGt1JGc) | Gemerged naar `develop` via [PR #14](https://github.com/TeunHSytrius/SOC3-Project/pull/14): auditfilters op gebruiker, actie, klant en datum, inclusief sortering.            |
+| US-04A                                  | Gemerged naar `develop` via [PR #17](https://github.com/TeunHSytrius/SOC3-Project/pull/17): status- en datumfilters, sortering en frontendtests voor het demo-alertoverzicht. |
+| [US-03A](https://trello.com/c/wBumwV9T) | Backendimplementatie en tests gerealiseerd; [PR #19](https://github.com/TeunHSytrius/SOC3-Project/pull/19) staat open en reviewfeedback wordt verwerkt.                       |
+| [US-03B](https://trello.com/c/55JcXer6) | Plan van aanpak beschikbaar; centrale API-sleutelvalidatie nog niet geïntegreerd.                                                                                             |
+| US-45A                                  | Nieuwe SOC-procesrollen; [PR #16](https://github.com/TeunHSytrius/SOC3-Project/pull/16) staat open.                                                                           |
+| US-48A                                  | Uitbreiding auditdekking; [PR #18](https://github.com/TeunHSytrius/SOC3-Project/pull/18) staat open.                                                                          |
+
+Raadpleeg Trello voor alle overige stories en de actuele planning. De alertfunctionaliteit van US-04A gebruikt nog voorbeeldgegevens.
+
+**API-sleutelbeheer (US-03A):** bevoegde beheerders kunnen via `/api/v1/keys` sleutels aanmaken, metadata ophalen en sleutels intrekken. De bestaande `ApiSource`-entity wordt hergebruikt; alleen de SHA-256-hash en metadata worden opgeslagen. Het volledige sleutelgeheim wordt uitsluitend bij aanmaak teruggegeven. De gezamenlijke bron- en sleutelregistratie betekent één sleutel per bron en geen rotatie met behoud van dezelfde bronidentiteit. Deze ontwerpkeuze is voorlopig door de reviewer geaccepteerd; definitieve afstemming blijft open. Zie [docs/API_KEYS.md](docs/API_KEYS.md) voor het API-contract, ontwerpkeuzes en testbewijs.
+
+US-03B hergebruikt het sleutel- en hashcontract voor centrale validatie van de sleutel, bron, klant en scope. De externe ingestketen volgt in US-01. Deze functionaliteit is nog niet gerealiseerd door US-03A.
+
+### 5.3 Afwijkingen en vervolgwerk
+
+| Onderwerp         | Actuele situatie en vervolg                                                                                                                                                                                         |
+| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Rollen            | De bestaande rollen zijn Analist, Senior analist, Beheerder, Klant en Accountmanager. De nieuwe procesrollen en uitgebreide autorisatie volgen in [US-45](https://trello.com/c/4bK0Jydi).                           |
+| Datamodel         | `platform` en `domain` bestaan naast elkaar. De koppeling tussen AppUser/Employee en Tenant/Customer/Organization, de leidende alert-/ticketmodellen en migraties volgen in [US-46](https://trello.com/c/NrUO2Gjd). |
+| Gebruikersbeheer  | De uitgebreide rol- en organisatiekoppelingen en aanvullende beheercriteria volgen in [US-47](https://trello.com/c/Z3aV3yEd).                                                                                       |
+| Audit en isolatie | Volledige operationele audit, integriteit en tenantisolatie van de domeingegevens volgen in [US-48](https://trello.com/c/oDklQQlg).                                                                                 |
 
 De feedback van de opdrachtgever over het vijfstappenproces, SLA en bewaartermijnen is verwerkt in de vervolgstories op Trello. Werk de relevante requirements, het FO en TO bij wanneer afspraken of ontwerpkeuzes veranderen. De huidige versie is een sprintincrement, geen productieklare SOC-oplossing.
 
@@ -481,15 +503,15 @@ Trello bevat de Product Backlog, Sprint Backlog, acceptatiecriteria en checklist
 
 ### 6.1 Branchstrategie
 
-| Branch | Gebruik |
-| --- | --- |
-| `main` | Stabiele, opgeleverde sprintversie |
-| `develop` | Gezamenlijke ontwikkelbranch |
-| `feature/*` | Nieuwe functionaliteit |
-| `bugfix/*` | Bugfixes |
-| `refactor/*` | Verbeteren van bestaande code |
-| `chore/*` | Onderhoud en configuratie |
-| `docs/*` | Documentatie |
+| Branch       | Gebruik                            |
+| ------------ | ---------------------------------- |
+| `main`       | Stabiele, opgeleverde sprintversie |
+| `develop`    | Gezamenlijke ontwikkelbranch       |
+| `feature/*`  | Nieuwe functionaliteit             |
+| `bugfix/*`   | Bugfixes                           |
+| `refactor/*` | Verbeteren van bestaande code      |
+| `chore/*`    | Onderhoud en configuratie          |
+| `docs/*`     | Documentatie                       |
 
 ```text
 feature/* ----+
@@ -524,15 +546,15 @@ Commit of bewaar je lokale wijzigingen eerst. Los eventuele mergeconflicten op, 
 
 Gebruik beschrijvende Engelse Conventional Commits:
 
-| Type | Gebruik |
-| --- | --- |
-| `feat` | Nieuwe functionaliteit |
-| `fix` | Fout oplossen |
+| Type       | Gebruik                                   |
+| ---------- | ----------------------------------------- |
+| `feat`     | Nieuwe functionaliteit                    |
+| `fix`      | Fout oplossen                             |
 | `refactor` | Code verbeteren zonder gedrag te wijzigen |
-| `test` | Tests toevoegen of aanpassen |
-| `docs` | Documentatie |
-| `chore` | Onderhoud |
-| `ci` | Automatische build- en testconfiguratie |
+| `test`     | Tests toevoegen of aanpassen              |
+| `docs`     | Documentatie                              |
+| `chore`    | Onderhoud                                 |
+| `ci`       | Automatische build- en testconfiguratie   |
 
 ```bash
 git status
@@ -551,10 +573,10 @@ Open op GitHub een PR met **base `develop`** en **compare jouw werkbranch**. Ver
 
 Laat minimaal één ander groepslid de wijziging beoordelen. Met de afgesproken actieve rulesets vervallen eerdere goedkeuringen bij nieuwe commits en moeten reviewgesprekken opgelost zijn. Controleer de GitHub Actions-resultaten en merge geen code met mislukte tests zonder de oorzaak op te lossen. De statuschecks zijn nog niet technisch verplicht in de rulesets.
 
-| Van | Naar | Merge-methode |
-| --- | --- | --- |
-| Werkbranch | `develop` | Squash and merge |
-| `develop` | `main` | Create a merge commit bij sprintoplevering |
+| Van        | Naar      | Merge-methode                              |
+| ---------- | --------- | ------------------------------------------ |
+| Werkbranch | `develop` | Squash and merge                           |
+| `develop`  | `main`    | Create a merge commit bij sprintoplevering |
 
 Verwijder na het mergen de afgeronde werkbranch als niemand die meer nodig heeft. Werk je lokale `develop` bij voordat je een nieuw ticket begint.
 
@@ -566,14 +588,14 @@ Controleer de acceptatiecriteria, de backend- en frontendbuild, relevante tests 
 
 Code en commitberichten zijn bij voorkeur Engels; schermteksten en projectdocumentatie mogen Nederlands zijn. De bestaande `.editorconfig` en `frontend/.prettierrc.json` vormen de basis voor de opmaak.
 
-| Onderdeel | Conventie |
-| --- | --- |
+| Onderdeel                          | Conventie                                      |
+| ---------------------------------- | ---------------------------------------------- |
 | C#-klassen, methoden en properties | PascalCase, bijvoorbeeld UserManagementService |
-| C#-interfaces | I + PascalCase, bijvoorbeeld ITwoFactorService |
-| Lokale variabelen en parameters | camelCase met beschrijvende namen |
-| Asynchrone methoden | Async-suffix waar passend |
-| React-componenten en types | PascalCase |
-| TypeScript-functies en variabelen | camelCase |
+| C#-interfaces                      | I + PascalCase, bijvoorbeeld ITwoFactorService |
+| Lokale variabelen en parameters    | camelCase met beschrijvende namen              |
+| Asynchrone methoden                | Async-suffix waar passend                      |
+| React-componenten en types         | PascalCase                                     |
+| TypeScript-functies en variabelen  | camelCase                                      |
 
 Houd controllers beperkt tot HTTP-verwerking, bedrijfsregels in Soc.Business en datamodellen/contexten in Soc.Data. Splits React-componenten naar verantwoordelijkheid en houd API-verzoeken uit presentatiecomponenten waar mogelijk. Plaats geen servergeheimen in frontendcode.
 
@@ -619,13 +641,15 @@ Met een draaiende native backend:
 node tests/smoke.mjs
 ```
 
-De [smoketest](tests/smoke.mjs) controleert onder andere login/logout, gebruikersbeheer, klantenbeheer, geweigerde toegang, klantgebonden werkruimtes, CSRF, audit en de afwezigheid van nog niet opgeleverde operationele endpoints. De test maakt fictieve records aan; voer hem uit op een eigen demodatabase. Activeer geen 2FA op de generieke smoke-testaccounts.
+De [smoketest](tests/smoke.mjs) controleert onder andere login/logout, gebruikersbeheer, klantenbeheer, geweigerde toegang, klantgebonden werkruimtes, CSRF, audit en de afwezigheid van nog niet opgeleverde operationele endpoints. De US-03A-uitbreiding controleert daarnaast API-sleutelbeheer: sleutelgeneratie, eenmalige sleutelweergave, beheerdersautorisatie, klant- en scopevalidatie, metadata, herhaalde en gelijktijdige intrekking en auditlogging zonder sleutelgeheimen. Zie [docs/API_KEYS.md](docs/API_KEYS.md) voor de aanvullende SQL- en securityverificatie.
+
+De test maakt fictieve records aan; voer hem uit op een eigen demo- of testdatabase. Activeer geen 2FA op de generieke smoke-testaccounts.
 
 ### 7.4 GitHub Actions
 
 De [CI-workflow](.github/workflows/docker.yml) draait bij pull requests; de push-triggers controleren `main` en `develop`. De workflow voert backendtests, Compose-validatie, de Docker-build, HTTP-readiness, controles op SQL-tabellen en de API-smoketest uit. Raadpleeg [Actions](https://github.com/TeunHSytrius/SOC3-Project/actions) voor het resultaat van de betreffende commit.
 
-Let bij nieuwe Sprint 2-endpoints op `tests/smoke.mjs`: deze bevat nog Sprint 1-controles die verwachten dat onder andere `alerts`, `cases`, `keys` en `ingest/alerts` HTTP 404 teruggeven. Werk de relevante verwachting samen met de nieuwe functionaliteit bij en voeg positieve en negatieve tests toe. Verwijder niet alle tests om CI groen te krijgen.
+Let bij nieuwe Sprint 2-endpoints op `tests/smoke.mjs`: deze bevat nog Sprint 1-controles die verwachten dat onder andere `alerts`, `cases` en `ingest/alerts` HTTP 404 teruggeven. Voor `keys` is deze verwachting op de US-03A-featurebranch vervangen door positieve en negatieve tests. Gebruik de smoketest van de actieve branch. Werk de relevante verwachting samen met nieuwe functionaliteit bij en voeg positieve en negatieve tests toe. Verwijder niet alle tests om CI groen te krijgen.
 
 De native startprocedure is toegevoegd in [PR #13](https://github.com/TeunHSytrius/SOC3-Project/pull/13). De CI bevat ook een native job: SQL Server draait in een testcontainer, terwijl de backend via User Secrets en het lokale startprofiel en de frontend via Vite rechtstreeks op de Linux-runner draaien. De job controleert de frontend, API-health en API-smoketest via de Vite-proxy. Bekijk het resultaat per commit in GitHub Actions. Installatie van een native SQL Server en de lokale IDE-/databaseclientconfiguratie op individuele laptops worden hiermee niet getest.
 
@@ -633,17 +657,17 @@ De native startprocedure is toegevoegd in [PR #13](https://github.com/TeunHSytri
 
 Bij rode C#-referenties: open `SOC3.slnx`, controleer .NET SDK 10 en voer `dotnet restore SOC3.slnx` en `dotnet build SOC3.slnx` uit. Bij rode React/TypeScript-imports: voer `npm ci` en `npm run build` uit in `frontend` en controleer de Node- en TypeScript-instellingen van je IDE. Zie 1.5 voor de dagelijkse ontwikkelroute.
 
-| Probleem | Controle |
-| --- | --- |
-| Repository niet toegankelijk | Controleer GitHub-toegang en authenticatie. |
-| Docker niet bereikbaar | Start Docker en controleer docker version. |
-| SQL Server unhealthy | Controleer processorarchitectuur, geheugen, logs en wachtwoord van het bestaande volume. |
-| Poort 8081 bezet | Stop de andere applicatie of configureer een afwijkende poort. |
-| ConnectionStrings:Soc ontbreekt | Stel User Secrets of de omgevingsvariabele ConnectionStrings__Soc in. |
-| SQL Server niet bereikbaar | Controleer service, host, TCP/IP, poort, database, authenticatie en certificaat. |
-| Frontend bereikt API niet | Controleer de health-URL, beide processen en het Vite API-target. |
-| npm-installatie mislukt | Controleer Node.js 24, je werkmap en of `package-lock.json` lokaal aanwezig is. Zie de update-instructies bovenaan. |
-| Database niet zichtbaar | Controleer in DataGrip/SSMS of je met dezelfde server en database als de backend verbonden bent. |
+| Probleem                        | Controle                                                                                                            |
+| ------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
+| Repository niet toegankelijk    | Controleer GitHub-toegang en authenticatie.                                                                         |
+| Docker niet bereikbaar          | Start Docker en controleer docker version.                                                                          |
+| SQL Server unhealthy            | Controleer processorarchitectuur, geheugen, logs en wachtwoord van het bestaande volume.                            |
+| Poort 8081 bezet                | Stop de andere applicatie of configureer een afwijkende poort.                                                      |
+| ConnectionStrings:Soc ontbreekt | Stel User Secrets of de omgevingsvariabele ConnectionStrings\_\_Soc in.                                             |
+| SQL Server niet bereikbaar      | Controleer service, host, TCP/IP, poort, database, authenticatie en certificaat.                                    |
+| Frontend bereikt API niet       | Controleer de health-URL, beide processen en het Vite API-target.                                                   |
+| npm-installatie mislukt         | Controleer Node.js 24, je werkmap en of `package-lock.json` lokaal aanwezig is. Zie de update-instructies bovenaan. |
+| Database niet zichtbaar         | Controleer in DataGrip/SSMS of je met dezelfde server en database als de backend verbonden bent.                    |
 
 Docker-diagnostiek:
 
@@ -658,38 +682,17 @@ Vermeld bij een probleem je besturingssysteem, softwareversies, branch, uitgevoe
 
 ### 9.1 Projectartefacten
 
-| Artefact | Locatie of werkwijze |
-| --- | --- |
-| Product Backlog en Sprint Backlog | [Trello](https://trello.com/b/wobeDwUi/soc3) |
-| Historische planning | [Taiga](https://tree.taiga.io/project/djominique-soc-groep-3/kanban) |
-| Increment Sprint 1 | [Geïntegreerde PR #12](https://github.com/TeunHSytrius/SOC3-Project/pull/12) en de gezamenlijke main-branch |
-| Testbewijs Sprint 1 | [CI-run PR #12](https://github.com/TeunHSytrius/SOC3-Project/actions/runs/45782022014) |
-| Functioneel ontwerp en technisch ontwerp | Actuele groepsdocumenten; voeg de vrijgegeven versies of toegankelijke links toe |
-| Installatiehandleiding | [docs/INSTALLATIE.md](docs/INSTALLATIE.md) |
+| Artefact                                 | Locatie of werkwijze                                                                                        |
+| ---------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
+| Product Backlog en Sprint Backlog        | [Trello](https://trello.com/b/wobeDwUi/soc3)                                                                |
+| Historische planning                     | [Taiga](https://tree.taiga.io/project/djominique-soc-groep-3/kanban)                                        |
+| Increment Sprint 1                       | [Geïntegreerde PR #12](https://github.com/TeunHSytrius/SOC3-Project/pull/12) en de gezamenlijke main-branch |
+| Testbewijs Sprint 1                      | [CI-run PR #12](https://github.com/TeunHSytrius/SOC3-Project/actions/runs/45782022014)                      |
+| Functioneel ontwerp en technisch ontwerp | Actuele groepsdocumenten; voeg de vrijgegeven versies of toegankelijke links toe                            |
+| Installatiehandleiding                   | [docs/INSTALLATIE.md](docs/INSTALLATIE.md)                                                                  |
+| API-contract en sleutelbeheer (US-03A)   | [docs/API_KEYS.md](docs/API_KEYS.md)                                                                        |
 
 Het FO en TO beschrijven de afgesproken functionaliteit en technische keuzes. Koppel wijzigingen aan de relevante requirements, Trello-stories, PR's en testresultaten. Bewaar feedback en ontwerpwijzigingen bij de bijbehorende projectartefacten; deze README is geen vervanging van het FO/TO of individuele verantwoording.
-
-### 9.2 Herkomst van groepsbijdragen
-
-De oorspronkelijke groepsrepository is [soc3Managment](https://github.com/TeunHSytrius/soc3Managment). De oorspronkelijke branches en PR's blijven belangrijk voor de individuele traceerbaarheid. Niet iedere oorspronkelijke implementatie is ongewijzigd overgenomen.
-
-| Groepslid | Bekende oorspronkelijke bijdrage | Bron en integratie |
-| --- | --- | --- |
-| Teun | Login | [PR #8](https://github.com/TeunHSytrius/soc3Managment/pull/8); geïntegreerde login verder aangepast |
-| Thijs | Tweestapsverificatie | [2FA-branch](https://github.com/TeunHSytrius/soc3Managment/tree/feature/tg-39-two-factor-auth); service en tests hergebruikt, Identity-integratie aangepast |
-| Hamza | Datamodel | [Databasecommit](https://github.com/TeunHSytrius/soc3Managment/tree/4550bc7a424b3815a2873882fda369f5bd8ce2a5); domeinentiteiten en relaties geïntegreerd via PR #12 |
-| Sergio | Klantenbeheer | [Klantenbeheerbranch](https://github.com/TeunHSytrius/soc3Managment/tree/feature/tg-20-customer-management); huidige SQL-implementatie is niet de oorspronkelijke in-memory-implementatie |
-| Ruben en Dominique | Navigatie | [Navigatiebranch](https://github.com/TeunHSytrius/soc3Managment/tree/feature/tg-us-31-frontend-navigatie); geïntegreerde navigatie verder aangepast |
-
-Dit is een overzicht van bekende bijdragen, geen volledige individuele beoordeling. Ieder groepslid vult zijn eigen bewijs aan met commits, PR's, reviews, gemaakte keuzes en eigen testresultaten. Een commit op naam van een account is op zichzelf geen bewijs van zelfstandig uitgevoerd werk.
-
-Het eerdere uitgebreide, met AI ondersteunde prototype blijft beschikbaar op [archive/full-mvp](https://github.com/TeunHSytrius/SOC3-Project/tree/archive/full-mvp), commit `6fca2626d56179029aa08dd9285639c92d7e62a0`. Dit archief is een referentie, geen opgeleverd bewijs van alle user stories.
-
-### 9.3 AI-gebruik en eigen controle
-
-Voor het opstellen en structureren van deze README en de installatie-instructies is ChatGPT gebruikt. De voorgestelde commando's en technische beschrijving zijn door de assistent vergeleken met de repositorybestanden. Dit is AI-ondersteunde conceptdocumentatie; de projectgroep moet de tekst, keuzes en commando's zelf controleren, zo nodig aanpassen en de uiteindelijke versie goedkeuren. De native CI-test is met AI-ondersteuning toegevoegd; controleer de werkelijke uitkomst in GitHub Actions en voer de lokale installatie zelf uit.
-
-Leg per relevant bewijsstuk vast welke AI-tool is gebruikt, waarvoor, welke onderdelen zijn overgenomen en welke eigen controles en aanpassingen daadwerkelijk zijn uitgevoerd. Volg de opleidingsafspraken voor AIAS-niveau 3. Rapporteer ook AI-gebruik bij de ontwikkeling en integratie van de code; deze algemene vermelding vervangt geen individuele rapportage.
 
 ---
 
