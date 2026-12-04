@@ -1,4 +1,3 @@
-
 using System.Data;
 using Microsoft.EntityFrameworkCore;
 using Soc.Business.DTOs;
@@ -64,6 +63,8 @@ public sealed class ApiKeyService(
         };
 
         db.Sources.Add(source);
+
+        await db.SaveChangesAsync();
 
         await platform.Log(
             user,
