@@ -10,13 +10,10 @@ class Client {
     path,
     { method = "GET", body, headers = {}, csrf = true } = {},
   ) {
+    // Muterende verzoeken vereisen een CSRF-token dat bij de sessie hoort.
     if (csrf && ["POST", "PATCH"].includes(method) && path !== "auth/csrf") {
       const csrfResponse = await this.request("auth/csrf");
-
-      headers = {
-        ...headers,
-        "X-CSRF-TOKEN": csrfResponse.data.token,
-      };
+      headers = { ...headers, "X-CSRF-TOKEN": csrfResponse.data.token };
     }
 
     const response = await fetch(`${base}/api/v1/${path}`, {
@@ -24,9 +21,7 @@ class Client {
       headers: {
         ...headers,
         ...(body === undefined ? {} : { "Content-Type": "application/json" }),
-        Cookie: [...this.cookies]
-          .map(([key, value]) => `${key}=${value}`)
-          .join("; "),
+        Cookie: [...this.cookies].map(([k, v]) => `${k}=${v}`).join("; "),
       },
       body: body === undefined ? undefined : JSON.stringify(body),
     });
@@ -36,21 +31,18 @@ class Client {
       const eq = pair.indexOf("=");
       const key = pair.slice(0, eq);
 
-      if (/max-age=0/i.test(cookie) || !pair.slice(eq + 1)) {
+      if (/max-age=0/i.test(cookie) || !pair.slice(eq + 1))
         this.cookies.delete(key);
-      } else {
-        this.cookies.set(key, pair.slice(eq + 1));
-      }
+      else this.cookies.set(key, pair.slice(eq + 1));
     }
 
     const raw = await response.text();
-
     let data = null;
 
     try {
       data = JSON.parse(raw);
     } catch {
-      /* Host filtering and proxies can return non-JSON errors. */
+      // Een proxy kan een foutmelding teruggeven die geen JSON bevat.
     }
 
     return {
@@ -87,14 +79,10 @@ class Client {
   }
 }
 
-// Authentication and platform diagnostics.
-
 const guest = new Client();
-
 await guest.ok("health");
 
 const denied = await guest.request("users");
-
 assert.equal(denied.status, 401);
 
 assert(
@@ -103,25 +91,20 @@ assert(
 );
 
 const admin = new Client();
-
 await admin.login("beheerder");
 
 const orgs = await admin.ok("organizations");
-
 assert(orgs.length >= 3);
 
 const errors = await admin.ok("errors");
 
 assert(
-  errors.some(
-    (error) => error.traceId === denied.data.traceId && error.status === 401,
-  ),
+  errors.some((e) => e.traceId === denied.data.traceId && e.status === 401),
 );
 
-assert(errors.every((error) => !("body" in error) && !("headers" in error)));
+assert(errors.every((e) => !("body" in e) && !("headers" in e)));
 
-// Seeded team accounts.
-
+// De demoaccounts moeten beschikbaar blijven, ook wanneer hun profiel is gewijzigd.
 const teamUsers = await admin.ok("users");
 
 for (const email of [
@@ -131,42 +114,31 @@ for (const email of [
   "hamza@soc.demo",
   "ruben@soc.demo",
   "thijs@soc.demo",
-]) {
+])
   assert(
-    teamUsers.some((user) => user.email === email),
+    teamUsers.some((u) => u.email === email),
     `Demoaccount ontbreekt: ${email}`,
   );
-}
 
 assert(
-  !teamUsers.some((user) => user.email === "riza@soc.demo" && user.isActive),
+  !teamUsers.some((u) => u.email === "riza@soc.demo" && u.isActive),
   "Voormalig groepsaccount mag niet actief zijn",
 );
 
-const north = orgs.find(
-  (organization) => organization.name === "Northstar Finance",
-);
-
-const delta = orgs.find(
-  (organization) => organization.name === "Delta Logistics",
-);
-
+const north = orgs.find((o) => o.name === "Northstar Finance");
+const delta = orgs.find((o) => o.name === "Delta Logistics");
 assert(north && delta);
 
-// Role-based authorization.
-
 const analyst = new Client();
-
 await analyst.login("analist");
 
 assert.equal((await analyst.request("errors")).status, 403);
 
+// Een afwijkende gebruikersidentiteit mag geen toegang krijgen via een bestaande sessie.
 assert.equal(
   (
     await analyst.request("auth/me", {
-      headers: {
-        "X-SOC-User": "00000000-0000-0000-0000-000000000000",
-      },
+      headers: { "X-SOC-User": "00000000-0000-0000-0000-000000000000" },
     })
   ).status,
   401,
@@ -174,15 +146,12 @@ assert.equal(
 );
 
 const customer = new Client();
-
 await customer.login("klant");
 
 assert.equal((await customer.request("users")).status, 403);
-
 assert.equal((await customer.request("organizations/" + delta.id)).status, 404);
 
-// Account management.
-
+// Gebruik aparte testaccounts om de bestaande demoaccounts niet te wijzigen.
 const unique = Date.now();
 
 const created = await admin.post("users", {
@@ -222,10 +191,7 @@ assert.equal(
 
 const edited = await admin.ok(`users/${created.id}`, {
   method: "PATCH",
-  body: {
-    ...update,
-    password: " NewAccount2026! ",
-  },
+  body: { ...update, password: " NewAccount2026! " },
 });
 
 assert.equal(edited.name, update.name);
@@ -240,10 +206,7 @@ assert.equal(
   (
     await editedClient.request("auth/login", {
       method: "POST",
-      body: {
-        username: update.email,
-        password: "TestAccount2026!",
-      },
+      body: { username: update.email, password: "TestAccount2026!" },
     })
   ).status,
   401,
@@ -256,6 +219,7 @@ await editedClient.post("auth/login", {
 
 assert.equal((await editedClient.ok("organizations"))[0].id, delta.id);
 
+// Gebruik een bestaande scope van een andere klant voor de negatieve API-sleuteltest.
 const deltaAccess = await editedClient.ok("me/access");
 
 const deltaScope = deltaAccess.workspaces.find(
@@ -266,10 +230,7 @@ assert(deltaScope, "Delta Logistics scope ontbreekt");
 
 await admin.ok(`users/${created.id}`, {
   method: "PATCH",
-  body: {
-    ...update,
-    isActive: false,
-  },
+  body: { ...update, isActive: false },
 });
 
 assert.equal((await editedClient.request("auth/me")).status, 401);
@@ -280,10 +241,7 @@ assert.equal(
   (
     await inactiveClient.request("auth/login", {
       method: "POST",
-      body: {
-        username: update.email,
-        password: " NewAccount2026! ",
-      },
+      body: { username: update.email, password: " NewAccount2026! " },
     })
   ).status,
   401,
@@ -301,38 +259,28 @@ await inactiveClient.post("auth/login", {
 
 await admin.ok(`users/${created.id}`, {
   method: "PATCH",
-  body: {
-    ...update,
-    isActive: false,
-  },
+  body: { ...update, isActive: false },
 });
 
 assert(
   (await admin.ok("audit")).some(
-    (entry) =>
-      entry.action === "Gebruikersaccount gewijzigd" &&
-      entry.target === created.id,
+    (a) =>
+      a.action === "Gebruikersaccount gewijzigd" && a.target === created.id,
   ),
 );
 
-// Organization management.
-
+// Een naamswijziging mag de identiteit van een klant niet veranderen.
 const temporaryOrg = await admin.post("organizations", {
   name: "Tijdelijke klant " + unique,
 });
 
 const renamed = await admin.ok(`organizations/${temporaryOrg.id}`, {
   method: "PATCH",
-  body: {
-    name: "Hernoemde klant " + unique,
-  },
+  body: { name: "Hernoemde klant " + unique },
 });
 
 assert.equal(renamed.id, temporaryOrg.id);
-
 assert.equal(renamed.name, "Hernoemde klant " + unique);
-
-// Account removal and temporary organization scope.
 
 const removable = await admin.post("users", {
   name: "Verwijdertest",
@@ -349,6 +297,8 @@ await removedSession.post("auth/login", {
   password: "TestAccount2026!",
 });
 
+// Haal de scope op voordat de klant wordt gedeactiveerd.
+// Daarna gebruiken we deze koppeling om sleutelregistratie voor een inactieve klant te testen.
 const temporaryAccess = await removedSession.ok("me/access");
 
 const temporaryScope = temporaryAccess.workspaces.find(
@@ -366,7 +316,7 @@ assert.equal(
 
 assert.equal(
   (
-    await customer.request(`users/${removable.id}/remove`, {
+    await customer.request("users/" + removable.id + "/remove", {
       method: "POST",
       body: {},
     })
@@ -374,21 +324,19 @@ assert.equal(
   403,
 );
 
-await admin.post(`users/${removable.id}/remove`, {});
+await admin.post("users/" + removable.id + "/remove", {});
 
-assert(!(await admin.ok("users")).some((user) => user.id === removable.id));
+assert(!(await admin.ok("users")).some((u) => u.id === removable.id));
 
 assert.equal((await removedSession.request("auth/me")).status, 401);
 
 assert(
   (await admin.ok("audit")).some(
-    (entry) =>
-      entry.action === "Gebruiker verwijderd" && entry.target === removable.id,
+    (a) => a.action === "Gebruiker verwijderd" && a.target === removable.id,
   ),
 );
 
-// Tenant isolation and current workspace assignments.
-
+// Klanten mogen uitsluitend hun eigen organisaties en werkruimtes zien.
 const customerOrganizations = await customer.ok("organizations");
 
 assert.deepEqual(
@@ -411,9 +359,7 @@ assert.equal(
     await admin.request("organizations", {
       method: "POST",
       csrf: false,
-      body: {
-        name: "Forbidden without CSRF",
-      },
+      body: { name: "Forbidden without CSRF" },
     })
   ).status,
   400,
@@ -423,7 +369,7 @@ console.log(
   "PASS: authentication, account management, organization management, tenant isolation and CSRF.",
 );
 
-// US-03A: API key management.
+// US-03A: API-sleutelbeheer
 
 const northScope = access.workspaces.find(
   (workspace) => workspace.workspaceId === north.id,
@@ -438,11 +384,9 @@ const keyRequest = {
 };
 
 const unknownId = randomUUID();
-
 const emptyId = "00000000-0000-0000-0000-000000000000";
 
-// Authentication and authorization.
-
+// Alleen actieve, ingelogde beheerders mogen API-sleutels beheren.
 assert.equal((await guest.request("keys")).status, 401);
 
 assert.equal(
@@ -471,8 +415,7 @@ for (const unauthorizedClient of [analyst, customer]) {
   );
 }
 
-// CSRF protection.
-
+// Ook een bevoegde beheerder heeft een geldig CSRF-token nodig bij sleutelregistratie.
 assert.equal(
   (
     await admin.request("keys", {
@@ -484,8 +427,7 @@ assert.equal(
   400,
 );
 
-// Request validation.
-
+// Controleer zowel ongeldige invoer als ongeldige klant- en scopekoppelingen.
 const invalidRequests = [
   {
     body: {
@@ -582,8 +524,6 @@ assert.equal(
   404,
 );
 
-// Successful API key creation.
-
 const creationResponse = await admin.request("keys", {
   method: "POST",
   body: keyRequest,
@@ -596,10 +536,10 @@ const createdKey = creationResponse.data;
 assert(createdKey && createdKey.id);
 
 const keyPath = `keys/${createdKey.id}`;
-
 const revokePath = `${keyPath}/revoke`;
 
 try {
+  // De aanmaakresponse bevat het volledige sleutelgeheim en mag niet worden gecachet.
   assert.equal(creationResponse.cacheControl, "no-store");
 
   assert(
@@ -608,13 +548,9 @@ try {
   );
 
   assert.equal(createdKey.tenantId, keyRequest.tenantId);
-
   assert.equal(createdKey.tenantName, north.name);
-
   assert.equal(createdKey.scopeId, keyRequest.scopeId);
-
   assert.equal(createdKey.name, keyRequest.name);
-
   assert.equal(createdKey.isActive, true);
 
   assert(
@@ -637,6 +573,7 @@ try {
 
   assert(!("hash" in createdKey), "Creation response must not expose the hash");
 
+  // Bereken de hash onafhankelijk van de backend voor de controle op gegevenslekken.
   const expectedHash = createHash("sha256")
     .update(createdKey.apiKey, "utf8")
     .digest("hex")
@@ -644,8 +581,7 @@ try {
 
   console.log("PASS: US-03A API key creation.");
 
-  // Metadata retrieval.
-
+  // Na aanmaak mag uitsluitend metadata worden teruggegeven.
   const expectedMetadata = {
     id: createdKey.id,
     tenantId: createdKey.tenantId,
@@ -660,7 +596,6 @@ try {
   const metadataResponse = await admin.request(keyPath);
 
   assert.equal(metadataResponse.status, 200);
-
   assert.equal(metadataResponse.cacheControl, "no-store");
 
   assert(
@@ -675,9 +610,7 @@ try {
   const listResponse = await admin.request("keys");
 
   assert.equal(listResponse.status, 200);
-
   assert.equal(listResponse.cacheControl, "no-store");
-
   assert(Array.isArray(listResponse.data));
 
   assert(
@@ -689,8 +622,7 @@ try {
 
   assert.deepEqual(listedKey, expectedMetadata);
 
-  // Authorization on individual API keys.
-
+  // Het kennen van een sleutel-ID mag geen extra toegangsrechten opleveren.
   for (const unauthorizedClient of [analyst, customer]) {
     assert.equal((await unauthorizedClient.request(keyPath)).status, 403);
 
@@ -735,8 +667,8 @@ try {
 
   console.log("PASS: US-03A metadata retrieval and authorization.");
 
-  // Concurrent revocation.
-
+  // Gebruik hetzelfde CSRF-token zodat beide intrekkingsverzoeken
+  // gelijktijdig worden uitgevoerd zonder extra tokenverzoeken.
   const csrfResponse = await admin.ok("auth/csrf");
 
   const revokeResponses = await Promise.all([
@@ -773,8 +705,7 @@ try {
     isActive: false,
   });
 
-  // Repeated revocation.
-
+  // Intrekking is idempotent: een herhaald verzoek mag geen extra wijziging veroorzaken.
   const repeatedRevoke = await admin.request(revokePath, {
     method: "POST",
   });
@@ -788,13 +719,11 @@ try {
   );
 
   assert(listedRevokedKey);
-
   assert.equal(listedRevokedKey.isActive, false);
 
   console.log("PASS: US-03A concurrent and repeated revocation.");
 
-  // Platform audit.
-
+  // Ondanks meerdere intrekkingsverzoeken mag slechts één intrekkingsaudit ontstaan.
   const audit = await admin.ok("audit");
 
   const creationEntries = audit.filter(
@@ -825,7 +754,6 @@ try {
 
   for (const entry of [...creationEntries, ...revocationEntries]) {
     assert.equal(entry.organizationId, north.id);
-
     assert.equal(entry.actor, currentAdmin.name);
 
     assert(
@@ -834,6 +762,7 @@ try {
     );
   }
 
+  // Zowel het sleutelgeheim als de hash mogen niet in audit- of foutregistraties voorkomen.
   const serializedAudit = JSON.stringify(audit);
 
   assert(
@@ -847,7 +776,6 @@ try {
   );
 
   const errorLog = await admin.ok("errors");
-
   const serializedErrors = JSON.stringify(errorLog);
 
   assert(
@@ -862,8 +790,7 @@ try {
 
   console.log("PASS: US-03A audit logging without API key secrets.");
 } finally {
-  // Ensure that the test key is revoked even after a failed assertion.
-
+  // Trek de testsleutel ook in wanneer een test faalt, zodat deze niet actief achterblijft.
   const cleanupResponse = await admin.request(revokePath, {
     method: "POST",
   });
@@ -875,8 +802,7 @@ try {
 
 console.log("PASS: US-03A API key management.");
 
-// Later sprint functionality must still be absent.
-
+// Nog niet gerealiseerde functionaliteit mag ook buiten de frontend niet bereikbaar zijn.
 for (const path of ["alerts", "cases", "portal/cases", "ticket-register"]) {
   assert.equal((await admin.request(path)).status, 404, path);
 }
@@ -890,8 +816,6 @@ assert.equal(
   ).status,
   404,
 );
-
-// Logout.
 
 await customer.post("auth/logout");
 
