@@ -1,4 +1,3 @@
-
 using System.Buffers.Text;
 using Soc.Business.Security;
 
