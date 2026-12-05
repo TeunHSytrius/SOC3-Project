@@ -13,8 +13,18 @@ using Soc.Business.Services;
 using Soc.Business.Repositories;
 using Soc.Business.Security;
 
-var builder = WebApplication.CreateBuilder(args);
+var adoptBaseline = args is ["adopt-baseline"];
+var builder = WebApplication.CreateBuilder(adoptBaseline ? [] : args);
 var connection = builder.Configuration.GetConnectionString("Soc") ?? throw new InvalidOperationException("ConnectionStrings:Soc ontbreekt.");
+if (adoptBaseline)
+{
+    var options = new DbContextOptionsBuilder<SocDbContext>().UseSqlServer(connection).Options;
+    await using var database = new SocDbContext(options);
+    await PlatformDomainBaseline.AdoptAsync(database);
+    Console.WriteLine("SOC-baseline is geregistreerd.");
+    return;
+}
+
 var demo = builder.Configuration.GetValue<bool>("Demo:Enabled");
 builder.Services.AddDataProtection().SetApplicationName("SOC3");
 if (builder.Configuration["DataProtection:KeyPath"] is string keyPath)

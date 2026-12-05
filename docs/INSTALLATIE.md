@@ -271,6 +271,43 @@ FROM platform.Tenants;
 
 De huidige beheerfunctionaliteit gebruikt platform-tabellen. De oorspronkelijke domeinentiteiten zijn toegevoegd in domain; de operationele alertschermen bevatten nog voorbeeldgegevens. Zie de README voor de actuele Sprint 1-scope.
 
+### EF Core-baseline voor platform en domain
+
+Gebruik een eigen SQL Server-database en stel `ConnectionStrings:Soc` in volgens
+de instructies hierboven. Installeer `dotnet-ef` 10.0.0 voor de EF-commando's.
+
+Voor een lege ontwikkeldatabase pas je eerst de migraties toe vanuit de hoofdmap.
+Start daarna de demo als er demogegevens en klantschema's nodig zijn.
+
+```bash
+dotnet ef database update --project backend/Soc.Data --startup-project backend/Soc.Api --context SocDbContext
+```
+
+Neem voor een bestaande `EnsureCreatedAsync()`-database eerst een herstelbare
+back-up. Oefen de procedure op een aparte kopie. Stop schrijvende applicaties
+tijdens de wijziging. Het SQL-account moet de volledige tabeldefinities kunnen
+lezen, migratiegeschiedenis kunnen schrijven en op dezelfde SQL Server een
+tijdelijke referentiedatabase kunnen aanmaken en verwijderen.
+
+```bash
+dotnet run --project backend/Soc.Api --no-launch-profile -- adopt-baseline
+```
+
+Zorg dat de verbinding aan het commando wordt meegegeven, bijvoorbeeld via
+`ConnectionStrings__Soc` of via User Secrets in de Development-omgeving. Het
+commando vergelijkt `platform` en `domain` met de gemigreerde referentie. Bij
+een ouder schema met alleen `platform` maakt het de domeintabellen aan in
+dezelfde transactie. Bij verschillen volgt een fout en worden wijzigingen aan
+de doeldatabase teruggedraaid. Onderzoek afwijkingen op de testkopie voordat je
+opnieuw probeert.
+
+Controleer na afloop `dbo.__EFMigrationsHistory` en vergelijk de relevante
+gebruikers-, klant- en domeinrecords met de controle vóór de wijziging. Voer
+latere upgrades uit met `dotnet ef database update`. Gebruik voor terugval na
+een afgeronde upgrade de eerder gemaakte back-up volgens de herstelprocedure
+van jouw SQL Server. Een downgrade tot migratie `0` verwijdert de tabellen
+van de baseline.
+
 ### 2.6 Testen zonder Docker
 
 Voer de backendtests uit vanuit de hoofdmap:
@@ -280,6 +317,18 @@ dotnet test backend/Soc.Tests/Soc.Tests.csproj
 cd frontend
 npm run build
 cd ..
+```
+
+De migratietests gebruiken een aparte SQL Server-testinstantie. Stel
+`SOC_SQL_TEST_CONNECTION` in met de verbinding naar die instantie en een
+account dat tijdelijke databases mag aanmaken en verwijderen. De tests maken
+zelf databases met een willekeurige naam die begint met `SocMigrationTest_`
+en ruimen die na afloop op. GitHub Actions voert deze tests uit op de SQL
+Server van de CI-run. Zonder deze variabele worden de tests die een SQL Server
+nodig hebben overgeslagen.
+
+```bash
+dotnet test backend/Soc.Tests/Soc.Tests.csproj --filter FullyQualifiedName~PlatformDomainMigrationTests
 ```
 
 Start de backend met het ontwikkelprofiel en voer vervolgens vanuit de hoofdmap uit:
