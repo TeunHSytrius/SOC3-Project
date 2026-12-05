@@ -405,7 +405,8 @@ De huidige implementatie gebruikt Tenant en Scope uit het platformschema. US-03B
 
 De unit tests zijn opgenomen in:
 
-`backend/Soc.Tests/ApiKeyTests.cs`
+- `backend/Soc.Tests/ApiKeyTests.cs`
+- `backend/Soc.Tests/ApiKeyDtoTests.cs`
 
 De tests zijn geschreven volgens het Arrange, Act, Assert-principe.
 
@@ -414,7 +415,8 @@ De tests zijn geschreven volgens het Arrange, Act, Assert-principe.
 | Sleutelgeneratie | 3            | 3        |
 | Hashing          | 7            | 7        |
 | Prefixbepaling   | 9            | 9        |
-| Totaal           | 19           | 19       |
+| DTO-beveiliging  | 3            | 3        |
+| Totaal           | 22           | 22       |
 
 De volgende eigenschappen zijn gecontroleerd:
 
@@ -428,26 +430,22 @@ De volgende eigenschappen zijn gecontroleerd:
 - Geen normalisatie van whitespace.
 - Correcte prefixbepaling.
 - Afhandeling van ongeldige invoer.
+- Geen sleutelgeheim in de ToString()-weergave.
+- Geen sleutelgeheim of hash in de metadataresponse.
+- Correcte serialisatie van de aanmaakresponse.
 
-Uitvoeren:
+De US-03A-tests kunnen afzonderlijk worden uitgevoerd:
 
 ```bash
 dotnet test backend/Soc.Tests/Soc.Tests.csproj \
-  --filter "FullyQualifiedName~ApiKeysTests"
+  --filter "FullyQualifiedName~ApiKeysTests|FullyQualifiedName~ApiKeyDtoTests"
 ```
 
-Resultaat:
-
-```text
-Total: 19
-Succeeded: 19
-Failed: 0
-Skipped: 0
-```
+Alle 22 tests zijn geslaagd binnen de volledige testsuite.
 
 ### 9.2 Regressietests
 
-De volledige bestaande .NET-testsuite is uitgevoerd, inclusief de nieuwe unit tests.
+Na het verwerken van de reviewfeedback is de volledige .NET-testsuite opnieuw uitgevoerd, inclusief de aanvullende DTO-tests.
 
 ```bash
 dotnet test backend/Soc.Tests/Soc.Tests.csproj
@@ -456,13 +454,15 @@ dotnet test backend/Soc.Tests/Soc.Tests.csproj
 Resultaat:
 
 ```text
-Total: 51
-Succeeded: 51
+Total: 54
+Succeeded: 54
 Failed: 0
 Skipped: 0
 ```
 
-De backendbuild is geslaagd.
+De backendbuild en volledige smoketest zijn eveneens geslaagd.
+
+Tijdens de re-review zijn alle 54 backendtests ook door de reviewer succesvol uitgevoerd.
 
 De bestaande dependency- en nullabilitywaarschuwingen blijven projectbrede aandachtspunten.
 

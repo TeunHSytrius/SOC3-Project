@@ -8,7 +8,7 @@
 
 SOC3 is een casemanagementplatform voor een Security Operations Centre (SOC). Het beoogde platform ontvangt beveiligingsmeldingen, ondersteunt de beoordeling en afhandeling daarvan en legt onderzoeken centraal vast, met strikte scheiding van klantgegevens.
 
-Sprint 1 levert het technische fundament: authenticatie, tweestapsverificatie, gebruikers- en klantenbeheer, navigatie, de geïntegreerde databasebasis en platformaudit. In Sprint 2 zijn het auditoverzicht en het demo-alertoverzicht uitgebreid op `develop`. API-sleutelbeheer (US-03A) is geïmplementeerd op een featurebranch en staat nog open voor reviewverwerking. De operationele alert- en ticketworkflow is vervolgwerk. Zie hoofdstuk 5 voor de actuele stand.
+Sprint 1 levert het technische fundament: authenticatie, tweestapsverificatie, gebruikers- en klantenbeheer, navigatie, de geïntegreerde databasebasis en platformaudit. In Sprint 2 zijn het auditoverzicht en het demo-alertoverzicht uitgebreid en is API-sleutelbeheer (US-03A) gerealiseerd op `develop`. De operationele alert- en ticketworkflow is vervolgwerk. Zie hoofdstuk 5 voor de actuele stand.
 
 [Trello — projectbord](https://trello.com/b/wobeDwUi/soc3) · [Pull requests](https://github.com/TeunHSytrius/SOC3-Project/pulls?q=is%3Apr) · [GitHub Actions](https://github.com/TeunHSytrius/SOC3-Project/actions) · [Uitgebreide installatiehandleiding](docs/INSTALLATIE.md)
 
@@ -469,20 +469,20 @@ Het dashboard bevat een alertoverzicht met zoeken, filters, paginering en detail
 
 ### 5.2 Sprint 2 — Actuele stand
 
-Momentopname op 4 december 2026. `main` bevat de stabiele sprintversie; `develop` bevat de geïntegreerde uitbreidingen. Openstaande PR's zijn nog niet opgeleverd.
+Momentopname op 5 december 2026. `main` bevat de stabiele sprintversie; `develop` bevat de geïntegreerde uitbreidingen. Openstaande PR's zijn nog niet opgeleverd.
 
 | Story                                   | Status en gerealiseerde scope                                                                                                                                                 |
 | --------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | [US-27A](https://trello.com/c/ADGt1JGc) | Gemerged naar `develop` via [PR #14](https://github.com/TeunHSytrius/SOC3-Project/pull/14): auditfilters op gebruiker, actie, klant en datum, inclusief sortering.            |
 | US-04A                                  | Gemerged naar `develop` via [PR #17](https://github.com/TeunHSytrius/SOC3-Project/pull/17): status- en datumfilters, sortering en frontendtests voor het demo-alertoverzicht. |
-| [US-03A](https://trello.com/c/wBumwV9T) | Backendimplementatie en tests gerealiseerd; [PR #19](https://github.com/TeunHSytrius/SOC3-Project/pull/19) staat open en reviewfeedback wordt verwerkt.                       |
+| [US-03A](https://trello.com/c/wBumwV9T) | Gemerged naar `develop` via [PR #19](https://github.com/TeunHSytrius/SOC3-Project/pull/19): veilig API-sleutelbeheer, autorisatie, klant- en scopevalidatie en auditlogging.  |
 | [US-03B](https://trello.com/c/55JcXer6) | Plan van aanpak beschikbaar; centrale API-sleutelvalidatie nog niet geïntegreerd.                                                                                             |
 | US-45A                                  | Nieuwe SOC-procesrollen; [PR #16](https://github.com/TeunHSytrius/SOC3-Project/pull/16) staat open.                                                                           |
 | US-48A                                  | Uitbreiding auditdekking; [PR #18](https://github.com/TeunHSytrius/SOC3-Project/pull/18) staat open.                                                                          |
 
 Raadpleeg Trello voor alle overige stories en de actuele planning. De alertfunctionaliteit van US-04A gebruikt nog voorbeeldgegevens.
 
-**API-sleutelbeheer (US-03A):** bevoegde beheerders kunnen via `/api/v1/keys` sleutels aanmaken, metadata ophalen en sleutels intrekken. De bestaande `ApiSource`-entity wordt hergebruikt; alleen de SHA-256-hash en metadata worden opgeslagen. Het volledige sleutelgeheim wordt uitsluitend bij aanmaak teruggegeven. De gezamenlijke bron- en sleutelregistratie betekent één sleutel per bron en geen rotatie met behoud van dezelfde bronidentiteit. Deze ontwerpkeuze is voorlopig door de reviewer geaccepteerd; definitieve afstemming blijft open. Zie [docs/API_KEYS.md](docs/API_KEYS.md) voor het API-contract, ontwerpkeuzes en testbewijs.
+**API-sleutelbeheer (US-03A):** bevoegde beheerders kunnen via `/api/v1/keys` sleutels aanmaken, metadata ophalen en sleutels intrekken. De bestaande `ApiSource`-entity wordt hergebruikt; alleen de SHA-256-hash en metadata worden opgeslagen. Het volledige sleutelgeheim wordt uitsluitend bij aanmaak teruggegeven. De gezamenlijke bron- en sleutelregistratie betekent één sleutel per bron en geen rotatie met behoud van dezelfde bronidentiteit. Deze ontwerpkeuze is tijdens de PR-review geaccepteerd. Zie [docs/API_KEYS.md](docs/API_KEYS.md) voor het API-contract, ontwerpkeuzes en testbewijs.
 
 US-03B hergebruikt het sleutel- en hashcontract voor centrale validatie van de sleutel, bron, klant en scope. De externe ingestketen volgt in US-01. Deze functionaliteit is nog niet gerealiseerd door US-03A.
 
@@ -612,6 +612,8 @@ dotnet format SOC3.slnx --verify-no-changes
 
 De formatteringscontrole kan bestaande afwijkingen signaleren en is nog geen verplichte CI-gate.
 
+Bij de afronding van US-03A zijn alle 54 backendtests geslaagd. Hiervan zijn 22 tests specifiek gericht op API-sleutelgeneratie, hashing, prefixbepaling en DTO-beveiliging. De resultaten en aanvullende securitycontroles zijn vastgelegd in [docs/API_KEYS.md](docs/API_KEYS.md).
+
 ### 7.2 Frontend
 
 ```bash
@@ -649,7 +651,7 @@ De test maakt fictieve records aan; voer hem uit op een eigen demo- of testdatab
 
 De [CI-workflow](.github/workflows/docker.yml) draait bij pull requests; de push-triggers controleren `main` en `develop`. De workflow voert backendtests, Compose-validatie, de Docker-build, HTTP-readiness, controles op SQL-tabellen en de API-smoketest uit. Raadpleeg [Actions](https://github.com/TeunHSytrius/SOC3-Project/actions) voor het resultaat van de betreffende commit.
 
-Let bij nieuwe Sprint 2-endpoints op `tests/smoke.mjs`: deze bevat nog Sprint 1-controles die verwachten dat onder andere `alerts`, `cases` en `ingest/alerts` HTTP 404 teruggeven. Voor `keys` is deze verwachting op de US-03A-featurebranch vervangen door positieve en negatieve tests. Gebruik de smoketest van de actieve branch. Werk de relevante verwachting samen met nieuwe functionaliteit bij en voeg positieve en negatieve tests toe. Verwijder niet alle tests om CI groen te krijgen.
+Let bij nieuwe Sprint 2-endpoints op `tests/smoke.mjs`: deze bevat nog Sprint 1-controles die verwachten dat onder andere `alerts`, `cases` en `ingest/alerts` HTTP 404 teruggeven. Voor `keys` is deze verwachting vervangen door positieve en negatieve tests. Gebruik de smoketest van de actieve branch. Werk de relevante verwachting samen met nieuwe functionaliteit bij en voeg positieve en negatieve tests toe. Verwijder niet alle tests om CI groen te krijgen.
 
 De native startprocedure is toegevoegd in [PR #13](https://github.com/TeunHSytrius/SOC3-Project/pull/13). De CI bevat ook een native job: SQL Server draait in een testcontainer, terwijl de backend via User Secrets en het lokale startprofiel en de frontend via Vite rechtstreeks op de Linux-runner draaien. De job controleert de frontend, API-health en API-smoketest via de Vite-proxy. Bekijk het resultaat per commit in GitHub Actions. Installatie van een native SQL Server en de lokale IDE-/databaseclientconfiguratie op individuele laptops worden hiermee niet getest.
 
