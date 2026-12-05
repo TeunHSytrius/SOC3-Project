@@ -4,9 +4,10 @@ using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Migrations;
 using Microsoft.EntityFrameworkCore.Migrations.Operations;
 using Soc.Data.Context;
-using Soc.Data.Domain.Context;
 using Soc.Data.Entities;
 using DomainCustomer = Soc.Data.Domain.Entities.Customer;
+using DomainCustomerOrganization = Soc.Data.Domain.Entities.CustomerOrganization;
+using DomainOrganization = Soc.Data.Domain.Entities.Organization;
 
 namespace Soc.Tests;
 
@@ -36,8 +37,8 @@ public class PlatformDomainMigrationTests
         await using var database = OpenIsolatedDatabase();
         try
         {
-            await database.Database.MigrateAsync();
-            await database.Database.MigrateAsync();
+            await PlatformDomainBaseline.MigrateForStartupAsync(database);
+            await PlatformDomainBaseline.MigrateForStartupAsync(database);
 
             Assert.Contains(await database.Database.GetAppliedMigrationsAsync(),
                 migration => migration.EndsWith("_" + BaselineName, StringComparison.Ordinal));
@@ -62,14 +63,16 @@ public class PlatformDomainMigrationTests
     }
 
     [SqlServerFact]
-    public async Task AdoptingLegacyDatabasePreservesRecordsInAllThreeSchemaTypes()
+    public async Task AdoptionPreservesRecordsWithHistoricalResponseMinutesDefault()
     {
         await using var database = OpenIsolatedDatabase();
         try
         {
             await database.Database.EnsureCreatedAsync();
+            await database.Database.ExecuteSqlRawAsync(
+                "ALTER TABLE [platform].[Tenants] ADD CONSTRAINT [DF_Tenants_ResponseMinutes] DEFAULT (60) FOR [ResponseMinutes];");
             var user = new AppUser { Id = Guid.NewGuid(), UserName = "legacy-analyst" };
-            var tenant = new Tenant { Name = "Legacy customer" };
+            var tenant = new Tenant { Name = "Legacy customer", ResponseMinutes = 45 };
             tenant.SchemaName = $"tenant_{tenant.Id:N}";
             var scope = new Scope { TenantId = tenant.Id, Name = "Legacy scope" };
             var customer = new DomainCustomer
@@ -78,20 +81,35 @@ public class PlatformDomainMigrationTests
                 LastName = "Contact",
                 Email = "legacy@example.test"
             };
-            database.AddRange(user, tenant, scope, customer);
+            var assignment = new RoleAssignment { UserId = user.Id, TenantId = tenant.Id, ScopeId = scope.Id };
+            var source = new ApiSource
+            {
+                TenantId = tenant.Id, ScopeId = scope.Id, Name = "Legacy SIEM", Hash = "legacy-test-hash", Prefix = "soc_legacy"
+            };
+            var platformAudit = new PlatformAudit
+            {
+                Actor = user.UserName, Action = "Legacy platform event", TenantId = tenant.Id, Target = source.Name
+            };
+            var organization = new DomainOrganization { Name = "Legacy organization" };
+            var membership = new DomainCustomerOrganization { Customer = customer, Organization = organization };
+            database.AddRange(user, tenant, scope, assignment, source, platformAudit, membership);
             await database.SaveChangesAsync();
 
             var tenantFactory = new TenantDbFactory(database.Database.GetConnectionString()!);
             await tenantFactory.ProvisionAsync(tenant);
-            var audit = new TenantAudit { ScopeId = scope.Id, Actor = user.UserName, Action = "Legacy event" };
+            var audit = new TenantAudit
+            {
+                ScopeId = scope.Id, Actor = user.UserName, Action = "Legacy event", Target = "Original tenant audit target"
+            };
             await using (var tenantDatabase = tenantFactory.Open(tenant))
             {
                 tenantDatabase.Audit.Add(audit);
                 await tenantDatabase.SaveChangesAsync();
             }
 
-            // This is the existing startup path for an EnsureCreated installation.
-            await new DomainSchemaInitializer(database).InitializeAsync();
+            var startupError = await Assert.ThrowsAsync<InvalidOperationException>(
+                () => PlatformDomainBaseline.MigrateForStartupAsync(database));
+            Assert.Contains("adopt-baseline", startupError.Message);
             Assert.Empty(await database.Database.GetAppliedMigrationsAsync());
             await PlatformDomainBaseline.AdoptAsync(database);
             await PlatformDomainBaseline.AdoptAsync(database);
@@ -99,11 +117,33 @@ public class PlatformDomainMigrationTests
 
             Assert.EndsWith("_" + BaselineName, Assert.Single(await database.Database.GetAppliedMigrationsAsync()));
             Assert.Equal(user.UserName, (await database.Users.SingleAsync()).UserName);
-            Assert.Equal(tenant.Name, (await database.Tenants.SingleAsync()).Name);
+            var storedTenant = await database.Tenants.SingleAsync();
+            Assert.Equal((tenant.Id, tenant.Name, tenant.ResponseMinutes),
+                (storedTenant.Id, storedTenant.Name, storedTenant.ResponseMinutes));
             Assert.Equal(tenant.Id, (await database.Scopes.SingleAsync()).TenantId);
-            Assert.Equal(customer.Email, (await database.Customers.SingleAsync()).Email);
+
+            var storedAssignment = await database.Assignments.SingleAsync();
+            Assert.Equal((assignment.Id, user.Id, tenant.Id, scope.Id),
+                (storedAssignment.Id, storedAssignment.UserId, storedAssignment.TenantId, storedAssignment.ScopeId));
+            var storedSource = await database.Sources.SingleAsync();
+            Assert.Equal((source.Id, source.Name, source.Hash, source.Prefix, tenant.Id, scope.Id),
+                (storedSource.Id, storedSource.Name, storedSource.Hash, storedSource.Prefix, storedSource.TenantId, storedSource.ScopeId));
+
+            var storedMembership = await database.CustomerOrganizations
+                .Include(link => link.Customer).Include(link => link.Organization).SingleAsync();
+            Assert.Equal((membership.CustomerOrgId, customer.CustomerId, customer.Email, organization.OrgId, organization.Name),
+                (storedMembership.CustomerOrgId, storedMembership.CustomerId, storedMembership.Customer.Email,
+                    storedMembership.organizationId, storedMembership.Organization.Name));
+
+            var storedPlatformAudit = await database.Audit.SingleAsync();
+            Assert.Equal((platformAudit.Id, platformAudit.Actor, platformAudit.Action, platformAudit.Target,
+                    platformAudit.TenantId, platformAudit.CreatedAt),
+                (storedPlatformAudit.Id, storedPlatformAudit.Actor, storedPlatformAudit.Action, storedPlatformAudit.Target,
+                    storedPlatformAudit.TenantId, storedPlatformAudit.CreatedAt));
             await using var reopenedTenant = tenantFactory.Open(tenant);
-            Assert.Equal(audit.Id, (await reopenedTenant.Audit.SingleAsync()).Id);
+            var storedAudit = await reopenedTenant.Audit.SingleAsync();
+            Assert.Equal((audit.Id, audit.Actor, audit.Action, audit.Target, audit.ScopeId, audit.CreatedAt),
+                (storedAudit.Id, storedAudit.Actor, storedAudit.Action, storedAudit.Target, storedAudit.ScopeId, storedAudit.CreatedAt));
         }
         finally
         {
@@ -130,14 +170,24 @@ public class PlatformDomainMigrationTests
             }
 
             var user = new AppUser { Id = Guid.NewGuid(), UserName = "platform-only-analyst" };
-            database.Users.Add(user);
+            var tenant = new Tenant { Name = "Platform-only customer", SchemaName = "tenant_platform_only" };
+            database.AddRange(user, tenant);
             await database.SaveChangesAsync();
+            await database.Database.ExecuteSqlRawAsync(
+                """
+                ALTER TABLE [platform].[AspNetUsers] DROP COLUMN [DeletedAt];
+                ALTER TABLE [platform].[Tenants] DROP COLUMN [ResponseMinutes];
+                """);
 
             await PlatformDomainBaseline.AdoptAsync(database);
             database.ChangeTracker.Clear();
 
             Assert.EndsWith("_" + BaselineName, Assert.Single(await database.Database.GetAppliedMigrationsAsync()));
-            Assert.Equal(user.Id, (await database.Users.SingleAsync()).Id);
+            var storedUser = await database.Users.SingleAsync();
+            Assert.Equal(user.Id, storedUser.Id);
+            Assert.Null(storedUser.DeletedAt);
+            var storedTenant = await database.Tenants.SingleAsync();
+            Assert.Equal((tenant.Id, 60), (storedTenant.Id, storedTenant.ResponseMinutes));
             Assert.Empty(await database.Customers.ToListAsync());
         }
         finally
@@ -154,7 +204,9 @@ public class PlatformDomainMigrationTests
         {
             await database.Database.EnsureCreatedAsync();
             await database.Database.ExecuteSqlRawAsync(
-                "ALTER TABLE [domain].[Customers] ADD [UnexpectedColumn] int NULL;");
+                """
+                ALTER TABLE [platform].[Tenants] ADD CONSTRAINT [DF_Tenants_ResponseMinutes] DEFAULT (90) FOR [ResponseMinutes];
+                """);
 
             var exception = await Assert.ThrowsAsync<InvalidOperationException>(
                 () => PlatformDomainBaseline.AdoptAsync(database));

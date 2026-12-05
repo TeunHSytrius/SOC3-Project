@@ -12,6 +12,28 @@ public static class PlatformDomainBaseline
 {
     private const string MigrationId = "20261205201845_InitialPlatformAndDomain";
 
+    public static async Task MigrateForStartupAsync(
+        SocDbContext database, CancellationToken cancellationToken = default)
+    {
+        if (await database.GetService<IRelationalDatabaseCreator>().ExistsAsync(cancellationToken))
+        {
+            var history = await database.Database.GetAppliedMigrationsAsync(cancellationToken);
+            if (!history.Contains(MigrationId))
+            {
+                var hasSocTables = await database.Database.SqlQueryRaw<int>(
+                    "SELECT COUNT(*) AS [Value] FROM sys.tables WHERE SCHEMA_NAME(schema_id) IN (N'platform', N'domain')")
+                    .SingleAsync(cancellationToken);
+                if (hasSocTables != 0)
+                {
+                    throw new InvalidOperationException(
+                        "De bestaande SOC-database heeft geen baseline. Maak een back-up en voer adopt-baseline uit volgens docs/INSTALLATIE.md.");
+                }
+            }
+        }
+
+        await database.Database.MigrateAsync(cancellationToken);
+    }
+
     public static async Task AdoptAsync(SocDbContext database, CancellationToken cancellationToken = default)
     {
         var referenceConnection = new SqlConnectionStringBuilder(database.Database.GetConnectionString())
@@ -51,6 +73,7 @@ public static class PlatformDomainBaseline
         var migrationAssembly = database.GetService<IMigrationsAssembly>();
         var baseline = migrationAssembly.CreateMigration(
             migrationAssembly.Migrations[MigrationId], database.Database.ProviderName!);
+        await NormalizeLegacyPlatformAsync(database, cancellationToken);
         await AddMissingDomainSchemaAsync(database, baseline, cancellationToken);
 
         await using var reference = new SocDbContext(
@@ -79,6 +102,30 @@ public static class PlatformDomainBaseline
             history.GetInsertScript(new HistoryRow(MigrationId, version)), cancellationToken);
         await transaction.CommitAsync(cancellationToken);
     }
+
+    private static Task NormalizeLegacyPlatformAsync(SocDbContext database, CancellationToken cancellationToken) =>
+        database.Database.ExecuteSqlRawAsync(
+            """
+            IF OBJECT_ID(N'platform.AspNetUsers', N'U') IS NOT NULL
+                AND COL_LENGTH(N'platform.AspNetUsers', N'DeletedAt') IS NULL
+                ALTER TABLE [platform].[AspNetUsers] ADD [DeletedAt] datetimeoffset NULL;
+
+            IF OBJECT_ID(N'platform.Tenants', N'U') IS NOT NULL
+            BEGIN
+                IF COL_LENGTH(N'platform.Tenants', N'ResponseMinutes') IS NULL
+                    ALTER TABLE [platform].[Tenants] ADD [ResponseMinutes] int NOT NULL
+                        CONSTRAINT [DF_Tenants_ResponseMinutes] DEFAULT (60);
+
+                IF EXISTS (
+                    SELECT 1 FROM sys.default_constraints dc
+                    JOIN sys.columns c ON c.object_id = dc.parent_object_id AND c.column_id = dc.parent_column_id
+                    WHERE dc.parent_object_id = OBJECT_ID(N'platform.Tenants', N'U')
+                        AND c.name = N'ResponseMinutes' AND dc.name = N'DF_Tenants_ResponseMinutes'
+                        AND REPLACE(REPLACE(REPLACE(dc.definition, N'(', N''), N')', N''), N' ', N'') = N'60'
+                )
+                    ALTER TABLE [platform].[Tenants] DROP CONSTRAINT [DF_Tenants_ResponseMinutes];
+            END;
+            """, cancellationToken);
 
     private static async Task AddMissingDomainSchemaAsync(
         SocDbContext database, Migration baseline, CancellationToken cancellationToken)

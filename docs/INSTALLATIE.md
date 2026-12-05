@@ -72,7 +72,7 @@ git pull --ff-only origin develop
 docker compose up --build --wait --wait-timeout 360
 ```
 
-Het commando bouwt de frontend en backend, wacht op de SQL Server-healthcheck en controleert daarna de API. Bij een succesvolle start staan app en sqlserver op healthy. Open [http://localhost:8081](http://localhost:8081). Log in met een groepsaccount uit de [README](../README.md) en het initiële wachtwoord `Demo2026!`.
+Het commando bouwt de frontend en backend en wacht op de SQL Server-healthcheck. De demo past bij het starten eerst de EF Core-migraties toe en initialiseert daarna de klantschema’s en demoaccounts. Een volume van vóór de migraties vereist eerst de [baselineprocedure](#ef-core-baseline-voor-platform-en-domain). Bij een succesvolle start staan app en sqlserver op healthy. Open [http://localhost:8081](http://localhost:8081). Log in met een groepsaccount uit de [README](../README.md) en het initiële wachtwoord `Demo2026!`.
 
 ```bash
 docker compose ps
@@ -220,7 +220,7 @@ dotnet restore SOC3.slnx
 dotnet run --project backend/Soc.Api/Soc.Api.csproj --launch-profile "Local Development"
 ```
 
-Het ontwikkelprofiel start uitsluitend op localhost:8081 en zet `Demo__Enabled=true` voor de lokale initialisatie van de demo-database, schema's en accounts. De productiestandaard in appsettings.json blijft uitgeschakeld. De lokale sleutels voor Data Protection blijven in de standaard gebruikersopslag van ASP.NET Core; verwijder ze niet als je 2FA wilt behouden.
+Het ontwikkelprofiel start uitsluitend op localhost:8081 en zet `Demo__Enabled=true` zodat de API eerst de EF Core-migraties toepast en daarna de klantschema’s en demoaccounts initialiseert. De productiestandaard in appsettings.json blijft uitgeschakeld. De lokale sleutels voor Data Protection blijven in de standaard gebruikersopslag van ASP.NET Core; verwijder ze niet als je 2FA wilt behouden.
 
 Controleer [http://localhost:8081/api/v1/health](http://localhost:8081/api/v1/health): verwacht HTTP 200 met status ok. Als de database niet bereikbaar is, controleer eerst de SQL Server-service, TCP/IP, poort, account, database en certificaat.
 
@@ -276,8 +276,10 @@ De huidige beheerfunctionaliteit gebruikt platform-tabellen. De oorspronkelijke 
 Gebruik een eigen SQL Server-database en stel `ConnectionStrings:Soc` in volgens
 de instructies hierboven. Installeer `dotnet-ef` 10.0.0 voor de EF-commando's.
 
-Voor een lege ontwikkeldatabase pas je eerst de migraties toe vanuit de hoofdmap.
-Start daarna de demo als er demogegevens en klantschema's nodig zijn.
+De standaard demo-opstart via Docker en het native ontwikkelprofiel passen de
+migraties automatisch toe vóór het aanmaken van demogegevens en klantschema’s.
+Voor een lege database buiten de demo-opstart voer je de migraties apart uit
+vanuit de hoofdmap.
 
 ```bash
 dotnet ef database update --project backend/Soc.Data --startup-project backend/Soc.Api --context SocDbContext
@@ -293,13 +295,29 @@ tijdelijke referentiedatabase kunnen aanmaken en verwijderen.
 dotnet run --project backend/Soc.Api --no-launch-profile -- adopt-baseline
 ```
 
-Zorg dat de verbinding aan het commando wordt meegegeven, bijvoorbeeld via
-`ConnectionStrings__Soc` of via User Secrets in de Development-omgeving. Het
-commando vergelijkt `platform` en `domain` met de gemigreerde referentie. Bij
-een ouder schema met alleen `platform` maakt het de domeintabellen aan in
-dezelfde transactie. Bij verschillen volgt een fout en worden wijzigingen aan
-de doeldatabase teruggedraaid. Onderzoek afwijkingen op de testkopie voordat je
-opnieuw probeert.
+Geef de verbinding mee via `ConnectionStrings__Soc` of via User Secrets in de
+Development-omgeving. Voor een bestaande lokale Docker-database gebruik je
+dezelfde Compose-configuratie als bij de installatie.
+
+```bash
+docker compose stop app
+docker compose up -d --wait sqlserver
+docker compose run --rm --build --no-deps app adopt-baseline
+docker compose up --wait --wait-timeout 360
+```
+
+Het commando vergelijkt `platform` en `domain` met de gemigreerde referentie.
+Bij een ouder schema met alleen `platform` worden de domeintabellen
+aangemaakt. Ontbrekende historische platformkolommen worden toegevoegd.
+Daarbij krijgen bestaande tenants alleen bij een ontbrekende kolom
+`ResponseMinutes` de historische waarde 60. De bekende oude defaultconstraint
+`DF_Tenants_ResponseMinutes` met waarde 60 wordt verwijderd zodat de
+kolomdefinitie overeenkomt met de baseline. Eerder opgeslagen waarden
+blijven behouden. De schema-aanpassingen en baselineregistratie vinden plaats
+in één transactie. Bij verschillen volgt een fout en worden wijzigingen aan
+de doeldatabase teruggedraaid. Onderzoek afwijkingen op de testkopie voordat
+je opnieuw probeert. De standaard demo-opstart geeft bij een bestaand
+SOC-schema zonder baseline een melding met de upgrade-instructie.
 
 Controleer na afloop `dbo.__EFMigrationsHistory` en vergelijk de relevante
 gebruikers-, klant- en domeinrecords met de controle vóór de wijziging. Voer
@@ -337,4 +355,4 @@ Start de backend met het ontwikkelprofiel en voer vervolgens vanuit de hoofdmap 
 node tests/smoke.mjs
 ```
 
-De smoketest gebruikt standaard http://localhost:8081 en maakt fictieve records aan. Gebruik een aparte demodatabase. Activeer geen 2FA op de generieke smoke-testaccounts. De route zonder Docker gebruikt hetzelfde SQL Server-datamodel als de Docker-route; de huidige database-initialisatie is nog geen volledige EF Core-migratiestrategie.
+De smoketest gebruikt standaard http://localhost:8081 en maakt fictieve records aan. Gebruik een aparte demodatabase. Activeer geen 2FA op de generieke smoke-testaccounts. De native en Docker-demo gebruiken dezelfde EF Core-migraties voor `platform` en `domain`.
