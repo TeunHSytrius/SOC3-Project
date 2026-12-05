@@ -183,7 +183,7 @@ dotnet restore SOC3.slnx
 dotnet run --project backend/Soc.Api/Soc.Api.csproj --launch-profile "Local Development"
 ```
 
-Het ontwikkelprofiel start de API op http://localhost:8081 en activeert de demo-initialisatie. De backend maakt de benodigde tabellen, schema's en demoaccounts aan in de geconfigureerde database.
+Het ontwikkelprofiel start de API op http://localhost:8081 en activeert de demo-initialisatie. De backend past eerst de EF Core-migraties voor `platform` en `domain` toe en maakt daarna de klantschema’s en demoaccounts aan.
 
 Controleer eerst http://localhost:8081/api/v1/health. Bij een geslaagde verbinding is het antwoord HTTP 200 met `{"status":"ok"}`.
 
@@ -305,7 +305,7 @@ Lees eerst de bijbehorende Trello-story, FO/TO en bestaande implementatie. Volg 
 
 **Databasewijzigingen**
 
-Pas entiteiten en EF Core-mappings samen aan, controleer relaties en constraints en test met je eigen ontwikkel-database. De huidige initialisatie gebruikt `EnsureCreatedAsync` en aanvullende initialisatiecode; dit vervangt geen migraties en past bestaande tabellen niet automatisch aan bij elke modelwijziging. Gebruik voor een gecontroleerde test zo nodig een nieuwe lege database met een nieuwe naam in User Secrets. Verwijder nooit gegevens van een ander groepslid of een gedeelde database. Leg de uiteindelijke schemawijziging en migratiestrategie vast in US-46.
+Pas entiteiten en EF Core-mappings samen aan en leg wijzigingen aan `SocDbContext` vast in een EF Core-migratie. Test installatie en upgrade op een eigen SQL Server-database. Voor een bestaande ontwikkel- of demodatabase van vóór de migraties registreer je eerst de baseline volgens de [installatie- en upgradeprocedure](docs/INSTALLATIE.md#ef-core-baseline-voor-platform-en-domain).
 
 ## 2. Inloggen en controleren
 
@@ -375,7 +375,7 @@ De applicatie gebruikt één SQL Server-database met meerdere schema's. Het is n
 | `domain`     | Geïntegreerde domeinentiteiten voor alerts, tickets, onderzoeken, medewerkers, klanten, organisaties, contracten, notities en bewijs |
 | `tenant_...` | Klantgebonden schema's uit de bestaande implementatie                                                                                |
 
-De beheerfunctionaliteit gebruikt de platformtabellen. De oorspronkelijke domeintabellen zijn geïntegreerd, maar nog niet gekoppeld aan de operationele API. De alertschermen werken met voorbeeldmeldingen. De database-initialisatie gebruikt EF Core `EnsureCreatedAsync` en aanvullende initialisatiecode; er is nog geen volledige EF Core-migratiestrategie. Gebruik een lege eigen database bij een eerste installatie.
+De beheerfunctionaliteit gebruikt de platformtabellen. De oorspronkelijke domeintabellen zijn geïntegreerd, maar nog niet gekoppeld aan de operationele API. De alertschermen werken met voorbeeldmeldingen. De database gebruikt een EF Core-baseline voor `platform` en `domain`. Zie de [upgradeprocedure](docs/INSTALLATIE.md#ef-core-baseline-voor-platform-en-domain) voor bestaande installaties zonder migratiegeschiedenis.
 
 ## 4. Projectstructuur en architectuur
 
@@ -491,7 +491,7 @@ US-03B hergebruikt het sleutel- en hashcontract voor centrale validatie van de s
 | Onderwerp         | Actuele situatie en vervolg                                                                                                                                                                                         |
 | ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Rollen            | De bestaande rollen zijn Analist, Senior analist, Beheerder, Klant en Accountmanager. De nieuwe procesrollen en uitgebreide autorisatie volgen in [US-45](https://trello.com/c/4bK0Jydi).                           |
-| Datamodel         | `platform` en `domain` bestaan naast elkaar. De koppeling tussen AppUser/Employee en Tenant/Customer/Organization, de leidende alert-/ticketmodellen en migraties volgen in [US-46](https://trello.com/c/NrUO2Gjd). |
+| Datamodel         | `platform` en `domain` bestaan naast elkaar. De koppeling tussen AppUser/Employee en Tenant/Customer/Organization, de leidende alert-/ticketmodellen en de integratie daarvan volgen in [US-46](https://trello.com/c/NrUO2Gjd). |
 | Gebruikersbeheer  | De uitgebreide rol- en organisatiekoppelingen en aanvullende beheercriteria volgen in [US-47](https://trello.com/c/Z3aV3yEd).                                                                                       |
 | Audit en isolatie | Volledige operationele audit, integriteit en tenantisolatie van de domeingegevens volgen in [US-48](https://trello.com/c/oDklQQlg).                                                                                 |
 
