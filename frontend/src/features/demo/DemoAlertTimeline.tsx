@@ -1,13 +1,16 @@
 import { EmptyState } from '../../components/PageStates';
 import { fmt } from '../../types/domain';
+import { sortHistoryOldestFirst } from './demoAlertDetailUtils';
 import type { DemoAlertHistoryEvent } from './demoAlerts';
 
 interface DemoAlertTimelineProps {
   history?: DemoAlertHistoryEvent[];
 }
 
-export default function DemoAlertTimeline({ history = [] }: DemoAlertTimelineProps) {
-  if (history.length === 0) {
+export default function DemoAlertTimeline({ history }: DemoAlertTimelineProps) {
+  const oldestFirst = sortHistoryOldestFirst(history);
+
+  if (oldestFirst.length === 0) {
     return (
       <EmptyState
         title="Nog geen statusgeschiedenis"
@@ -15,10 +18,6 @@ export default function DemoAlertTimeline({ history = [] }: DemoAlertTimelinePro
       />
     );
   }
-
-  const oldestFirst = [...history].sort(
-    (a, b) => new Date(a.at).getTime() - new Date(b.at).getTime(),
-  );
 
   // Divs with list roles keep the existing .timeline styles (which target divs) accessible.
   return (
