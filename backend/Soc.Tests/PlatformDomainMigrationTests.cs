@@ -1,4 +1,3 @@
-using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Migrations;
@@ -13,7 +12,6 @@ namespace Soc.Tests;
 
 public class PlatformDomainMigrationTests
 {
-    private const string SqlServerVariable = "SOC_SQL_TEST_CONNECTION";
     private const string BaselineName = "InitialPlatformAndDomain";
 
     [Fact]
@@ -220,27 +218,10 @@ public class PlatformDomainMigrationTests
         }
     }
 
-    private static SocDbContext OpenIsolatedDatabase()
-    {
-        var connection = new SqlConnectionStringBuilder(Environment.GetEnvironmentVariable(SqlServerVariable)!)
-        {
-            InitialCatalog = $"SocMigrationTest_{Guid.NewGuid():N}",
-            Pooling = false,
-            AttachDBFilename = ""
-        };
-
-        return OpenDatabase(connection.ConnectionString);
-    }
+    private static SocDbContext OpenIsolatedDatabase() =>
+        OpenDatabase(SqlServerTestDatabase.CreateConnectionString());
 
     private static SocDbContext OpenDatabase(string connectionString) =>
         new(new DbContextOptionsBuilder<SocDbContext>().UseSqlServer(connectionString).Options);
 
-    private sealed class SqlServerFactAttribute : FactAttribute
-    {
-        public SqlServerFactAttribute()
-        {
-            if (string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable(SqlServerVariable)))
-                Skip = $"Set {SqlServerVariable} to run against a SQL Server test instance.";
-        }
-    }
 }

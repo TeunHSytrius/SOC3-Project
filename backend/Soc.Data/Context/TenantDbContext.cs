@@ -24,6 +24,7 @@ public sealed class TenantDbContext : DbContext
 
     public DbSet<Alert> Alerts => Set<Alert>();
     public DbSet<ResearchCase> Cases => Set<ResearchCase>();
+    public DbSet<Investigation> Investigations => Set<Investigation>();
     public DbSet<CaseEvent> CaseEvents => Set<CaseEvent>();
     public DbSet<Observable> Observables => Set<Observable>();
     public DbSet<TenantAudit> Audit => Set<TenantAudit>();
@@ -34,6 +35,7 @@ public sealed class TenantDbContext : DbContext
 
         ConfigureAlerts(modelBuilder);
         ConfigureCases(modelBuilder);
+        ConfigureInvestigations(modelBuilder);
         ConfigureApplicationGeneratedIds(modelBuilder);
     }
 
@@ -43,6 +45,7 @@ public sealed class TenantDbContext : DbContext
         modelBuilder.Entity<Alert>().Property(alert => alert.Id).ValueGeneratedNever();
         modelBuilder.Entity<AlertEvent>().Property(alertEvent => alertEvent.Id).ValueGeneratedNever();
         modelBuilder.Entity<ResearchCase>().Property(ticket => ticket.Id).ValueGeneratedNever();
+        modelBuilder.Entity<Investigation>().Property(investigation => investigation.Id).ValueGeneratedNever();
         modelBuilder.Entity<CaseEvent>().Property(caseEvent => caseEvent.Id).ValueGeneratedNever();
         modelBuilder.Entity<Observable>().Property(observable => observable.Id).ValueGeneratedNever();
         modelBuilder.Entity<TenantAudit>().Property(audit => audit.Id).ValueGeneratedNever();
@@ -77,6 +80,19 @@ public sealed class TenantDbContext : DbContext
         alerts.HasMany(alert => alert.History)
             .WithOne()
             .HasForeignKey(alertEvent => alertEvent.AlertId);
+    }
+
+    private static void ConfigureInvestigations(ModelBuilder modelBuilder)
+    {
+        var investigations = modelBuilder.Entity<Investigation>();
+        investigations.Property(investigation => investigation.Status).HasConversion<string>();
+
+        investigations.HasOne(investigation => investigation.Ticket)
+            .WithOne(ticket => ticket.Investigation)
+            .HasForeignKey<Investigation>(investigation => new { investigation.ScopeId, investigation.CaseId })
+            .HasPrincipalKey<ResearchCase>(ticket => new { ticket.ScopeId, ticket.Id })
+            .HasConstraintName("FK_Investigations_Cases_ScopeId_CaseId")
+            .OnDelete(DeleteBehavior.Restrict);
     }
 
     private static void ConfigureCases(ModelBuilder modelBuilder)

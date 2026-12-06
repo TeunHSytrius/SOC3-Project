@@ -1,0 +1,76 @@
+# US-46B — Datacontract voor alerts, tickets en onderzoeken
+
+Nieuwe workflowfuncties gebruiken het GUID-model in `TenantDbContext`. Elke tenant heeft een eigen schema in dezelfde SQL Server-database. `ResearchCase` blijft de EF-entiteit voor het ticket in de bestaande tabel `Cases`. Onderzoek krijgt een eigen entiteit `Investigation`.
+
+## Bestaande modellen en identificatie
+
+| Schema | Bestaand model | Regel voor nieuwe workflowfuncties |
+| --- | --- | --- |
+| `platform` | `Tenant`, `Scope`, `AppUser`, `RoleAssignment`, `ApiSource` met GUID-sleutels | `Tenant` kiest het fysieke schema. Een `Scope` bepaalt de werkruimte binnen die tenant. `AppUser` is de identiteit voor toewijzing. Autoriseer via de bestaande klant- en scopetoegang. |
+| `domain` | `Alert`, `Ticket`, `Research`, `Customer`, `Employee` met int-sleutels | De bestaande tabellen en relaties blijven beschikbaar. `Customer` is een domeincontact en is via `CustomerOrganization` aan een of meer domeinorganisaties gekoppeld. `Employee` is een domeinmedewerker. Koppel beide via gecontroleerde gegevens aan respectievelijk de juiste tenantcontext en gebruiker. |
+| `tenant_<guid>` | `Alerts`, `Cases`, `CaseEvents`, `Observables` met GUID-sleutels | De bestaande alert en case zijn het vertrekpunt voor de workflow. `ResearchCase` vervult de ticketrol. Gebruik `Investigations` voor onderzoeksstatus en -resultaat. |
+
+De enumwaarden voor alertstatussen en prioriteiten hebben in beide modellen dezelfde namen. De domain-alert slaat zelf geen workflowstatus of prioriteit op. De domain-ticketentiteit slaat `SlaStatus` op. In de tenantvariant heeft het ticket een workflowstatus, inclusief `WaitingForCustomer`. De losse domain-`AssignmentStatus` wordt voor nieuwe alerts afgeleid van `OwnerId`. De status voor onderzoek staat los van de ticketstatus. SLA-statussen blijven voor de betreffende vervolgstories.
+
+## ERD voor één klantschema
+
+```mermaid
+erDiagram
+    TICKET o|--o{ ALERT : "groepeert binnen dezelfde scope"
+    TICKET ||--o| INVESTIGATION : "heeft binnen dezelfde scope"
+    ALERT {
+        Guid Id PK
+        Guid ScopeId FK "onderdeel van de ticketrelatie"
+        Guid CaseId FK "optioneel"
+        Guid OwnerId "optioneel"
+        PriorityLevel Priority "optioneel"
+        DateTimeOffset Deadline "optioneel"
+        string Triage "optioneel"
+        AlertStatus Status
+    }
+    TICKET {
+        Guid Id PK
+        Guid ScopeId UK "unieke combinatie met Id"
+        Guid OwnerId
+        PriorityLevel Priority
+        TicketStatus Status
+    }
+    INVESTIGATION {
+        Guid Id PK
+        Guid ScopeId FK "onderdeel van de ticketrelatie"
+        Guid CaseId FK "verplicht, uniek samen met ScopeId"
+        InvestigationStatus Status
+        DateTimeOffset CreatedAt
+        DateTimeOffset CompletedAt "optioneel"
+    }
+```
+
+- **Alert.** Een nieuwe melding krijgt `Status = New` en een verplichte `ScopeId`. `OwnerId`, `Priority`, `Deadline`, `Triage` en `CaseId` kunnen leeg blijven. Een ingevulde deadline ligt op of na `CreatedAt`.
+- **Ticket.** Een ticket kan nul of meer alerts verzamelen. Een alert hoort bij maximaal één ticket. Een nieuw ticket begint als `Open`. De bestaande ticketvelden voor eigenaar en prioriteit blijven verplicht.
+- **Onderzoek.** Een ticket kan maximaal één onderzoek hebben. Een nieuw onderzoek begint als `Open` en heeft direct een ticket. `Summary`, `Conclusion` en `CompletedAt` mogen leeg zijn. Onderzoeksvelden die historisch in `Cases` zijn opgeslagen blijven beschikbaar voor de integratie.
+- **Klantgrens.** Een fysieke foreign key wijst naar `Cases` in hetzelfde SQL-schema. Voor alerts én onderzoeken verwijst `(ScopeId, CaseId)` naar `(ScopeId, Id)`. Beide delen moeten overeenkomen. Een ticket in een ander schema of een andere scope kan daardoor geen koppeling krijgen.
+- **Toegangsgrens.** `ScopeId` en eventuele `OwnerId` worden door de aanroepende applicatie gevalideerd tegen `platform`. De applicatie kiest het klantschema op basis van de geautoriseerde tenant. De foreign keys tussen de workflowtabellen bewaken relaties binnen de gekozen databasecontext.
+
+### Statusovergangen voor vervolgstories
+
+| Entiteit | Afgesproken verloop |
+| --- | --- |
+| Alert | `New` → `PendingReview` → `UnderReview`. Uit beoordeling kan een alert naar `Escalated` of `Dismissed`. Een geëscaleerde alert kan naar `Resolved`. |
+| Ticket | `Open` → `UnderInvestigation` → `UnderReview` → `Resolved` → `Closed`. Vanuit onderzoek kan het ticket naar `WaitingForCustomer` en daarna terug naar `UnderInvestigation`. |
+| Onderzoek | `Open` → `InProgress` → `Completed`. Bij afronden legt de workflow een conclusie en eindtijd vast. |
+
+Dit zijn afspraken voor de latere workflowlogica. EF slaat de status per entiteit op als tekst.
+
+## Koppelregels voor de US-46-integratie
+
+1. Bepaal voor elk `domain.Customer` de juiste tenant en scope via de bevestigde organisatiekoppeling. Een klant met meerdere organisatiekoppelingen kan per record aanvullende context vereisen. Leg de gekozen GUID’s vast in een gecontroleerde koppeltabel.
+2. Koppel `domain.Employee` expliciet aan `platform.AppUser` en controleer de roltoewijzing voor de betreffende scope. Bewaar ontbrekende of dubbelzinnige matches voor handmatige beoordeling.
+3. Bewaar bestaande GUID’s uit klantschema’s. Geef een domeinrecord pas een nieuwe GUID nadat klant en scope vaststaan. Bewaar de bronentiteit en int-ID naast de nieuwe GUID zodat relaties reproduceerbaar kunnen worden gekoppeld. Gelijke int-nummers in verschillende tabellen zeggen op zichzelf niets over identiteit.
+4. Maak van `domain.Ticket` een ticket en controleer de bestaande alertkoppeling. Koppel `domain.Research` via het gemapte ticket en verifieer dat de extra verwijzing naar de oude alert daarmee overeenstemt. Zet onderzoekstekst in het onderzoek. Neem bestaande `Cases`-onderzoeksvelden, events, observables, notities en bewijsstukken mee in de integratie. Laat conflicterende relaties en onbekende statuswaarden beoordelen.
+5. Voeg bij bestaande klantschema’s `Investigations` toe en maak `Alerts.Priority` en `Alerts.Deadline` nullbaar. Bewaar bestaande waarden. Zet bekende placeholderwaarden alleen om naar NULL na een bevestigde migratieregel. Controleer per tenant aantallen, sleutels, relaties en inhoud vóór en na de gezamenlijke upgrade.
+
+US-46B levert de EF-mapping voor nieuw ingerichte klantschema’s. De gezamenlijke upgrade van gevulde installaties en het overzetten van domeinrecords vallen onder de resterende US-46-integratie. US-46A blijft de baseline voor `platform` en `domain`.
+
+## Testen
+
+`TenantWorkflowModelTests` controleert de EF-mapping en test op echte SQL Server een verse database met twee klantschema’s. De test bewaart een ongeclassificeerde alert, koppelt twee alerts en één onderzoek aan hetzelfde ticket en controleert afwijzing van scope- en klantoverschrijdende koppelingen, een tweede onderzoek en een ongeldige deadline.

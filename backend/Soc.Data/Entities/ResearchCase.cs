@@ -1,5 +1,6 @@
 namespace Soc.Data.Entities;
 
+// The workflow ticket stored in the existing tenant Cases table.
 public class ResearchCase
 {
     public Guid Id { get; set; } = Guid.NewGuid();
@@ -47,6 +48,8 @@ public class ResearchCase
     {
         get; set;
     }
+
+    public Investigation? Investigation { get; set; }
 
     public List<Alert> Alerts { get; set; } = [];
 
