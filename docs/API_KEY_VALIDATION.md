@@ -639,16 +639,33 @@ US-03B introduceert geen nieuwe package-referenties.
 
 Na de interne code-review zijn vijf testgevallen toegevoegd.
 
-| Testsoort                  | Oorspronkelijk | Na uitbreiding |
-| -------------------------- | -------------- | -------------- |
-| Unit- en contracttests     | 14             | 18             |
-| SQL-integratietests        | 8              | 9              |
-| Totaal US-03B              | 22             | 27             |
-| Volledige backendtestsuite | 81             | 86 verwacht    |
+| Testsoort                  | Oorspronkelijk | Geslaagd na uitbreiding | Mislukt | Overgeslagen |
+| -------------------------- | -------------- | ----------------------- | ------- | ------------ |
+| Unit- en contracttests     | 14             | 18                      | 0       | 0            |
+| SQL-integratietests        | 8              | 9                       | 0       | 0            |
+| Totaal US-03B              | 22             | 27                      | 0       | 0            |
+| Volledige backendtestsuite | 81             | 86                      | 0       | 0            |
 
 De uitbreiding is vastgelegd in commit `b6932be`.
 
-De nieuwe aantallen zijn gebaseerd op de aanwezige testgevallen. De definitieve uitvoering van deze uitbreiding moet nog worden bevestigd.
+Uitvoer van de volledige lokale backendtestsuite:
+
+```text
+Test summary: total: 86, failed: 0, succeeded: 86,
+skipped: 0, duration: 11.2s
+```
+
+Alle SQL-integratietests zijn uitgevoerd tegen SQL Server in Docker.
+
+Tijdens de onafhankelijke review van PR #81 is de volledige backendtestsuite opnieuw uitgevoerd door de reviewer. Ook hierbij zijn alle 86 tests geslaagd, inclusief de 27 US-03B-tests.
+
+Beide GitHub Actions-jobs zijn geslaagd op commit `a75b86b`.
+
+- [Volledige CI-run](https://github.com/TeunHSytrius/SOC3-Project/actions/runs/47830316863)
+- [Native applicatie en SQL-integratietests](https://github.com/TeunHSytrius/SOC3-Project/actions/runs/47830316863/job/146667179582)
+- [Docker-build en smoketest](https://github.com/TeunHSytrius/SOC3-Project/actions/runs/47830316863/job/146667179064)
+- [Onafhankelijke PR-review](https://github.com/TeunHSytrius/SOC3-Project/pull/81)
+
 
 ### 10.4 Database-initialisatie
 
