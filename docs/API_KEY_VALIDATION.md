@@ -1,14 +1,15 @@
 # API-sleutelvalidatie — US-03B
 
-| Onderdeel  | Gegevens                                                  |
-| ---------- | --------------------------------------------------------- |
-| Project    | SOC3                                                      |
-| User story | [US-03B](https://trello.com/c/55JcXer6)                   |
-| Versie     | 1.1                                                       |
-| Datum      | 7 december 2026                                           |
-| Sprint     | Sprint 2                                                  |
-| Werkbranch | `feature/us-3b`                                           |
-| Status     | Geïmplementeerd; definitieve verificatie en review volgen |
+| Onderdeel | Gegevens |
+| --- | --- |
+| Project | SOC3 |
+| User story | [US-03B](https://trello.com/c/55JcXer6) |
+| Versie | 1.2 |
+| Datum | 7 december 2026 |
+| Sprint | Sprint 2 |
+| Werkbranch | `feature/us-3b` |
+| Pull request | [PR #81](https://github.com/TeunHSytrius/SOC3-Project/pull/81) |
+| Status | Geïmplementeerd en getest; definitieve PR-goedkeuring volgt |
 
 ## Inhoudsopgave
 
@@ -22,7 +23,7 @@
 8. [Integratie met US-01](#8-integratie-met-us-01)
 9. [Teststrategie](#9-teststrategie)
 10. [Testresultaten](#10-testresultaten)
-11. [Interne code-review](#11-interne-code-review)
+11. [Code-review](#11-code-review)
 12. [Acceptatiecriteria](#12-acceptatiecriteria)
 13. [Definition of Done](#13-definition-of-done)
 
@@ -89,30 +90,30 @@ Hierdoor kan dezelfde validatie later worden hergebruikt door verschillende onde
 
 ### 2.2 Bestanden
 
-| Bestand                                       | Verantwoordelijkheid                 |
-| --------------------------------------------- | ------------------------------------ |
-| `Soc.Business/DTOs/ApiKeyValidationResult.cs` | Resultaatcontract                    |
-| `Soc.Business/Services/IApiKeyValidator.cs`   | Herbruikbare validator-interface     |
-| `Soc.Business/Services/ApiKeyValidator.cs`    | Centrale validatielogica             |
-| `Soc.Business/Security/ApiKeys.cs`            | Sleutelformaat, generatie en hashing |
-| `Soc.Api/Program.cs`                          | Dependency injection                 |
-| `Soc.Tests/ApiKeyValidatorTests.cs`           | Unit- en SQL-integratietests         |
-| `.github/workflows/docker.yml`                | Geautomatiseerde SQL-testuitvoering  |
+| Bestand | Verantwoordelijkheid |
+| --- | --- |
+| `Soc.Business/DTOs/ApiKeyValidationResult.cs` | Resultaatcontract |
+| `Soc.Business/Services/IApiKeyValidator.cs` | Herbruikbare validator-interface |
+| `Soc.Business/Services/ApiKeyValidator.cs` | Centrale validatielogica |
+| `Soc.Business/Security/ApiKeys.cs` | Sleutelformaat, generatie en hashing |
+| `Soc.Api/Program.cs` | Dependency injection |
+| `Soc.Tests/ApiKeyValidatorTests.cs` | Unit- en SQL-integratietests |
+| `.github/workflows/docker.yml` | Geautomatiseerde SQL-testuitvoering |
 
 De bestaande `ApiSource`, `Tenant` en `Scope`-entiteiten worden hergebruikt.
 
 ### 2.3 Ontwerpkeuzes
 
-| Keuze                          | Onderbouwing                                                      |
-| ------------------------------ | ----------------------------------------------------------------- |
-| Centrale service met interface | Hergebruik en testbaarheid                                        |
-| Bestaande SocDbContext         | Aansluiting op de huidige architectuur                            |
-| Geen extra repository          | De validatie bestaat uit één afgebakende query                    |
-| Bestaande SHA-256-helper       | Voorkomt dubbele hashingimplementaties                            |
-| Beperkt resultaatcontract      | Geen onnodige gegevensoverdracht                                  |
-| Geen caching                   | Intrekking en deactivering worden bij volgende validatie verwerkt |
-| Eén databasequery              | Beperkt databaseverkeer en houdt de controles bij elkaar          |
-| Scoped dependency injection    | Sluit aan op de levensduur van SocDbContext                       |
+| Keuze | Onderbouwing |
+| --- | --- |
+| Centrale service met interface | Hergebruik en testbaarheid |
+| Bestaande SocDbContext | Aansluiting op de huidige architectuur |
+| Geen extra repository | De validatie bestaat uit één afgebakende query |
+| Bestaande SHA-256-helper | Voorkomt dubbele hashingimplementaties |
+| Beperkt resultaatcontract | Geen onnodige gegevensoverdracht |
+| Geen caching | Intrekking en deactivering worden bij volgende validatie verwerkt |
+| Eén databasequery | Beperkt databaseverkeer en houdt de controles bij elkaar |
+| Scoped dependency injection | Sluit aan op de levensduur van SocDbContext |
 
 Er worden geen aanvullende packages of database-entiteiten geïntroduceerd.
 
@@ -124,16 +125,16 @@ Het oorspronkelijke sleutelcontract is vastgelegd in [API_KEYS.md](API_KEYS.md).
 
 ### 3.1 Sleutelformaat
 
-| Eigenschap            | Waarde                                |
-| --------------------- | ------------------------------------- |
-| Prefix                | `soc_`                                |
-| Willekeurige gegevens | 32 cryptografisch willekeurige bytes  |
-| Codering              | Base64Url zonder padding              |
-| Gecodeerde lengte     | 43 tekens                             |
-| Totale sleutellengte  | 47 tekens                             |
-| Zichtbare prefix      | Eerste 12 tekens                      |
-| Hashalgoritme         | SHA-256                               |
-| Hashrepresentatie     | 64 hoofdletterige hexadecimale tekens |
+| Eigenschap | Waarde |
+| --- | --- |
+| Prefix | `soc_` |
+| Willekeurige gegevens | 32 cryptografisch willekeurige bytes |
+| Codering | Base64Url zonder padding |
+| Gecodeerde lengte | 43 tekens |
+| Totale sleutellengte | 47 tekens |
+| Zichtbare prefix | Eerste 12 tekens |
+| Hashalgoritme | SHA-256 |
+| Hashrepresentatie | 64 hoofdletterige hexadecimale tekens |
 
 De validator controleert:
 
@@ -231,27 +232,27 @@ public sealed record ApiKeyValidationResult(
     Guid SourceId);
 ```
 
-| Veld     | Betekenis                  |
-| -------- | -------------------------- |
-| TenantId | Geverifieerde klant        |
-| ScopeId  | Geverifieerde scope        |
+| Veld | Betekenis |
+| --- | --- |
+| TenantId | Geverifieerde klant |
+| ScopeId | Geverifieerde scope |
 | SourceId | Geverifieerde securitybron |
 
 Het resultaat bevat geen sleutelgeheim, hash, naam, gebruikersrol of overige metadata.
 
 ### 5.3 Ongeldige sleutel
 
-| Situatie                     | Resultaat |
-| ---------------------------- | --------- |
-| Sleutel ontbreekt            | null      |
-| Ongeldig sleutelformaat      | null      |
-| Sleutel onbekend             | null      |
-| Sleutel ingetrokken          | null      |
-| Klant ontbreekt              | null      |
-| Klant inactief               | null      |
-| Scope ontbreekt              | null      |
-| Scope hoort bij andere klant | null      |
-| Opgeslagen hash wijkt af     | null      |
+| Situatie | Resultaat |
+| --- | --- |
+| Sleutel ontbreekt | null |
+| Ongeldig sleutelformaat | null |
+| Sleutel onbekend | null |
+| Sleutel ingetrokken | null |
+| Klant ontbreekt | null |
+| Klant inactief | null |
+| Scope ontbreekt | null |
+| Scope hoort bij andere klant | null |
+| Opgeslagen hash wijkt af | null |
 
 Alle afwijzingen hebben hetzelfde resultaatcontract. Er wordt geen specifieke afwijzingsreden aan de aanroeper teruggegeven.
 
@@ -271,20 +272,20 @@ De HTTP-afhandeling van deze situaties valt onder US-01.
 
 ### 6.1 Securitymaatregelen
 
-| Onderwerp             | Maatregel                                               |
-| --------------------- | ------------------------------------------------------- |
-| Sleutelgeheim         | Wordt niet opgeslagen of teruggegeven door de validator |
-| Hashing               | Bestaande SHA-256-implementatie                         |
-| Formaatvalidatie      | Afwijzing vóór databasequery                            |
-| Hashvergelijking      | Volledige hash en aanvullende exacte vergelijking       |
-| SQL-injectie          | Geparameteriseerde EF Core-query                        |
-| Klantisolatie         | Expliciete controle van klant- en scopekoppeling        |
-| Bronstatus            | Controle op ApiSource.IsActive                          |
-| Klantstatus           | Controle op Tenant.IsActive                             |
-| Intrekking            | Geen caching van validatieresultaten                    |
-| Informatievoorziening | Generiek afwijzingsresultaat                            |
-| Logging               | Validator logt zelf geen API-sleutels of hashes         |
-| Datatoegang           | AsNoTracking bij de leesoperatie                        |
+| Onderwerp | Maatregel |
+| --- | --- |
+| Sleutelgeheim | Wordt niet opgeslagen of teruggegeven door de validator |
+| Hashing | Bestaande SHA-256-implementatie |
+| Formaatvalidatie | Afwijzing vóór databasequery |
+| Hashvergelijking | Volledige hash en aanvullende exacte vergelijking |
+| SQL-injectie | Geparameteriseerde EF Core-query |
+| Klantisolatie | Expliciete controle van klant- en scopekoppeling |
+| Bronstatus | Controle op ApiSource.IsActive |
+| Klantstatus | Controle op Tenant.IsActive |
+| Intrekking | Geen caching van validatieresultaten |
+| Informatievoorziening | Generiek afwijzingsresultaat |
+| Logging | Validator logt zelf geen API-sleutels of hashes |
+| Datatoegang | AsNoTracking bij de leesoperatie |
 
 ### 6.2 Hashvergelijking
 
@@ -329,11 +330,11 @@ De aanroeper moet ervoor zorgen dat:
 
 De validator gebruikt bestaande tabellen binnen het platformschema.
 
-| Tabel            | Relevante gegevens                    |
-| ---------------- | ------------------------------------- |
+| Tabel | Relevante gegevens |
+| --- | --- |
 | platform.Sources | Id, TenantId, ScopeId, Hash, IsActive |
-| platform.Tenants | Id, IsActive                          |
-| platform.Scopes  | Id, TenantId                          |
+| platform.Tenants | Id, IsActive |
+| platform.Scopes | Id, TenantId |
 
 ```mermaid
 erDiagram
@@ -380,6 +381,19 @@ De implementatie gebruikt de EF Core-baseline uit US-46A.
 Er worden binnen US-03B geen nieuwe migraties aangemaakt.
 
 De definitieve keuze voor het leidende klant- en alertmodel binnen US-46 kan gevolgen hebben voor de implementatie van US-03B en US-01.
+
+### 7.3 Openstaande datamodelpunten
+
+Tijdens de onafhankelijke review van PR #81 zijn twee aandachtspunten voor het bestaande datamodel vastgesteld.
+
+| Onderwerp | Actuele situatie | Voorgesteld vervolg |
+| --- | --- | --- |
+| Foreign key ApiSource naar Tenant | ApiSource.TenantId heeft geen directe foreign key naar Tenant.Id. De validator weigert bronnen zonder bestaande klant via de inner join. | Relationele consistentie verbeteren met een afzonderlijke EF Core-migratie. |
+| Scope.IsActive | Volgens de reviewer bevat figuur 8 van het TO een actiefstatus voor Scope, terwijl de huidige entity deze property niet bevat. | Binnen US-46 afstemmen of scope-deactivering vereist is en het TO of de implementatie daarop aanpassen. |
+
+Deze aandachtspunten zijn geen blockers voor US-03B.
+
+De validator voldoet aan de huidige acceptatiecriteria. Eventuele aanpassingen aan het datamodel worden afzonderlijk uitgewerkt en afgestemd met het team.
 
 ---
 
@@ -493,27 +507,27 @@ De tests roepen geen beheerendpoint of ApiKeyService uit US-03A aan.
 
 ### 9.4 Testscenario's
 
-| Scenario                                    | Testsoort | Verwacht resultaat                |
-| ------------------------------------------- | --------- | --------------------------------- |
-| Ontbrekende sleutel                         | Unit      | null                              |
-| Lege sleutel of witruimte                   | Unit      | null                              |
-| Ongeldige prefix                            | Unit      | null                              |
-| Ongeldige lengte                            | Unit      | null                              |
-| Ongeldige Base64Url-tekens                  | Unit      | null                              |
-| Ongeldige opvulbits                         | Unit      | null                              |
-| Ongeldige tekens midden in sleutel          | Unit      | null zonder databasequery         |
-| Geannuleerd verzoek                         | Unit      | Cancellation exception            |
-| Ontbrekende databaseconfiguratie            | Unit      | Exception zonder sleutel of hash  |
-| Geldige sleutels voor verschillende klanten | SQL       | Correcte afzonderlijke identiteit |
-| Gegenereerde sleutel                        | SQL       | Correcte geverifieerde identiteit |
-| Onbekende sleutel met gelijke prefix        | SQL       | null                              |
-| Ingetrokken securitybron                    | SQL       | Volgende validatie geweigerd      |
-| Gedeactiveerde klant                        | SQL       | Volgende validatie geweigerd      |
-| Scope van andere klant                      | SQL       | null                              |
-| Ontbrekende klant                           | SQL       | null                              |
-| Afwijkende opgeslagen hash                  | SQL       | null                              |
-| Ontbrekende scope                           | SQL       | Databaseconstraint weigert opslag |
-| Resultaatcontract                           | SQL       | Uitsluitend geverifieerde ID's    |
+| Scenario | Testsoort | Verwacht resultaat |
+| --- | --- | --- |
+| Ontbrekende sleutel | Unit | null |
+| Lege sleutel of witruimte | Unit | null |
+| Ongeldige prefix | Unit | null |
+| Ongeldige lengte | Unit | null |
+| Ongeldige Base64Url-tekens | Unit | null |
+| Ongeldige opvulbits | Unit | null |
+| Ongeldige tekens midden in sleutel | Unit | null zonder databasequery |
+| Geannuleerd verzoek | Unit | Cancellation exception |
+| Ontbrekende databaseconfiguratie | Unit | Exception zonder sleutel of hash |
+| Geldige sleutels voor verschillende klanten | SQL | Correcte afzonderlijke identiteit |
+| Gegenereerde sleutel | SQL | Correcte geverifieerde identiteit |
+| Onbekende sleutel met gelijke prefix | SQL | null |
+| Ingetrokken securitybron | SQL | Volgende validatie geweigerd |
+| Gedeactiveerde klant | SQL | Volgende validatie geweigerd |
+| Scope van andere klant | SQL | null |
+| Ontbrekende klant | SQL | null |
+| Afwijkende opgeslagen hash | SQL | null |
+| Ontbrekende scope | SQL | Databaseconstraint weigert opslag |
+| Resultaatcontract | SQL | Uitsluitend geverifieerde ID's |
 
 Meerdere invoervarianten worden uitgevoerd via een xUnit Theory.
 
@@ -595,25 +609,25 @@ De workflow staat in:
 
 ### 10.1 Testomgeving
 
-| Onderdeel         | Omgeving                   |
-| ----------------- | -------------------------- |
-| Testdatum         | 7 december 2026            |
-| Besturingssysteem | Windows                    |
-| Backend           | .NET 10                    |
-| Database          | SQL Server 2022 via Docker |
-| Testframework     | xUnit                      |
-| API-smoketest     | Node.js                    |
+| Onderdeel | Omgeving |
+| --- | --- |
+| Testdatum | 7 december 2026 |
+| Besturingssysteem | Windows |
+| Backend | .NET 10 |
+| Database | SQL Server 2022 via Docker |
+| Testframework | xUnit |
+| API-smoketest | Node.js |
 
 ### 10.2 Oorspronkelijke lokale verificatie
 
 De eerste volledige verificatie is uitgevoerd vóór de aanvullende interne code-review.
 
-| Testsoort                  | Geslaagd | Mislukt | Overgeslagen |
-| -------------------------- | -------- | ------- | ------------ |
-| Unit- en contracttests     | 14       | 0       | 0            |
-| SQL-integratietests        | 8        | 0       | 0            |
-| Totaal US-03B              | 22       | 0       | 0            |
-| Volledige backendtestsuite | 81       | 0       | 0            |
+| Testsoort | Geslaagd | Mislukt | Overgeslagen |
+| --- | --- | --- | --- |
+| Unit- en contracttests | 14 | 0 | 0 |
+| SQL-integratietests | 8 | 0 | 0 |
+| Totaal US-03B | 22 | 0 | 0 |
+| Volledige backendtestsuite | 81 | 0 | 0 |
 
 Uitvoer US-03B:
 
@@ -635,16 +649,16 @@ De bestaande dependency- en nullabilitywaarschuwingen blijven projectbrede aanda
 
 US-03B introduceert geen nieuwe package-referenties.
 
-### 10.3 Uitgebreide testdekking na code-review
+### 10.3 Definitieve lokale testresultaten na code-review
 
 Na de interne code-review zijn vijf testgevallen toegevoegd.
 
-| Testsoort                  | Oorspronkelijk | Geslaagd na uitbreiding | Mislukt | Overgeslagen |
-| -------------------------- | -------------- | ----------------------- | ------- | ------------ |
-| Unit- en contracttests     | 14             | 18                      | 0       | 0            |
-| SQL-integratietests        | 8              | 9                       | 0       | 0            |
-| Totaal US-03B              | 22             | 27                      | 0       | 0            |
-| Volledige backendtestsuite | 81             | 86                      | 0       | 0            |
+| Testsoort | Oorspronkelijk | Geslaagd na uitbreiding | Mislukt | Overgeslagen |
+| --- | --- | --- | --- | --- |
+| Unit- en contracttests | 14 | 18 | 0 | 0 |
+| SQL-integratietests | 8 | 9 | 0 | 0 |
+| Totaal US-03B | 22 | 27 | 0 | 0 |
+| Volledige backendtestsuite | 81 | 86 | 0 | 0 |
 
 De uitbreiding is vastgelegd in commit `b6932be`.
 
@@ -655,17 +669,9 @@ Test summary: total: 86, failed: 0, succeeded: 86,
 skipped: 0, duration: 11.2s
 ```
 
-Alle SQL-integratietests zijn uitgevoerd tegen SQL Server in Docker.
+Alle 86 backendtests zijn geslaagd, inclusief alle 27 US-03B-tests.
 
-Tijdens de onafhankelijke review van PR #81 is de volledige backendtestsuite opnieuw uitgevoerd door de reviewer. Ook hierbij zijn alle 86 tests geslaagd, inclusief de 27 US-03B-tests.
-
-Beide GitHub Actions-jobs zijn geslaagd op commit `a75b86b`.
-
-- [Volledige CI-run](https://github.com/TeunHSytrius/SOC3-Project/actions/runs/47830316863)
-- [Native applicatie en SQL-integratietests](https://github.com/TeunHSytrius/SOC3-Project/actions/runs/47830316863/job/146667179582)
-- [Docker-build en smoketest](https://github.com/TeunHSytrius/SOC3-Project/actions/runs/47830316863/job/146667179064)
-- [Onafhankelijke PR-review](https://github.com/TeunHSytrius/SOC3-Project/pull/81)
-
+Alle databaseafhankelijke tests zijn daadwerkelijk uitgevoerd tegen SQL Server in Docker. Er zijn geen tests overgeslagen.
 
 ### 10.4 Database-initialisatie
 
@@ -713,7 +719,7 @@ PASS: Sprint 1 regression tests and US-03A API key management.
 
 Hiermee is vastgesteld dat de geteste bestaande functionaliteit bleef werken na de implementatie van US-03B.
 
-De aanvullende code-review heeft uitsluitend geleid tot wijzigingen in testcode. De productiecode is daarbij niet gewijzigd.
+De aanvullende interne code-review heeft uitsluitend geleid tot wijzigingen in testcode. De productiecode is daarbij niet gewijzigd.
 
 ### 10.6 Beperkingen van het testbewijs
 
@@ -723,15 +729,47 @@ De aanvullende code-review heeft uitsluitend geleid tot wijzigingen in testcode.
 - De test voor een ontbrekende scope controleert de bestaande databaseconstraint.
 - De test met een gegenereerde sleutel controleert een concrete gegenereerde sleutel en bewijst niet afzonderlijk de werking voor iedere mogelijke willekeurige sleutel.
 - Het resultaatcontract en de geteste exception bevatten geen sleutelgeheim of hash. Volledige loggingverificatie binnen de ingestketen volgt bij US-01.
-- De oorspronkelijke lokale tests zijn geslaagd. De uitgebreide testuitvoering, CI en onafhankelijke PR-review moeten nog worden bevestigd.
+
+De lokale tests, onafhankelijke hertoetsing en CI-controles op commit `a75b86b` zijn geslaagd. De formele PR-goedkeuring en merge staan nog open.
+
+### 10.7 Onafhankelijke verificatie
+
+Tijdens de review van PR #81 heeft Thijs Dronkers de volledige backendtestsuite zelfstandig uitgevoerd tegen SQL Server in Docker.
+
+| Controle | Resultaat |
+| --- | --- |
+| US-03B-tests | 27/27 geslaagd |
+| SQL-integratietests US-03B | 9/9 geslaagd |
+| Volledige backendtestsuite | 86/86 geslaagd |
+| Mislukte tests | 0 |
+| Overgeslagen tests | 0 |
+
+De onafhankelijke verificatie bevestigt de eerder behaalde lokale testresultaten.
+
+Daarnaast heeft de reviewer de implementatie vergeleken met het technisch ontwerp en de beveiligingskeuzes inhoudelijk beoordeeld.
+
+Zie [PR #81](https://github.com/TeunHSytrius/SOC3-Project/pull/81) voor de reviewbevindingen.
+
+### 10.8 GitHub Actions
+
+Beide GitHub Actions-jobs zijn geslaagd op commit `a75b86b`.
+
+| CI-job | Resultaat |
+| --- | --- |
+| Docker-build en smoketest | Geslaagd |
+| Native application startup and smoke test | Geslaagd |
+
+Het CI-testbewijs is beschikbaar via:
+
+- [Volledige CI-run #47830316863](https://github.com/TeunHSytrius/SOC3-Project/actions/runs/47830316863)
+- [Native applicatie en SQL-integratietests](https://github.com/TeunHSytrius/SOC3-Project/actions/runs/47830316863/job/146667179582)
+- [Docker-build en smoketest](https://github.com/TeunHSytrius/SOC3-Project/actions/runs/47830316863/job/146667179064)
+
+De bovenstaande resultaten hebben betrekking op de gereviewde commit `a75b86b`. De CI-status van daaropvolgende commits wordt afzonderlijk gecontroleerd binnen PR #81.
 
 ---
 
-## 11. Interne code-review
-
-Na de oorspronkelijke implementatie is een aanvullende interne code-review uitgevoerd.
-
-Hierbij zijn drie Medium-bevindingen geselecteerd voor verbetering vóór de formele pull request.
+## 11. Code-review
 
 ### 11.1 Formaatvalidatie
 
@@ -741,16 +779,16 @@ Daardoor kon de laatste-tekencontrole deze invoer afwijzen zonder dat de control
 
 **Verbetering:** vier aanvullende testgevallen met ongeldige tekens midden in de sleutel.
 
-| Teken  | Doel                                     |
-| ------ | ---------------------------------------- |
-| +      | Reguliere Base64 in plaats van Base64Url |
-| /      | Reguliere Base64 in plaats van Base64Url |
-| é      | Niet-ASCII-teken                         |
-| Spatie | Ongeldige interne witruimte              |
+| Teken | Doel |
+| --- | --- |
+| + | Reguliere Base64 in plaats van Base64Url |
+| / | Reguliere Base64 in plaats van Base64Url |
+| é | Niet-ASCII-teken |
+| Spatie | Ongeldige interne witruimte |
 
 De prefix, sleutellengte en het laatste teken blijven in deze testgevallen geldig.
 
-**Status:** verwerkt in de testcode.
+**Status:** verwerkt en succesvol getest.
 
 ### 11.2 Compatibiliteit tussen generatie en validatie
 
@@ -764,7 +802,7 @@ Deze test genereert een sleutel via `ApiKeys.Generate()`, registreert de bijbeho
 
 De test blijft onafhankelijk van de beheer-API uit US-03A.
 
-**Status:** verwerkt in de testcode.
+**Status:** verwerkt en succesvol getest.
 
 ### 11.3 Naamgeving van de databasefouttest
 
@@ -782,13 +820,13 @@ Naar:
 
 De nieuwe naam beschrijft de daadwerkelijke testconditie.
 
-**Status:** verwerkt in de testcode.
+**Status:** verwerkt en succesvol getest.
 
 ### 11.4 Resultaat van de interne review
 
 De geselecteerde verbeteringen zijn gerealiseerd zonder wijzigingen aan de productiecode.
 
-De testklasse bevat nu 27 testgevallen, waarvan 9 SQL-integratietests.
+De testklasse bevat 27 testgevallen, waarvan 9 SQL-integratietests.
 
 De wijzigingen zijn vastgelegd in:
 
@@ -797,28 +835,64 @@ b6932be
 test: testdekking API-sleutelvalidatie versterkt (US-03B)
 ```
 
-De definitieve beoordeling volgt tijdens de onafhankelijke pull-requestreview.
+Alle 27 US-03B-tests en alle 86 backendtests zijn na deze wijzigingen geslaagd.
+
+### 11.5 Onafhankelijke pull-requestreview
+
+Op 7 december 2026 is PR #81 inhoudelijk beoordeeld door Thijs Dronkers.
+
+De reviewer heeft de implementatie gecontroleerd in samenhang met het technisch ontwerp en de volledige backendtestsuite zelfstandig uitgevoerd.
+
+De volgende onderdelen zijn positief beoordeeld:
+
+- Uitsluitend servergeverifieerde identificatiegegevens teruggeven.
+- Generiek afwijzingsresultaat bij ongeldige sleutels.
+- Geen caching van validatieresultaten.
+- Formaatvalidatie vóór databasegebruik.
+- Correcte controle van Base64Url-opvulbits.
+- Aanvullende exacte hashvergelijking na de SQL-query.
+- Veilig resultaatcontract zonder sleutelgeheimen.
+- SQL-integratietests met onafhankelijke testfixtures.
+
+De reviewer heeft geen blokkerende bevindingen in de productiecode vastgesteld.
+
+### 11.6 Verwerking van reviewfeedback
+
+| Bevinding | Afhandeling | Status |
+| --- | --- | --- |
+| Documentatie bevat verouderde testresultaten | README en validatiedocumentatie bijgewerkt naar 27/27 US-03B-tests en 86/86 backendtests. CI-testbewijs toegevoegd. | Verwerkt in documentatie |
+| Ontbrekende foreign key van ApiSource naar Tenant | Vastgelegd als afzonderlijk datamodelpunt in hoofdstuk 7.3. | Vervolgafstemming |
+| Scope.IsActive wijkt af van het TO | Vastgelegd als afstemmingspunt tussen het TO en het datamodel. | Vervolgafstemming |
+| Omvang van README-herstructurering | Grotere documentatieherstructureringen bij voorkeur in afzonderlijke toekomstige pull requests uitvoeren. | Aandachtspunt voor toekomstige PR's |
+
+Naar aanleiding van de onafhankelijke review zijn geen wijzigingen aan de productiecode noodzakelijk.
+
+De twee datamodelpunten vallen buiten de huidige scope van US-03B. De concrete uitwerking en taakverdeling worden afzonderlijk afgestemd.
+
+Zie [PR #81](https://github.com/TeunHSytrius/SOC3-Project/pull/81) voor de volledige review.
 
 ---
 
 ## 12. Acceptatiecriteria
 
-| Acceptatiecriterium                        | Implementatie                                 | Verificatie                   |
-| ------------------------------------------ | --------------------------------------------- | ----------------------------- |
-| Herbruikbare validator                     | IApiKeyValidator en ApiKeyValidator           | Code en oorspronkelijke tests |
-| Veilige hashvergelijking                   | SHA-256 en exacte hashvergelijking            | SQL-integratietest            |
-| Ontbrekende en ongeldige sleutels weigeren | Formaat- en hashvalidatie                     | Unit- en SQL-tests            |
-| Ingetrokken sleutels weigeren              | ApiSource.IsActive                            | SQL-integratietest            |
-| Inactieve klanten weigeren                 | Tenant.IsActive                               | SQL-integratietest            |
-| Ongeldige scopekoppeling weigeren          | Scopebestaan en klantkoppeling                | SQL-integratietest            |
-| Geen onbevestigde tenantId vertrouwen      | Identiteit uitsluitend afkomstig uit database | Interface en SQL-tests        |
-| Onafhankelijke testfixtures                | Directe opslag via SocDbContext               | SQL-integratietests           |
-| Geen sleutelgeheimen in resultaat          | Beperkt resultaatcontract                     | Serialisatietest              |
-| Gebruikscontract voor US-01                | Hoofdstuk 8                                   | Gedocumenteerd                |
+| Acceptatiecriterium | Implementatie | Verificatie |
+| --- | --- | --- |
+| Herbruikbare validator | IApiKeyValidator en ApiKeyValidator | Code en tests gecontroleerd |
+| Veilige hashvergelijking | SHA-256 en exacte hashvergelijking | SQL-integratietest geslaagd |
+| Ontbrekende en ongeldige sleutels weigeren | Formaat- en hashvalidatie | Unit- en SQL-tests geslaagd |
+| Ingetrokken sleutels weigeren | ApiSource.IsActive | SQL-integratietest geslaagd |
+| Inactieve klanten weigeren | Tenant.IsActive | SQL-integratietest geslaagd |
+| Ongeldige scopekoppeling weigeren | Scopebestaan en klantkoppeling | SQL-integratietest geslaagd |
+| Geen onbevestigde tenantId vertrouwen | Identiteit uitsluitend afkomstig uit database | Interface en SQL-tests gecontroleerd |
+| Onafhankelijke testfixtures | Directe opslag via SocDbContext | SQL-integratietests geslaagd |
+| Geen sleutelgeheimen in resultaat | Beperkt resultaatcontract | Serialisatietest geslaagd |
+| Gebruikscontract voor US-01 | Hoofdstuk 8 | Gedocumenteerd |
 
-De oorspronkelijke implementatie en lokale verificatie dekken de acceptatiecriteria af.
+De implementatie, lokale testresultaten en onafhankelijke verificatie dekken de acceptatiecriteria af.
 
-De aanvullende tests versterken de bestaande verificatie. De formele afronding volgt na de definitieve testuitvoering, CI en onafhankelijke review.
+Alle 27 US-03B-tests en alle 86 backendtests zijn geslaagd. Beide CI-jobs zijn eveneens geslaagd op commit `a75b86b`.
+
+De formele afronding volgt na de controle van de laatste documentatiewijzigingen, definitieve PR-goedkeuring en merge.
 
 ---
 
@@ -843,9 +917,13 @@ De aanvullende tests versterken de bestaande verificatie. De formele afronding v
 - [x] Database-initialisatie en healthcheck geslaagd.
 - [x] Bestaande API-smoketest geslaagd.
 - [x] Aanvullende testdekking na interne review gerealiseerd.
-- [ ] Uitgebreide 27 US-03B-tests geslaagd.
-- [ ] Uitgebreide volledige backendtestsuite geslaagd.
-- [ ] Definitieve CI-controles geslaagd.
+- [x] Uitgebreide 27 US-03B-tests geslaagd.
+- [x] Uitgebreide volledige backendtestsuite: 86/86 geslaagd.
+- [x] Alle 9 SQL-integratietests van US-03B geslaagd.
+- [x] Geen mislukte of overgeslagen tests.
+- [x] Onafhankelijke hertoetsing door reviewer geslaagd.
+- [x] Beide CI-jobs geslaagd op commit `a75b86b`.
+- [ ] CI-controles op de laatste documentatiecommit geslaagd.
 
 ### Documentatie en oplevering
 
@@ -854,8 +932,12 @@ De aanvullende tests versterken de bestaande verificatie. De formele afronding v
 - [x] Oorspronkelijke testresultaten vastgelegd.
 - [x] Interne reviewbevindingen en wijzigingen vastgelegd.
 - [x] README bijgewerkt.
-- [ ] Definitieve testresultaten vastgelegd.
-- [ ] Pull request onafhankelijk gereviewd en goedgekeurd.
+- [x] Definitieve lokale testresultaten vastgelegd.
+- [x] CI-testbewijs toegevoegd.
+- [x] Onafhankelijke review uitgevoerd.
+- [x] Documentatiefeedback verwerkt.
+- [x] Openstaande datamodelpunten vastgelegd voor vervolgafstemming.
+- [ ] Pull request formeel goedgekeurd.
 - [ ] Pull request gemerged naar develop.
 
 ---
@@ -864,6 +946,9 @@ De aanvullende tests versterken de bestaande verificatie. De formele afronding v
 
 - [US-03B — API-sleutelvalidatie](https://trello.com/c/55JcXer6)
 - [US-03A — API-sleutelbeheer](https://trello.com/c/wBumwV9T)
+- [US-46 — Datamodel](https://trello.com/c/NrUO2Gjd)
+- [PR #81 — US-03B](https://github.com/TeunHSytrius/SOC3-Project/pull/81)
+- [GitHub Actions — CI-run #47830316863](https://github.com/TeunHSytrius/SOC3-Project/actions/runs/47830316863)
 - [API-sleutelcontract](API_KEYS.md)
 - [Installatiehandleiding en EF Core-baseline](INSTALLATIE.md)
 - [Project-README](../README.md)
