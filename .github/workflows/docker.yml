@@ -24,9 +24,9 @@ jobs:
         run: docker compose up --build --wait --wait-timeout 360
       - name: Verify HTTP readiness
         run: curl -fsS http://127.0.0.1:8081/api/v1/health
-      - name: Verify restored tables in the same SQL database
+      - name: Verify app startup applied EF migrations
         run: |
-          docker compose exec -T sqlserver sh -c 'exec /opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -P "$MSSQL_SA_PASSWORD" -C -b -d Soc3Demo -Q "$1"' sh "IF OBJECT_ID(N'domain.Alerts', N'U') IS NULL OR OBJECT_ID(N'domain.Tickets', N'U') IS NULL OR OBJECT_ID(N'domain.Researches', N'U') IS NULL OR OBJECT_ID(N'platform.AspNetUsers', N'U') IS NULL THROW 50000, 'Combined database tables missing', 1;"
+          docker compose exec -T sqlserver sh -c 'exec /opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -P "$MSSQL_SA_PASSWORD" -C -b -d Soc3Demo -Q "$1"' sh "IF OBJECT_ID(N'domain.Alerts', N'U') IS NULL OR OBJECT_ID(N'domain.Tickets', N'U') IS NULL OR OBJECT_ID(N'domain.Researches', N'U') IS NULL OR OBJECT_ID(N'platform.AspNetUsers', N'U') IS NULL THROW 50000, 'Combined database tables missing', 1; IF NOT EXISTS (SELECT 1 FROM dbo.__EFMigrationsHistory WHERE MigrationId LIKE N'%InitialPlatformAndDomain') THROW 50001, 'App startup did not apply the EF baseline', 1;"
       - name: Run API smoke test
         run: docker compose --profile test run --rm smoke
       - name: Verify platform audit integrity in SQL
@@ -62,6 +62,10 @@ jobs:
           dotnet user-secrets set "ConnectionStrings:Soc" 'Server=127.0.0.1,14333;Database=Soc3NativeCi;User Id=sa;Password=SocDemo!2026Local;Encrypt=True;TrustServerCertificate=True' --project backend/Soc.Api/Soc.Api.csproj
           dotnet restore SOC3.slnx
           dotnet build SOC3.slnx --no-restore
+      - name: Verify clean SQL Server installation and legacy upgrades
+        env:
+          SOC_SQL_TEST_CONNECTION: 'Server=127.0.0.1,14333;User Id=sa;Password=SocDemo!2026Local;Encrypt=True;TrustServerCertificate=True'
+        run: dotnet test backend/Soc.Tests/Soc.Tests.csproj --no-build --filter FullyQualifiedName~PlatformDomainMigrationTests
       - name: Install and build native frontend
         working-directory: frontend
         run: |

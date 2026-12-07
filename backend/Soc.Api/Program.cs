@@ -7,14 +7,23 @@ using Soc.Api.Security;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Soc.Data.Context;
-using Soc.Data.Domain.Context;
 using Soc.Data.Entities;
 using Soc.Business.Services;
 using Soc.Business.Repositories;
 using Soc.Business.Security;
 
-var builder = WebApplication.CreateBuilder(args);
+var adoptBaseline = args is ["adopt-baseline"];
+var builder = WebApplication.CreateBuilder(adoptBaseline ? [] : args);
 var connection = builder.Configuration.GetConnectionString("Soc") ?? throw new InvalidOperationException("ConnectionStrings:Soc ontbreekt.");
+if (adoptBaseline)
+{
+    var options = new DbContextOptionsBuilder<SocDbContext>().UseSqlServer(connection).Options;
+    await using var database = new SocDbContext(options);
+    await PlatformDomainBaseline.AdoptAsync(database);
+    Console.WriteLine("SOC-baseline is geregistreerd.");
+    return;
+}
+
 var demo = builder.Configuration.GetValue<bool>("Demo:Enabled");
 builder.Services.AddDataProtection().SetApplicationName("SOC3");
 if (builder.Configuration["DataProtection:KeyPath"] is string keyPath)
@@ -43,7 +52,6 @@ builder.Services.AddRateLimiter(options =>
             }));
 });
 builder.Services.AddDbContext<SocDbContext>(options => options.UseSqlServer(connection));
-builder.Services.AddScoped<DomainSchemaInitializer>();
 builder.Services.AddSingleton(new TenantDbFactory(connection));
 builder.Services.AddIdentity<AppUser, IdentityRole<Guid>>(options =>
 {
@@ -88,6 +96,7 @@ builder.Services.AddScoped<SocService>();
 builder.Services.AddScoped<OrganizationService>();
 builder.Services.AddScoped<AdministrationService>();
 builder.Services.AddScoped<UserManagementService>();
+builder.Services.AddScoped<ApiKeyService>();
 builder.Services.AddSingleton<ApiErrorLog>();
 var app = builder.Build();
 app.UseMiddleware<ApiErrorMiddleware>();
@@ -193,9 +202,8 @@ if (demo)
         using var scope = app.Services.CreateScope();
         try
         {
+            await PlatformDomainBaseline.MigrateForStartupAsync(scope.ServiceProvider.GetRequiredService<SocDbContext>());
             await scope.ServiceProvider.GetRequiredService<SocService>().InitializeAsync();
-            await scope.ServiceProvider.GetRequiredService<DomainSchemaInitializer>()
-                .InitializeAsync();
             app.Logger.LogInformation("SOC-demo gereed.");
             break;
         }
