@@ -97,6 +97,7 @@ builder.Services.AddScoped<OrganizationService>();
 builder.Services.AddScoped<AdministrationService>();
 builder.Services.AddScoped<UserManagementService>();
 builder.Services.AddScoped<ApiKeyService>();
+builder.Services.AddScoped<IApiKeyValidator, ApiKeyValidator>();
 builder.Services.AddSingleton<ApiErrorLog>();
 var app = builder.Build();
 app.UseMiddleware<ApiErrorMiddleware>();
