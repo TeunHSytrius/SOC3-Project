@@ -47,7 +47,7 @@ US-45A voegt alleen rolwaarden toe. Er zijn geen nieuwe procesrechten bedacht. R
 | `SocService.Analyst()` | `Analist`, `Senior analist` | Analistfunctionaliteit |
 | Klanttoegang via `RoleAssignment` | Alle rollen met een toegewezen klant | Werkruimtes en klantgegevens binnen de toegewezen klanten |
 
-De vier nieuwe rollen vallen niet onder `Admin()` of `Analyst()`. Zij kunnen dus inloggen, hun account beheren en de klanten zien waaraan ze zijn gekoppeld, maar krijgen geen beheer- of analistrechten. In de frontend zien zij alleen **Dashboard** en **Account**. Dat is bewust: zonder goedgekeurde procesrechten geldt *deny by default*.
+De vier nieuwe rollen vallen niet onder `Admin()` of `Analyst()`. Zij kunnen dus inloggen, hun account beheren en de klanten zien waaraan ze zijn gekoppeld, maar krijgen geen beheer- of analistrechten. In de frontend zien zij alleen **Dashboard** en **Account**. Dat is bewust: zonder goedgekeurde procesrechten geldt *deny by default*. De navigatie per rol staat in [NAVIGATION.md](NAVIGATION.md).
 
 Een rolwijziging door een beheerder werkt direct, ook in een bestaande sessie, omdat de backend de rol bij ieder verzoek uit de database leest.
 
