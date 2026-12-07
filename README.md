@@ -625,14 +625,8 @@ npm test
 cd ..
 ```
 
-`npm run format:check` controleert de opmaak van de bestanden in `frontend/src`
-met Prettier. Bij een afwijking toont Prettier de betreffende bestanden en
+`npm run format:check` controleert de opmaak van de bestanden in `frontend/src` en `frontend/tests` met Prettier. Bij een afwijking toont Prettier de betreffende bestanden en
 mislukt de controle. De controle past zelf geen bestanden aan.
-
-Krijg je op Windows veel meldingen tegelijk? Voer vanuit `frontend`
-`npm run format:check -- --end-of-line auto` uit om te controleren of de
-meldingen worden veroorzaakt door lokale CRLF-regeleinden. GitHub Actions
-voert de standaardcontrole uit met `npm run format:check`.
 
 De build voert TypeScript-controle en Vite-build uit. Voor opmaak is Prettier geconfigureerd; er bestaat momenteel geen npm-script voor linting. Gebruik `npm run format` alleen voor bewuste opmaakwijzigingen en controleer de diff.
 
@@ -673,15 +667,15 @@ terug te vinden.
 
 #### Verplichte statuschecks
 
-De repositorybeheerder stelt in de rulesets voor `develop` en `main` de
-volgende GitHub Actions-checks verplicht voordat een pull request kan worden
-gemerged:
+Voor `develop` en `main` zijn de onderstaande statuschecks afgesproken.
+De repositorybeheerder maakt ze per branch verplicht zodra de nieuwe
+formatteringscheck daar beschikbaar is.
 
 | Check | Wat wordt gecontroleerd |
 | --- | --- |
 | `docker` | Backendtests, Docker-build en smoketest. |
 | `Native application startup and smoke test` | Native backend- en frontendbuild, opstarten van de applicatie en de smoketest. |
-| `Frontend formatting check` | Opmaak van de frontendcode met Prettier. |
+| `Frontend formatting check` | Opmaak van de bestanden in `frontend/src` en `frontend/tests` met Prettier. |
 
 ## 8. Problemen oplossen
 
