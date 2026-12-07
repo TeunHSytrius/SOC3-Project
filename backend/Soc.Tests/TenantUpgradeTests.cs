@@ -96,6 +96,25 @@ public class TenantUpgradeTests
             await upgraded.SaveChangesAsync();
             Assert.NotEmpty((await upgraded.Investigations.SingleAsync()).RowVersion);
             Assert.Null((await upgraded.Cases.AsNoTracking().SingleAsync(item => item.Id == intake.Id)).Deadline);
+
+            var replacement = new AppUser { Id = Guid.NewGuid(), UserName = "new-owner" };
+            platform.Add(replacement);
+            platform.Assignments.Add(new RoleAssignment { UserId = replacement.Id, TenantId = tenant.Id, ScopeId = scope.Id });
+            await platform.SaveChangesAsync();
+
+            // Exercise a handover through the persisted owner and tenant audit fields.
+            loaded.OwnerId = replacement.Id;
+            var handover = new TenantAudit
+            {
+                ScopeId = scope.Id, Actor = user.UserName, Action = "Owner transferred", Target = loaded.Id.ToString()
+            };
+            upgraded.Audit.Add(handover);
+            await upgraded.SaveChangesAsync();
+            upgraded.ChangeTracker.Clear();
+            Assert.Equal(replacement.Id, (await upgraded.Cases.SingleAsync(item => item.Id == ticket.Id)).OwnerId);
+            var retainedHandover = await upgraded.Audit.SingleAsync(item => item.Id == handover.Id);
+            Assert.Equal((scope.Id, handover.Actor, handover.Action, handover.Target),
+                (retainedHandover.ScopeId, retainedHandover.Actor, retainedHandover.Action, retainedHandover.Target));
             var versionCount = await upgraded.Database.SqlQueryRaw<int>(
                 $"SELECT COUNT(*) AS [Value] FROM [{upgraded.Schema}].[__SocTenantMigrations]").SingleAsync();
             Assert.Equal(2, versionCount);
