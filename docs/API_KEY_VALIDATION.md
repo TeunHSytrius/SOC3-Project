@@ -1,48 +1,169 @@
-# API-sleutelvalidatie – US-03B
+# API-sleutelvalidatie — US-03B
 
-**Project:** SOC3
-**User story:** US-03B
-**Versie:** 1.0
-**Datum:** 7 december 2026
+| Onderdeel  | Gegevens                                                  |
+| ---------- | --------------------------------------------------------- |
+| Project    | SOC3                                                      |
+| User story | [US-03B](https://trello.com/c/55JcXer6)                   |
+| Versie     | 1.1                                                       |
+| Datum      | 7 december 2026                                           |
+| Sprint     | Sprint 2                                                  |
+| Werkbranch | `feature/us-3b`                                           |
+| Status     | Geïmplementeerd; definitieve verificatie en review volgen |
 
-## 1. Doel
+## Inhoudsopgave
 
-De API-sleutelvalidator controleert of een externe securitybron beschikt over een geldige API-sleutel, een actieve klant en een geldige scopekoppeling.
+1. [Doel en afbakening](#1-doel-en-afbakening)
+2. [Architectuur](#2-architectuur)
+3. [Sleutelcontract](#3-sleutelcontract)
+4. [Validatieproces](#4-validatieproces)
+5. [Resultaat- en foutcontract](#5-resultaat--en-foutcontract)
+6. [Beveiliging](#6-beveiliging)
+7. [Datamodel](#7-datamodel)
+8. [Integratie met US-01](#8-integratie-met-us-01)
+9. [Teststrategie](#9-teststrategie)
+10. [Testresultaten](#10-testresultaten)
+11. [Interne code-review](#11-interne-code-review)
+12. [Acceptatiecriteria](#12-acceptatiecriteria)
+13. [Definition of Done](#13-definition-of-done)
 
-De validator wordt centraal aangeboden vanuit Soc.Business, zodat US-01 en toekomstige ingestfunctionaliteit dezelfde validatielogica kunnen gebruiken.
+---
 
-Het aanmaken en intrekken van API-sleutels valt onder US-03A.
+## 1. Doel en afbakening
+
+### 1.1 User story
+
+Als SOC-platform wil ik de authenticiteit van een aangeleverde API-sleutel controleren, zodat alleen een actieve securitybron met een geldige klant-/scopekoppeling toegang kan krijgen.
+
+### 1.2 Doel
+
+US-03B realiseert een centrale en herbruikbare API-sleutelvalidator.
+
+De validator bepaalt aan de hand van een aangeleverde API-sleutel of de bijbehorende securitybron, klant en scope geldig zijn.
+
+Bij succesvolle validatie ontvangt de aanroepende applicatielaag uitsluitend de servergeverifieerde identificatiegegevens die nodig zijn voor verdere verwerking.
+
+### 1.3 Afbakening
+
+Binnen US-03B vallen:
+
+- Centrale API-sleutelvalidatie.
+- Controle van het afgesproken sleutel- en hashformaat.
+- Controle van bronstatus, klantstatus en scopekoppeling.
+- Een herbruikbaar resultaat- en foutcontract.
+- Unit- en SQL-integratietests.
+- Documentatie van het gebruik binnen US-01.
+
+Buiten US-03B vallen:
+
+- API-sleutels aanmaken, beheren en intrekken.
+- Nieuwe controllers of API-endpoints.
+- Nieuwe database-entiteiten of migraties.
+- Een nieuw gebruikersautorisatiesysteem.
+- Alert ingest en alertopslag.
+- Rate limiting van externe verzoeken.
+- De volledige externe authenticatie- en ingestketen.
+
+Het sleutelbeheer behoort tot US-03A. De integratie met alert ingest volgt binnen US-01.
+
+---
 
 ## 2. Architectuur
 
-| Bestand                     | Verantwoordelijkheid                                      |
-| --------------------------- | --------------------------------------------------------- |
-| `ApiKeyValidationResult.cs` | Resultaatcontract met geverifieerde identificatiegegevens |
-| `IApiKeyValidator.cs`       | Herbruikbare interface voor sleutelvalidatie              |
-| `ApiKeyValidator.cs`        | Validatie van de sleutel en bijbehorende databasegegevens |
-| `ApiKeys.cs`                | Sleutelformaat, generatie en SHA-256-hashing              |
-| `SocDbContext.cs`           | Toegang tot de bestaande platformtabellen                 |
-| `Program.cs`                | Dependency injection                                      |
-| `ApiKeyValidatorTests.cs`   | Unit- en SQL-integratietests                              |
+### 2.1 Positionering
 
-De implementatie hergebruikt de bestaande `ApiSource`, `Tenant` en `Scope`-entiteiten. Er worden geen nieuwe database-entiteiten, tabellen of migraties geïntroduceerd.
+De validator bevindt zich in Soc.Business en maakt gebruik van de bestaande SocDbContext.
+
+```mermaid
+flowchart TD
+    A["Aanroepende applicatielaag - US-01"] --> B[IApiKeyValidator]
+    B --> C[ApiKeyValidator]
+    C --> D[ApiKeys]
+    C --> E[SocDbContext]
+    E --> F[(SQL Server)]
+    C --> G[ApiKeyValidationResult of null]
+```
+
+De bedrijfslogica blijft onafhankelijk van HTTP-verzoeken en controllers.
+
+Hierdoor kan dezelfde validatie later worden hergebruikt door verschillende onderdelen van de applicatie zonder de authenticatielogica te dupliceren.
+
+### 2.2 Bestanden
+
+| Bestand                                       | Verantwoordelijkheid                 |
+| --------------------------------------------- | ------------------------------------ |
+| `Soc.Business/DTOs/ApiKeyValidationResult.cs` | Resultaatcontract                    |
+| `Soc.Business/Services/IApiKeyValidator.cs`   | Herbruikbare validator-interface     |
+| `Soc.Business/Services/ApiKeyValidator.cs`    | Centrale validatielogica             |
+| `Soc.Business/Security/ApiKeys.cs`            | Sleutelformaat, generatie en hashing |
+| `Soc.Api/Program.cs`                          | Dependency injection                 |
+| `Soc.Tests/ApiKeyValidatorTests.cs`           | Unit- en SQL-integratietests         |
+| `.github/workflows/docker.yml`                | Geautomatiseerde SQL-testuitvoering  |
+
+De bestaande `ApiSource`, `Tenant` en `Scope`-entiteiten worden hergebruikt.
+
+### 2.3 Ontwerpkeuzes
+
+| Keuze                          | Onderbouwing                                                      |
+| ------------------------------ | ----------------------------------------------------------------- |
+| Centrale service met interface | Hergebruik en testbaarheid                                        |
+| Bestaande SocDbContext         | Aansluiting op de huidige architectuur                            |
+| Geen extra repository          | De validatie bestaat uit één afgebakende query                    |
+| Bestaande SHA-256-helper       | Voorkomt dubbele hashingimplementaties                            |
+| Beperkt resultaatcontract      | Geen onnodige gegevensoverdracht                                  |
+| Geen caching                   | Intrekking en deactivering worden bij volgende validatie verwerkt |
+| Eén databasequery              | Beperkt databaseverkeer en houdt de controles bij elkaar          |
+| Scoped dependency injection    | Sluit aan op de levensduur van SocDbContext                       |
+
+Er worden geen aanvullende packages of database-entiteiten geïntroduceerd.
+
+---
 
 ## 3. Sleutelcontract
 
-Het sleutelcontract is vastgelegd in [API_KEYS.md](API_KEYS.md).
+Het oorspronkelijke sleutelcontract is vastgelegd in [API_KEYS.md](API_KEYS.md).
 
-Een geldige API-sleutel bestaat uit:
+### 3.1 Sleutelformaat
 
-- De vaste prefix `soc_`.
-- 32 cryptografisch willekeurige bytes.
-- Een Base64Url-weergave van 43 tekens zonder padding.
-- Een totale sleutellengte van 47 tekens.
+| Eigenschap            | Waarde                                |
+| --------------------- | ------------------------------------- |
+| Prefix                | `soc_`                                |
+| Willekeurige gegevens | 32 cryptografisch willekeurige bytes  |
+| Codering              | Base64Url zonder padding              |
+| Gecodeerde lengte     | 43 tekens                             |
+| Totale sleutellengte  | 47 tekens                             |
+| Zichtbare prefix      | Eerste 12 tekens                      |
+| Hashalgoritme         | SHA-256                               |
+| Hashrepresentatie     | 64 hoofdletterige hexadecimale tekens |
 
-Het formaat wordt gecontroleerd voordat de database wordt geraadpleegd.
+De validator controleert:
 
-De sleutel wordt niet getrimd of genormaliseerd. Alleen sleutels die voldoen aan het afgesproken formaat worden gehasht.
+- Aanwezigheid van de sleutel.
+- De exacte sleutellengte.
+- De hoofdlettergevoelige prefix.
+- De toegestane Base64Url-tekens.
+- De geldigheid van de opvulbits in het laatste teken.
 
-De SHA-256-hash wordt berekend met de bestaande `ApiKeys.Hash()`-methode.
+Bij 32 bytes Base64Url-data zijn de laatste twee bits van het laatste gecodeerde teken opvulbits. De controle hierop voorkomt acceptatie van niet-canonieke representaties.
+
+De sleutel wordt niet getrimd of genormaliseerd.
+
+### 3.2 Hashing
+
+De validator hergebruikt de bestaande `ApiKeys.Hash()`-methode.
+
+De volledige API-sleutel wordt gehasht met SHA-256 en omgezet naar de afgesproken hexadecimale representatie.
+
+De zichtbare prefix wordt niet gebruikt voor authenticatie. Deze prefix is uitsluitend bedoeld voor herkenning van een securitybron binnen het sleutelbeheer.
+
+### 3.3 Compatibiliteit met US-03A
+
+De bestaande werking van `Generate()`, `Hash()` en `GetPrefix()` blijft behouden.
+
+De aanvullende methode `IsValidFormat()` controleert het volledige sleutelformaat voordat de validator een databasequery uitvoert.
+
+Een aanvullende SQL-integratietest controleert rechtstreeks of een door `ApiKeys.Generate()` gegenereerde sleutel na registratie kan worden gevalideerd.
+
+---
 
 ## 4. Validatieproces
 
@@ -51,306 +172,513 @@ flowchart TD
     A[API-sleutel ontvangen] --> B{Geldig formaat?}
     B -->|Nee| X[Retourneer null]
     B -->|Ja| C[Bereken SHA-256-hash]
-    C --> D[Zoek ApiSource met bijbehorende Tenant en Scope]
-    D --> E{Bron en klant actief en scope geldig?}
+    C --> D[Zoek ApiSource met Tenant en Scope]
+    D --> E{Bron en klant actief?}
     E -->|Nee| X
-    E -->|Ja| F{Exacte hashvergelijking geslaagd?}
+    E -->|Ja| F{Scope bestaat en hoort bij klant?}
     F -->|Nee| X
-    F -->|Ja| G[Retourneer geverifieerde ID's]
+    F -->|Ja| G{Exacte hashvergelijking geslaagd?}
+    G -->|Nee| X
+    G -->|Ja| H[Retourneer geverifieerde ID's]
 ```
 
-De validator controleert:
+De validator voert de volgende controles uit:
 
-1. Of een sleutel aanwezig is en voldoet aan het sleutelcontract.
-2. Of de hash overeenkomt met een geregistreerde securitybron.
-3. Of de securitybron actief is.
-4. Of de gekoppelde klant bestaat en actief is.
-5. Of de gekoppelde scope bestaat.
-6. Of de scope bij dezelfde klant hoort als de securitybron.
-7. Of de opgeslagen hash exact overeenkomt met de berekende hash.
+1. Controleer of het verzoek geannuleerd is.
+2. Controleer het volledige sleutelformaat.
+3. Bereken de SHA-256-hash.
+4. Zoek de bijbehorende securitybron.
+5. Controleer of de securitybron actief is.
+6. Controleer of de gekoppelde klant bestaat en actief is.
+7. Controleer of de gekoppelde scope bestaat.
+8. Controleer of de scope bij dezelfde klant hoort als de securitybron.
+9. Vergelijk de opgeslagen hash exact met de berekende hash.
+10. Retourneer uitsluitend de geverifieerde identificatiegegevens.
 
-De databasequery gebruikt de bestaande unieke index op `ApiSource.Hash`.
+De controles op bron, klant en scope worden uitgevoerd binnen één EF Core-query met inner joins.
 
-Na de databasequery wordt de hash aanvullend vergeleken met `CryptographicOperations.FixedTimeEquals`. Hiermee wordt voorkomen dat verschillen in SQL Server-collation leiden tot acceptatie van een afwijkende hash.
+De database bevat een unieke index op `ApiSource.Hash`. De query zoekt op de volledige hash en niet op de zichtbare sleutelprefix.
 
-De exacte hashvergelijking wordt in constante tijd uitgevoerd voor hashes van gelijke lengte. Dit betekent niet dat de volledige databasequery of validatie een constante uitvoeringstijd heeft.
+Na het ophalen van de databasegegevens wordt de hash aanvullend vergeleken met `CryptographicOperations.FixedTimeEquals`.
 
-Er wordt geen caching toegepast. Bij iedere validatie van een sleutel met een geldig formaat worden de actuele databasegegevens geraadpleegd.
+Deze vergelijking voorkomt dat bijvoorbeeld hoofdletterongevoelige SQL Server-collation of afwijkende witruimte leidt tot acceptatie van een niet-exact overeenkomende hash.
 
-## 5. Validatiecontract
+---
 
-De validator is beschikbaar via:
+## 5. Resultaat- en foutcontract
+
+### 5.1 Interface
 
 ```csharp
-Task<ApiKeyValidationResult?> ValidateAsync(
-    string? apiKey,
-    CancellationToken cancellationToken = default);
+public interface IApiKeyValidator
+{
+    Task<ApiKeyValidationResult?> ValidateAsync(
+        string? apiKey,
+        CancellationToken cancellationToken = default);
+}
 ```
 
-### Geldige sleutel
+De validator accepteert uitsluitend de API-sleutel en een optionele CancellationToken.
 
-Bij succesvolle validatie wordt uitsluitend het volgende resultaat teruggegeven:
+Klant-, scope- en bron-ID's worden niet als invoer geaccepteerd.
 
-| Veld     | Type | Betekenis                   |
-| -------- | ---- | --------------------------- |
-| TenantId | Guid | Geverifieerde klant         |
-| ScopeId  | Guid | Geverifieerde scope         |
-| SourceId | Guid | Geregistreerde securitybron |
+### 5.2 Geldige sleutel
 
-De identificatiegegevens zijn afkomstig uit de database en niet uit het externe request.
+```csharp
+public sealed record ApiKeyValidationResult(
+    Guid TenantId,
+    Guid ScopeId,
+    Guid SourceId);
+```
 
-### Ongeldige sleutel
+| Veld     | Betekenis                  |
+| -------- | -------------------------- |
+| TenantId | Geverifieerde klant        |
+| ScopeId  | Geverifieerde scope        |
+| SourceId | Geverifieerde securitybron |
 
-Bij een ontbrekende, ongeldige, onbekende of ingetrokken sleutel wordt `null` teruggegeven.
+Het resultaat bevat geen sleutelgeheim, hash, naam, gebruikersrol of overige metadata.
 
-Hetzelfde resultaat wordt teruggegeven bij een inactieve klant, ontbrekende klant of ongeldige scopekoppeling.
+### 5.3 Ongeldige sleutel
 
-Hierdoor wordt geen informatie teruggegeven over de reden waarom een specifieke sleutel is geweigerd.
+| Situatie                     | Resultaat |
+| ---------------------------- | --------- |
+| Sleutel ontbreekt            | null      |
+| Ongeldig sleutelformaat      | null      |
+| Sleutel onbekend             | null      |
+| Sleutel ingetrokken          | null      |
+| Klant ontbreekt              | null      |
+| Klant inactief               | null      |
+| Scope ontbreekt              | null      |
+| Scope hoort bij andere klant | null      |
+| Opgeslagen hash wijkt af     | null      |
 
-### Databasefouten
+Alle afwijzingen hebben hetzelfde resultaatcontract. Er wordt geen specifieke afwijzingsreden aan de aanroeper teruggegeven.
 
-Een databasefout wordt niet omgezet naar een ongeldige sleutel. De exception wordt doorgegeven aan de aanroepende applicatielaag.
+### 5.4 Technische fouten
 
-Hierdoor blijft het onderscheid tussen een geweigerde sleutel en een technische storing behouden.
+Databasefouten worden niet omgezet naar `null`.
 
-Annulering wordt ondersteund via een `CancellationToken`.
+Een storing moet onderscheidbaar blijven van een ongeldige sleutel. Technische exceptions worden daarom doorgegeven aan de aanroepende applicatielaag.
 
-## 6. Security
+Annulering wordt verwerkt via `CancellationToken` en wordt niet behandeld als een authenticatiefout.
 
-De validator:
+De HTTP-afhandeling van deze situaties valt onder US-01.
 
-- Accepteert geen klant-, scope- of bron-ID's vanuit het request.
-- Gebruikt uitsluitend servergeverifieerde databasegegevens.
-- Hergebruikt het bestaande sleutel- en hashcontract.
-- Gebruikt de volledige hash en niet alleen de zichtbare sleutelprefix.
-- Voert geparameteriseerde EF Core-query's uit.
-- Geeft geen sleutelgeheim of hash terug.
-- Logt zelf geen API-sleutels of hashes.
-- Controleert de actuele status bij iedere validatie van een correct geformatteerde sleutel.
-- Gebruikt `AsNoTracking()` omdat validatie geen gegevens wijzigt.
+---
 
-De validator verleent geen gebruikersrollen of beheerdersrechten. Het resultaat is uitsluitend bedoeld voor het authenticeren van een externe securitybron.
+## 6. Beveiliging
 
-Gevoelige EF Core-logging mag niet worden ingeschakeld bij het verwerken van API-sleutels.
+### 6.1 Securitymaatregelen
 
-## 7. Gebruik binnen US-01
+| Onderwerp             | Maatregel                                               |
+| --------------------- | ------------------------------------------------------- |
+| Sleutelgeheim         | Wordt niet opgeslagen of teruggegeven door de validator |
+| Hashing               | Bestaande SHA-256-implementatie                         |
+| Formaatvalidatie      | Afwijzing vóór databasequery                            |
+| Hashvergelijking      | Volledige hash en aanvullende exacte vergelijking       |
+| SQL-injectie          | Geparameteriseerde EF Core-query                        |
+| Klantisolatie         | Expliciete controle van klant- en scopekoppeling        |
+| Bronstatus            | Controle op ApiSource.IsActive                          |
+| Klantstatus           | Controle op Tenant.IsActive                             |
+| Intrekking            | Geen caching van validatieresultaten                    |
+| Informatievoorziening | Generiek afwijzingsresultaat                            |
+| Logging               | Validator logt zelf geen API-sleutels of hashes         |
+| Datatoegang           | AsNoTracking bij de leesoperatie                        |
 
-De validator is geregistreerd via dependency injection:
+### 6.2 Hashvergelijking
+
+`CryptographicOperations.FixedTimeEquals` vergelijkt hashes van gelijke lengte zonder afhankelijkheid van de positie van het eerste afwijkende teken.
+
+Dit betekent niet dat de volledige databasequery of validatie een constante uitvoeringstijd heeft.
+
+De databasequery gebruikt de bestaande hashindex. De aanvullende vergelijking controleert of de geretourneerde hash exact overeenkomt.
+
+### 6.3 Klantisolatie
+
+De aanroeper kan geen eigen tenant-, scope- of bron-ID opgeven aan de validator.
+
+De identificatiegegevens worden uitsluitend afgeleid uit de geregistreerde securitybron en de daarbij behorende databasegegevens.
+
+De validator controleert daarnaast expliciet of de scope bij dezelfde tenant hoort.
+
+### 6.4 Actuele autorisatiegegevens
+
+Bij iedere validatie van een correct geformatteerde sleutel worden de actuele databasegegevens geraadpleegd.
+
+Een ingetrokken sleutel of gedeactiveerde klant wordt bij volgende validatie geweigerd zodra de wijziging in de database is vastgelegd.
+
+Een validatieresultaat vormt geen permanente autorisatie en mag niet zonder nieuwe validatie worden hergebruikt voor toekomstige externe verzoeken.
+
+De validator garandeert niet dat een bron of klant na succesvolle validatie actief blijft gedurende de volledige verdere alertverwerking.
+
+### 6.5 Verantwoordelijkheden van de aanroeper
+
+De validator verleent geen gebruikersrollen of beheerdersrechten.
+
+De aanroeper moet ervoor zorgen dat:
+
+- API-sleutels en hashes niet worden gelogd.
+- Gevoelige EF Core-logging niet wordt ingeschakeld.
+- Technische exceptions niet rechtstreeks worden teruggegeven aan externe clients.
+- Transportbeveiliging en aanvullende ingestbeveiliging worden toegepast.
+
+---
+
+## 7. Datamodel
+
+De validator gebruikt bestaande tabellen binnen het platformschema.
+
+| Tabel            | Relevante gegevens                    |
+| ---------------- | ------------------------------------- |
+| platform.Sources | Id, TenantId, ScopeId, Hash, IsActive |
+| platform.Tenants | Id, IsActive                          |
+| platform.Scopes  | Id, TenantId                          |
+
+```mermaid
+erDiagram
+    TENANT ||--o{ SCOPE : bevat
+    SCOPE ||--o{ APISOURCE : gekoppeld
+
+    TENANT {
+        Guid Id PK
+        bool IsActive
+    }
+
+    SCOPE {
+        Guid Id PK
+        Guid TenantId FK
+    }
+
+    APISOURCE {
+        Guid Id PK
+        Guid TenantId
+        Guid ScopeId FK
+        string Hash UK
+        bool IsActive
+    }
+```
+
+Het diagram toont uitsluitend de voor validatie relevante eigenschappen en bestaande databasekoppelingen.
+
+### 7.1 Relationele consistentie
+
+De huidige database bevat een foreign key van `ApiSource.ScopeId` naar `Scope.Id`.
+
+Een scope heeft daarnaast een foreign key naar Tenant.
+
+De consistentie tussen `ApiSource.TenantId` en `Scope.TenantId` wordt niet volledig afgedwongen door de databaseconstraints.
+
+De validator controleert deze koppeling daarom aanvullend.
+
+Een scope heeft momenteel geen afzonderlijke actiefstatus. Validatie controleert het bestaan van de scope en de koppeling met de klant.
+
+### 7.2 Afhankelijkheid van US-46
+
+De implementatie gebruikt de EF Core-baseline uit US-46A.
+
+Er worden binnen US-03B geen nieuwe migraties aangemaakt.
+
+De definitieve keuze voor het leidende klant- en alertmodel binnen US-46 kan gevolgen hebben voor de implementatie van US-03B en US-01.
+
+---
+
+## 8. Integratie met US-01
+
+### 8.1 Dependency injection
+
+De validator is geregistreerd in `Program.cs`:
 
 ```csharp
 builder.Services.AddScoped<IApiKeyValidator, ApiKeyValidator>();
 ```
 
-US-01 kan de interface injecteren in de service of controller die verantwoordelijk is voor alert ingest.
+De aanroepende service of controller kan de interface via dependency injection ontvangen.
+
+### 8.2 Gebruik
 
 De externe securitytool levert de API-sleutel aan via de `X-API-Key`-header.
 
-De ingestlaag moet controleren dat precies één sleutelwaarde is aangeleverd. De waarde wordt zonder normalisatie doorgegeven aan de validator.
+De ingestlaag controleert dat precies één sleutelwaarde is aangeleverd. De waarde wordt zonder normalisatie doorgegeven.
 
-Voorbeeld van het aanroepen van de validator:
+Voorbeeld:
 
 ```csharp
 ApiKeyValidationResult? identity =
     await validator.ValidateAsync(apiKey, cancellationToken);
 ```
 
-Bij een resultaat van `null` wordt het externe verzoek geweigerd met een generieke authenticatiefout.
+Bij `null` moet het externe verzoek worden geweigerd met een generieke authenticatiefout.
 
-Bij succesvolle validatie gebruikt US-01 uitsluitend de teruggegeven `TenantId`, `ScopeId` en `SourceId` voor verdere verwerking.
+Bij succesvolle validatie gebruikt de ingestlaag uitsluitend de geverifieerde identificatiegegevens:
 
-US-01 moet daarnaast:
+```csharp
+Guid tenantId = identity.TenantId;
+Guid scopeId = identity.ScopeId;
+Guid sourceId = identity.SourceId;
+```
 
-- Klant-, scope- en schemawaarden uit externe requests weigeren.
-- Het klantschema server-side bepalen aan de hand van de geverifieerde TenantId.
+Dit voorbeeld veronderstelt dat het resultaat vooraf op `null` is gecontroleerd.
+
+### 8.3 Verantwoordelijkheden binnen US-01
+
+US-01 moet aanvullend:
+
+- Onbevestigde klant-, scope-, bron- en schemawaarden weigeren.
+- Het klantschema server-side bepalen.
+- De geverifieerde identiteit gebruiken bij alertverwerking.
 - Technische databasefouten veilig afhandelen.
 - Externe authenticatie gescheiden houden van browsersessies en CSRF-bescherming.
-- De geverifieerde securitybron gebruiken voor auditlogging.
-- Geen API-sleutels of hashes opnemen in foutmeldingen en logs.
+- Externe verzoeken beveiligen tegen misbruik.
+- Auditlogging uitvoeren vanuit de geverifieerde securitybron.
+- API-sleutels en hashes buiten foutmeldingen en logs houden.
 
-De implementatie van het ingestendpoint, alertopslag, rate limiting voor externe verzoeken en de volledige ingestketen vallen buiten US-03B.
+US-03B introduceert geen tijdelijk endpoint om de validator via HTTP beschikbaar te stellen.
 
-## 8. Datamodel
+De volledige ingestketen wordt binnen US-01 geïmplementeerd en getest.
 
-De validatie gebruikt de volgende bestaande platformtabellen:
-
-| Tabel            | Gebruik                                   |
-| ---------------- | ----------------------------------------- |
-| platform.Sources | Sleutelhash, bronidentiteit en bronstatus |
-| platform.Tenants | Klantidentiteit en klantstatus            |
-| platform.Scopes  | Scope-identiteit en bijbehorende klant    |
-
-De bestaande database heeft een foreign key van `ApiSource` naar `Scope`.
-
-De koppeling tussen `ApiSource.TenantId` en `Scope.TenantId` wordt aanvullend gecontroleerd in de validator. Deze consistentie wordt niet volledig afgedwongen door de huidige databaseconstraints.
-
-Een scope heeft momenteel geen afzonderlijke actiefstatus. Validatie controleert daarom het bestaan van de scope en de klantkoppeling.
-
-De implementatie gebruikt de EF Core-baseline uit US-46A. De definitieve keuze voor het leidende klant- en alertmodel binnen US-46 kan gevolgen hebben voor US-03B en US-01.
+---
 
 ## 9. Teststrategie
 
-### 9.1 Unit tests
+### 9.1 Uitgangspunten
 
-De unit tests controleren ongeldige sleutelformaten, ontbrekende sleutels, annulering en het afhandelen van een ontbrekende databaseconfiguratie.
+De tests bevinden zich in:
 
-Ongeldige sleutelformaten moeten worden geweigerd voordat een databaseverbinding nodig is.
+`backend/Soc.Tests/ApiKeyValidatorTests.cs`
 
-### 9.2 SQL-integratietests
+De teststrategie bestaat uit:
 
-De integratietests gebruiken echte SQL Server-data.
+- Unit- en contracttests.
+- SQL-integratietests.
+- Regressietests van bestaande functionaliteit.
 
-Voor iedere SQL-test wordt een afzonderlijke database met de prefix `SocApiKeyTest_` aangemaakt. Het schema wordt opgebouwd met de bestaande EF Core-migraties.
+De validatietests zijn onafhankelijk van de beheer-API uit US-03A.
 
-De testgegevens worden rechtstreeks opgeslagen via `SocDbContext`. De tests gebruiken geen beheerendpoint of `ApiKeyService` uit US-03A.
+### 9.2 Unit- en contracttests
 
-De testhashes worden onafhankelijk berekend, zodat dezelfde implementatiefout niet automatisch in productiecode en fixtures terechtkomt.
+De unit- en contracttests gebruiken een SocDbContext zonder databaseverbinding.
 
-De testdatabase wordt na afloop verwijderd.
+Hierdoor kan worden gecontroleerd dat ongeldige sleutels worden afgewezen voordat een databaseverbinding nodig is.
 
-### 9.3 Testscenario's
+De tests controleren:
 
-| Scenario                                    | Verwacht resultaat                |
-| ------------------------------------------- | --------------------------------- |
-| Geldige sleutels voor verschillende klanten | Correcte geverifieerde identiteit |
-| Onbekende sleutel met gelijke prefix        | Geweigerd                         |
-| Ongeldig sleutelformaat                     | Geweigerd zonder databasequery    |
-| Ontbrekende sleutel                         | Geweigerd zonder databasequery    |
-| Ingetrokken securitybron                    | Volgende validatie geweigerd      |
-| Gedeactiveerde klant                        | Volgende validatie geweigerd      |
-| Scope van andere klant                      | Geweigerd                         |
-| Ontbrekende klant                           | Geweigerd                         |
-| Ontbrekende scope                           | Databaseconstraint weigert opslag |
-| Afwijkende opgeslagen hash                  | Geweigerd                         |
-| Databaseconfiguratiefout                    | Exception wordt doorgegeven       |
-| Geannuleerd verzoek                         | Cancellation exception            |
-| Geldig resultaatcontract                    | Uitsluitend geverifieerde ID's    |
+- Ontbrekende sleutels.
+- Lege sleutels en witruimte.
+- Ongeldige sleutellengtes.
+- Ongeldige prefix.
+- Ongeldige Base64Url-tekens.
+- Niet-canonieke opvulbits.
+- Ongeldige tekens midden in de sleutel.
+- Annulering.
+- Ontbrekende databaseconfiguratie.
 
-Een ontbrekende scope kan bij een intact databaseschema niet worden opgeslagen. De validator controleert het bestaan van de scope daarnaast via de databasequery.
+De testgevallen met ongeldige tekens midden in de sleutel behouden bewust de geldige prefix, sleutellengte en het laatste teken. Hierdoor wordt de controle op toegestane tekens afzonderlijk getest.
 
-### 9.4 Tests uitvoeren
+### 9.3 SQL-integratietests
 
-De tests gebruiken de omgevingsvariabele:
+De SQL-integratietests gebruiken echte SQL Server-data.
 
-`SOC_SQL_TEST_CONNECTION`
+Per test wordt een afzonderlijke tijdelijke database aangemaakt met de prefix:
 
-Deze variabele bevat de verbinding naar een SQL Server-testinstantie waarop tijdelijke databases mogen worden aangemaakt en verwijderd.
+`SocApiKeyTest_`
 
-Gebruik uitsluitend een lokale of daarvoor bestemde SQL Server-testinstantie.
+De database wordt opgebouwd met de bestaande EF Core-migraties en na afloop verwijderd.
+
+Fixtures maken rechtstreeks Tenant-, Scope- en ApiSource-records aan via SocDbContext.
+
+De testhashes worden onafhankelijk van de productiehelper berekend. Hiermee wordt voorkomen dat dezelfde hashingfout automatisch in zowel de productiecode als de testfixtures terechtkomt.
+
+De tests roepen geen beheerendpoint of ApiKeyService uit US-03A aan.
+
+### 9.4 Testscenario's
+
+| Scenario                                    | Testsoort | Verwacht resultaat                |
+| ------------------------------------------- | --------- | --------------------------------- |
+| Ontbrekende sleutel                         | Unit      | null                              |
+| Lege sleutel of witruimte                   | Unit      | null                              |
+| Ongeldige prefix                            | Unit      | null                              |
+| Ongeldige lengte                            | Unit      | null                              |
+| Ongeldige Base64Url-tekens                  | Unit      | null                              |
+| Ongeldige opvulbits                         | Unit      | null                              |
+| Ongeldige tekens midden in sleutel          | Unit      | null zonder databasequery         |
+| Geannuleerd verzoek                         | Unit      | Cancellation exception            |
+| Ontbrekende databaseconfiguratie            | Unit      | Exception zonder sleutel of hash  |
+| Geldige sleutels voor verschillende klanten | SQL       | Correcte afzonderlijke identiteit |
+| Gegenereerde sleutel                        | SQL       | Correcte geverifieerde identiteit |
+| Onbekende sleutel met gelijke prefix        | SQL       | null                              |
+| Ingetrokken securitybron                    | SQL       | Volgende validatie geweigerd      |
+| Gedeactiveerde klant                        | SQL       | Volgende validatie geweigerd      |
+| Scope van andere klant                      | SQL       | null                              |
+| Ontbrekende klant                           | SQL       | null                              |
+| Afwijkende opgeslagen hash                  | SQL       | null                              |
+| Ontbrekende scope                           | SQL       | Databaseconstraint weigert opslag |
+| Resultaatcontract                           | SQL       | Uitsluitend geverifieerde ID's    |
+
+Meerdere invoervarianten worden uitgevoerd via een xUnit Theory.
+
+Het aantal testgevallen is daardoor groter dan het aantal afzonderlijke scenario's in de tabel.
+
+### 9.5 Ontbrekende scope
+
+Een ontbrekende scope kan bij een intact databaseschema niet worden opgeslagen vanwege de bestaande foreign key.
+
+De SQL-test controleert daarom dat de database een ongeldige scopekoppeling met een niet-bestaande scope weigert.
+
+Daarnaast gebruikt de validator een inner join om het bestaan van de scope te controleren.
+
+Databaseconstraints worden niet uitgeschakeld om kunstmatig ongeldige testgegevens aan te maken.
+
+### 9.6 Tests uitvoeren
 
 Start bijvoorbeeld de lokale SQL Server-container:
 
-```powershell
+```bash
 docker compose up -d --wait sqlserver
 ```
 
-Stel bij gebruik van de standaard lokale Docker-configuratie de volgende omgevingsvariabele in:
+Stel de testverbinding in.
+
+PowerShell:
 
 ```powershell
-$env:SOC_SQL_TEST_CONNECTION = "Server=127.0.0.1,14333;User Id=sa;Password=SocDemo!2026Local;Encrypt=True;TrustServerCertificate=True"
+$env:SOC_SQL_TEST_CONNECTION = 'Server=127.0.0.1,14333;User Id=sa;Password=SocDemo!2026Local;Encrypt=True;TrustServerCertificate=True'
 ```
 
-Gebruik bij een afwijkende SQL Server-configuratie de eigen verbindingsgegevens.
+Bash of macOS:
 
-Voer vanuit de hoofdmap uit:
+```bash
+export SOC_SQL_TEST_CONNECTION='Server=127.0.0.1,14333;User Id=sa;Password=SocDemo!2026Local;Encrypt=True;TrustServerCertificate=True'
+```
 
-```powershell
+De bovenstaande instellingen zijn uitsluitend bedoeld voor de standaard lokale Docker-democonfiguratie.
+
+Gebruik een testaccount dat tijdelijke databases mag aanmaken en verwijderen.
+
+Alleen US-03B:
+
+```bash
 dotnet test backend/Soc.Tests/Soc.Tests.csproj --filter "FullyQualifiedName~ApiKeyValidatorTests"
 ```
 
-De volledige backendtestsuite kan worden uitgevoerd met:
+Volledige backendtestsuite:
 
-```powershell
+```bash
 dotnet test backend/Soc.Tests/Soc.Tests.csproj
 ```
 
-Wanneer de omgevingsvariabele ontbreekt, worden de SQL-integratietests overgeslagen. Dit telt niet als succesvolle volledige verificatie van US-03B.
+Wanneer `SOC_SQL_TEST_CONNECTION` ontbreekt, worden de SQL-integratietests overgeslagen.
 
-### 9.5 CI
+Een geslaagde testuitvoering met overgeslagen SQL-tests geldt niet als volledige verificatie van US-03B.
 
-De bestaande native GitHub Actions-job is uitgebreid zodat zowel de migratietests van US-46A als de validatietests van US-03B worden uitgevoerd nadat SQL Server beschikbaar is.
+### 9.7 Continuous Integration
 
-Hiervoor is de bestaande testfilter uitgebreid met `ApiKeyValidatorTests`.
+De bestaande native GitHub Actions-job is uitgebreid met de API-sleutelvalidatietests.
 
-De bestaande backendtests en API-smoketests blijven onderdeel van de CI-workflow.
+De SQL-teststap voert zowel de migratietests als de validatietests uit:
 
-De workflow is vastgelegd in `.github/workflows/docker.yml`.
+```bash
+dotnet test backend/Soc.Tests/Soc.Tests.csproj --no-build --filter "FullyQualifiedName~PlatformDomainMigrationTests|FullyQualifiedName~ApiKeyValidatorTests"
+```
 
-De definitieve CI-verificatie volgt bij de pull request naar develop.
+SQL Server is beschikbaar voordat deze stap wordt uitgevoerd.
 
-### 9.6 Testresultaten
+De bestaande backendtests, Docker-build en API-smoketests blijven behouden.
 
-**Testdatum:** 7 december 2026
-**Testomgeving:** Lokale ontwikkelomgeving, Windows
-**Backend:** .NET 10
-**Database:** SQL Server 2022 via Docker
-**Testframework:** xUnit
-**API-smoketests:** Node.js
+De workflow staat in:
 
-#### US-03B-tests
+[.github/workflows/docker.yml](../.github/workflows/docker.yml)
 
-| Testsoort              | Aantal | Geslaagd | Mislukt | Overgeslagen |
-| ---------------------- | ------ | -------- | ------- | ------------ |
-| Unit- en contracttests | 14     | 14       | 0       | 0            |
-| SQL-integratietests    | 8      | 8        | 0       | 0            |
-| Totaal                 | 22     | 22       | 0       | 0            |
+---
 
-Resultaat:
+## 10. Testresultaten
+
+### 10.1 Testomgeving
+
+| Onderdeel         | Omgeving                   |
+| ----------------- | -------------------------- |
+| Testdatum         | 7 december 2026            |
+| Besturingssysteem | Windows                    |
+| Backend           | .NET 10                    |
+| Database          | SQL Server 2022 via Docker |
+| Testframework     | xUnit                      |
+| API-smoketest     | Node.js                    |
+
+### 10.2 Oorspronkelijke lokale verificatie
+
+De eerste volledige verificatie is uitgevoerd vóór de aanvullende interne code-review.
+
+| Testsoort                  | Geslaagd | Mislukt | Overgeslagen |
+| -------------------------- | -------- | ------- | ------------ |
+| Unit- en contracttests     | 14       | 0       | 0            |
+| SQL-integratietests        | 8        | 0       | 0            |
+| Totaal US-03B              | 22       | 0       | 0            |
+| Volledige backendtestsuite | 81       | 0       | 0            |
+
+Uitvoer US-03B:
 
 ```text
 Test summary: total: 22, failed: 0, succeeded: 22,
 skipped: 0, duration: 10.2s
 ```
 
-Alle SQL-integratietests zijn daadwerkelijk uitgevoerd tegen SQL Server.
-
-#### Volledige backendtestsuite
+Uitvoer volledige backendtestsuite:
 
 ```text
 Test summary: total: 81, failed: 0, succeeded: 81,
 skipped: 0, duration: 10.7s
 ```
 
-Alle 81 backendtests zijn geslaagd, inclusief de bestaande tests van US-03A, de migratietests van US-46A en de nieuwe tests van US-03B.
-
 De backendbuild is eveneens geslaagd.
 
-De bestaande dependency- en nullabilitywaarschuwingen blijven projectbrede aandachtspunten. Er zijn voor US-03B geen nieuwe dependencies toegevoegd.
+De bestaande dependency- en nullabilitywaarschuwingen blijven projectbrede aandachtspunten.
 
-### 9.7 Database-initialisatie
+US-03B introduceert geen nieuwe package-referenties.
 
-Tijdens de lokale verificatie bleek dat de bestaande ontwikkel-database nog geen EF Core-baseline bevatte.
+### 10.3 Uitgebreide testdekking na code-review
 
-Sinds US-46A weigert de backend in deze situatie bewust op te starten. Hiermee wordt voorkomen dat de initiële migratie ongecontroleerd op bestaande tabellen wordt toegepast.
+Na de interne code-review zijn vijf testgevallen toegevoegd.
 
-Voor de verificatie van US-03B is daarom een afzonderlijke ontwikkel-database gebruikt:
+| Testsoort                  | Oorspronkelijk | Na uitbreiding |
+| -------------------------- | -------------- | -------------- |
+| Unit- en contracttests     | 14             | 18             |
+| SQL-integratietests        | 8              | 9              |
+| Totaal US-03B              | 22             | 27             |
+| Volledige backendtestsuite | 81             | 86 verwacht    |
+
+De uitbreiding is vastgelegd in commit `b6932be`.
+
+De nieuwe aantallen zijn gebaseerd op de aanwezige testgevallen. De definitieve uitvoering van deze uitbreiding moet nog worden bevestigd.
+
+### 10.4 Database-initialisatie
+
+Tijdens de lokale verificatie bleek dat de oorspronkelijke ontwikkel-database nog geen EF Core-baseline bevatte.
+
+De backend weigerde daarom bewust op te starten.
+
+Voor de verificatie is een afzonderlijke ontwikkel-database gebruikt:
 
 `Soc3DevUS03B`
 
-De bestaande database is niet verwijderd of aangepast.
+De bestaande database is niet verwijderd of gemigreerd.
 
-Bij het opstarten van de backend is de volgende migratie succesvol toegepast:
+De volgende EF Core-migratie is succesvol toegepast:
 
 ```text
 20261205201845_InitialPlatformAndDomain
 ```
 
-De demogegevens zijn vervolgens geïnitialiseerd en de backend is gestart op:
-
-```text
-http://localhost:8081
-```
+Vervolgens zijn de demogegevens geïnitialiseerd en is de backend succesvol gestart op http://localhost:8081.
 
 De healthcheck gaf de status `ok` terug.
 
-Voor het behouden en upgraden van bestaande databases wordt verwezen naar de [baselineprocedure](INSTALLATIE.md#ef-core-baseline-voor-platform-en-domain).
+Voor bestaande databases wordt verwezen naar de [baselineprocedure](INSTALLATIE.md#ef-core-baseline-voor-platform-en-domain).
 
-De migratie van de oorspronkelijke lokale ontwikkel-database is binnen US-03B niet uitgevoerd. De bestaande migratie- en upgradetests van US-46A zijn wel onderdeel van de geslaagde backendtestsuite.
+### 10.5 Regressietests
 
-### 9.8 API-smoketest en regressiecontrole
+De bestaande API-smoketest is uitgevoerd tegen de draaiende backend:
 
-Na het opstarten van de backend is de bestaande API-smoketest uitgevoerd:
-
-```powershell
+```bash
 node tests/smoke.mjs
 ```
 
@@ -366,78 +694,160 @@ PASS: US-03A API key management.
 PASS: Sprint 1 regression tests and US-03A API key management.
 ```
 
-Hiermee is gecontroleerd dat de aanpassingen aan de gedeelde securityhelper en applicatieconfiguratie geen regressies veroorzaken binnen de geteste bestaande functionaliteit.
+Hiermee is vastgesteld dat de geteste bestaande functionaliteit bleef werken na de implementatie van US-03B.
 
-De centrale validator wordt rechtstreeks getest via de unit- en SQL-integratietests. De smoketest bevat nog geen externe API-sleutelvalidatie via een ingestendpoint, omdat dit endpoint onderdeel is van US-01.
+De aanvullende code-review heeft uitsluitend geleid tot wijzigingen in testcode. De productiecode is daarbij niet gewijzigd.
 
-Ook de Git-diffcontrole is zonder meldingen uitgevoerd:
-
-```powershell
-git diff --check
-```
-
-### 9.9 Beperkingen van de verificatie
+### 10.6 Beperkingen van het testbewijs
 
 - De volledige externe ingestketen is nog niet gerealiseerd.
-- HTTP-foutresponses voor externe API-sleutelvalidatie worden binnen US-01 geïmplementeerd en getest.
-- De test voor databasefouten controleert een ontbrekende databaseconfiguratie, niet een daadwerkelijke netwerkstoring tijdens een SQL-query.
-- De test voor een ontbrekende scope controleert de bestaande foreign key. Databaseconstraints worden niet uitgeschakeld om inconsistente testgegevens te creëren.
-- Het resultaatcontract en de geteste exception bevatten geen sleutelgeheim of hash. Volledige verificatie van logging binnen de externe ingestketen volgt bij US-01.
-- De lokale tests zijn geslaagd. CI en de onafhankelijke PR-review moeten nog worden afgerond.
+- HTTP-foutresponses voor externe API-sleutelvalidatie worden binnen US-01 getest.
+- De databasefouttest controleert ontbrekende databaseconfiguratie en geen daadwerkelijke netwerkstoring.
+- De test voor een ontbrekende scope controleert de bestaande databaseconstraint.
+- De test met een gegenereerde sleutel controleert een concrete gegenereerde sleutel en bewijst niet afzonderlijk de werking voor iedere mogelijke willekeurige sleutel.
+- Het resultaatcontract en de geteste exception bevatten geen sleutelgeheim of hash. Volledige loggingverificatie binnen de ingestketen volgt bij US-01.
+- De oorspronkelijke lokale tests zijn geslaagd. De uitgebreide testuitvoering, CI en onafhankelijke PR-review moeten nog worden bevestigd.
 
-## 10. Acceptatiecriteria
+---
 
-| Acceptatiecriterium                        | Implementatie                                 | Verificatie       |
-| ------------------------------------------ | --------------------------------------------- | ----------------- |
-| Herbruikbare validator                     | IApiKeyValidator en ApiKeyValidator           | Lokaal geslaagd   |
-| Veilige hashvergelijking                   | SHA-256, hashindex en exacte vergelijking     | Lokaal geslaagd   |
-| Ongeldige en ontbrekende sleutels weigeren | Formaat- en hashvalidatie                     | Lokaal geslaagd   |
-| Ingetrokken sleutels weigeren              | Controle op ApiSource.IsActive                | SQL-test geslaagd |
-| Inactieve klanten weigeren                 | Controle op Tenant.IsActive                   | SQL-test geslaagd |
-| Ongeldige scopekoppeling weigeren          | Controle op scopebestaan en TenantId          | SQL-test geslaagd |
-| Geen onbevestigde tenantId vertrouwen      | Identiteit uitsluitend afkomstig uit database | SQL-test geslaagd |
-| Tests onafhankelijk van US-03A             | Directe SQL-fixtures                          | SQL-test geslaagd |
-| Geen sleutelgeheimen in het resultaat      | Beperkt resultaatcontract                     | Test geslaagd     |
-| Gebruikscontract voor US-01                | Vastgelegd in hoofdstuk 7                     | Gedocumenteerd    |
+## 11. Interne code-review
 
-De acceptatiecriteria zijn afgedekt door de implementatie, lokale tests en documentatie. De formele afronding volgt na CI, review en merge.
+Na de oorspronkelijke implementatie is een aanvullende interne code-review uitgevoerd.
 
-## 11. Afbakening
+Hierbij zijn drie Medium-bevindingen geselecteerd voor verbetering vóór de formele pull request.
 
-US-03B introduceert geen:
+### 11.1 Formaatvalidatie
 
-- Nieuwe controllers of API-endpoints.
-- Nieuwe database-entiteiten of migraties.
-- Nieuw gebruikersautorisatiesysteem.
-- Functionaliteit voor sleutelbeheer.
-- Alertopslag of ticketafhandeling.
+**Bevinding:** de oorspronkelijke tests met ongeldige Base64Url-tekens plaatsten deze tekens uitsluitend aan het einde van de sleutel.
 
-De volledige ingestketen wordt gerealiseerd en getest binnen US-01.
+Daardoor kon de laatste-tekencontrole deze invoer afwijzen zonder dat de controle op toegestane tekens afzonderlijk werd getest.
 
-## 12. Definition of Done
+**Verbetering:** vier aanvullende testgevallen met ongeldige tekens midden in de sleutel.
+
+| Teken  | Doel                                     |
+| ------ | ---------------------------------------- |
+| +      | Reguliere Base64 in plaats van Base64Url |
+| /      | Reguliere Base64 in plaats van Base64Url |
+| é      | Niet-ASCII-teken                         |
+| Spatie | Ongeldige interne witruimte              |
+
+De prefix, sleutellengte en het laatste teken blijven in deze testgevallen geldig.
+
+**Status:** verwerkt in de testcode.
+
+### 11.2 Compatibiliteit tussen generatie en validatie
+
+**Bevinding:** de oorspronkelijke positieve SQL-tests gebruikten uitsluitend vooraf gedefinieerde sleutels.
+
+De compatibiliteit met de productiehelper voor sleutelgeneratie werd niet rechtstreeks getest.
+
+**Verbetering:** toevoeging van `ValidateAsync_GeneratedKey_ReturnsVerifiedIdentity`.
+
+Deze test genereert een sleutel via `ApiKeys.Generate()`, registreert de bijbehorende hash rechtstreeks in SQL Server en controleert de geverifieerde identiteit.
+
+De test blijft onafhankelijk van de beheer-API uit US-03A.
+
+**Status:** verwerkt in de testcode.
+
+### 11.3 Naamgeving van de databasefouttest
+
+**Bevinding:** de oorspronkelijke testnaam suggereerde dat een niet-beschikbare database werd getest.
+
+De feitelijke test gebruikte een ontbrekende databaseconfiguratie.
+
+**Verbetering:** hernoemen van:
+
+`ValidateAsync_DatabaseUnavailable_DoesNotHideFailure`
+
+Naar:
+
+`ValidateAsync_MissingDatabaseConfiguration_DoesNotHideFailure`
+
+De nieuwe naam beschrijft de daadwerkelijke testconditie.
+
+**Status:** verwerkt in de testcode.
+
+### 11.4 Resultaat van de interne review
+
+De geselecteerde verbeteringen zijn gerealiseerd zonder wijzigingen aan de productiecode.
+
+De testklasse bevat nu 27 testgevallen, waarvan 9 SQL-integratietests.
+
+De wijzigingen zijn vastgelegd in:
+
+```text
+b6932be
+test: testdekking API-sleutelvalidatie versterkt (US-03B)
+```
+
+De definitieve beoordeling volgt tijdens de onafhankelijke pull-requestreview.
+
+---
+
+## 12. Acceptatiecriteria
+
+| Acceptatiecriterium                        | Implementatie                                 | Verificatie                   |
+| ------------------------------------------ | --------------------------------------------- | ----------------------------- |
+| Herbruikbare validator                     | IApiKeyValidator en ApiKeyValidator           | Code en oorspronkelijke tests |
+| Veilige hashvergelijking                   | SHA-256 en exacte hashvergelijking            | SQL-integratietest            |
+| Ontbrekende en ongeldige sleutels weigeren | Formaat- en hashvalidatie                     | Unit- en SQL-tests            |
+| Ingetrokken sleutels weigeren              | ApiSource.IsActive                            | SQL-integratietest            |
+| Inactieve klanten weigeren                 | Tenant.IsActive                               | SQL-integratietest            |
+| Ongeldige scopekoppeling weigeren          | Scopebestaan en klantkoppeling                | SQL-integratietest            |
+| Geen onbevestigde tenantId vertrouwen      | Identiteit uitsluitend afkomstig uit database | Interface en SQL-tests        |
+| Onafhankelijke testfixtures                | Directe opslag via SocDbContext               | SQL-integratietests           |
+| Geen sleutelgeheimen in resultaat          | Beperkt resultaatcontract                     | Serialisatietest              |
+| Gebruikscontract voor US-01                | Hoofdstuk 8                                   | Gedocumenteerd                |
+
+De oorspronkelijke implementatie en lokale verificatie dekken de acceptatiecriteria af.
+
+De aanvullende tests versterken de bestaande verificatie. De formele afronding volgt na de definitieve testuitvoering, CI en onafhankelijke review.
+
+---
+
+## 13. Definition of Done
+
+### Implementatie
 
 - [x] Centrale validator-interface gerealiseerd.
-- [x] Resultaat- en foutcontract vastgelegd.
+- [x] Resultaat- en foutcontract gerealiseerd.
 - [x] Bestaande sleutel- en hashfunctionaliteit hergebruikt.
 - [x] Bronstatus, klantstatus en scopekoppeling gecontroleerd.
 - [x] Uitsluitend servergeverifieerde identificatiegegevens teruggegeven.
+- [x] Dependency injection geconfigureerd.
+- [x] Bestaande datamodel behouden.
+
+### Testen
+
 - [x] Onafhankelijke SQL-testfixtures gerealiseerd.
-- [x] Positieve en negatieve validatietests geslaagd.
-- [x] Alle 22 US-03B-tests geslaagd.
-- [x] Alle 81 backendtests geslaagd.
+- [x] Oorspronkelijke 22 US-03B-tests geslaagd.
+- [x] Oorspronkelijke 81 backendtests geslaagd.
 - [x] Backendbuild geslaagd.
+- [x] Database-initialisatie en healthcheck geslaagd.
 - [x] Bestaande API-smoketest geslaagd.
+- [x] Aanvullende testdekking na interne review gerealiseerd.
+- [ ] Uitgebreide 27 US-03B-tests geslaagd.
+- [ ] Uitgebreide volledige backendtestsuite geslaagd.
+- [ ] Definitieve CI-controles geslaagd.
+
+### Documentatie en oplevering
+
 - [x] Gebruikscontract voor US-01 gedocumenteerd.
-- [x] Lokale testresultaten vastgelegd.
-- [x] CI-configuratie uitgebreid.
-- [ ] CI-controles geslaagd op de definitieve PR.
-- [ ] Pull request gereviewd en goedgekeurd.
+- [x] Technische keuzes vastgelegd.
+- [x] Oorspronkelijke testresultaten vastgelegd.
+- [x] Interne reviewbevindingen en wijzigingen vastgelegd.
+- [x] README bijgewerkt.
+- [ ] Definitieve testresultaten vastgelegd.
+- [ ] Pull request onafhankelijk gereviewd en goedgekeurd.
 - [ ] Pull request gemerged naar develop.
+
+---
 
 ## Referenties
 
-- [US-03B – API-sleutelvalidatie](https://trello.com/c/55JcXer6)
-- [US-03A – API-sleutelbeheer](https://trello.com/c/wBumwV9T)
+- [US-03B — API-sleutelvalidatie](https://trello.com/c/55JcXer6)
+- [US-03A — API-sleutelbeheer](https://trello.com/c/wBumwV9T)
 - [API-sleutelcontract](API_KEYS.md)
 - [Installatiehandleiding en EF Core-baseline](INSTALLATIE.md)
+- [Project-README](../README.md)
 - Technisch ontwerp SOC, versie 1.3.
