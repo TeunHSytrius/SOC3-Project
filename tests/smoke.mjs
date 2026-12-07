@@ -1,6 +1,16 @@
 import assert from "node:assert/strict";
 import { createHash, randomUUID } from "node:crypto";
 
+import {
+  auditSnapshot,
+  assertAuditPreserved,
+  verifyAccessChanges,
+  verifyOrganizationTransitions,
+  verifyTwoFactorAudit,
+  verifyAuditAuthorization,
+  verifyManagementAudit,
+} from "./audit-smoke.mjs";
+
 const base = process.env.SOC_URL || "http://localhost:8081";
 
 class Client {
@@ -104,7 +114,8 @@ assert(
 
 assert(errors.every((e) => !("body" in e) && !("headers" in e)));
 
-// De demoaccounts moeten beschikbaar blijven, ook wanneer hun profiel is gewijzigd.
+// De demoaccounts moeten beschikbaar blijven,
+// ook wanneer hun profiel is gewijzigd.
 const teamUsers = await admin.ok("users");
 
 for (const email of [
@@ -114,11 +125,12 @@ for (const email of [
   "hamza@soc.demo",
   "ruben@soc.demo",
   "thijs@soc.demo",
-])
+]) {
   assert(
     teamUsers.some((u) => u.email === email),
     `Demoaccount ontbreekt: ${email}`,
   );
+}
 
 assert(
   !teamUsers.some((u) => u.email === "riza@soc.demo" && u.isActive),
@@ -127,6 +139,7 @@ assert(
 
 const north = orgs.find((o) => o.name === "Northstar Finance");
 const delta = orgs.find((o) => o.name === "Delta Logistics");
+
 assert(north && delta);
 
 const analyst = new Client();
@@ -134,11 +147,14 @@ await analyst.login("analist");
 
 assert.equal((await analyst.request("errors")).status, 403);
 
-// Een afwijkende gebruikersidentiteit mag geen toegang krijgen via een bestaande sessie.
+// Een afwijkende gebruikersidentiteit mag geen toegang krijgen
+// via een bestaande sessie.
 assert.equal(
   (
     await analyst.request("auth/me", {
-      headers: { "X-SOC-User": "00000000-0000-0000-0000-000000000000" },
+      headers: {
+        "X-SOC-User": "00000000-0000-0000-0000-000000000000",
+      },
     })
   ).status,
   401,
@@ -149,10 +165,18 @@ const customer = new Client();
 await customer.login("klant");
 
 assert.equal((await customer.request("users")).status, 403);
+
 assert.equal((await customer.request("organizations/" + delta.id)).status, 404);
 
-// Gebruik aparte testaccounts om de bestaande demoaccounts niet te wijzigen.
-const unique = Date.now();
+// Gebruik aparte testaccounts om de bestaande demoaccounts
+// niet te wijzigen.
+//
+// Dezelfde run-ID wordt gebruikt door tests/audit.sql.
+const unique = process.env.SOC_AUDIT_RUN_ID || String(Date.now());
+
+assert(/^[0-9-]{1,64}$/.test(unique), "Invalid audit test run ID");
+
+console.log(`Audit test run: ${unique}`);
 
 const created = await admin.post("users", {
   name: "Accounttest",
@@ -170,6 +194,9 @@ await createdClient.post("auth/login", {
 });
 
 assert.equal((await createdClient.ok("auth/me")).id, created.id);
+
+// US-48A: controleer auditregistratie voor gewijzigde klanttoegang.
+await verifyAccessChanges(admin, created, north, delta);
 
 const update = {
   name: "Accounttest gewijzigd",
@@ -191,7 +218,10 @@ assert.equal(
 
 const edited = await admin.ok(`users/${created.id}`, {
   method: "PATCH",
-  body: { ...update, password: " NewAccount2026! " },
+  body: {
+    ...update,
+    password: " NewAccount2026! ",
+  },
 });
 
 assert.equal(edited.name, update.name);
@@ -206,7 +236,10 @@ assert.equal(
   (
     await editedClient.request("auth/login", {
       method: "POST",
-      body: { username: update.email, password: "TestAccount2026!" },
+      body: {
+        username: update.email,
+        password: "TestAccount2026!",
+      },
     })
   ).status,
   401,
@@ -219,7 +252,8 @@ await editedClient.post("auth/login", {
 
 assert.equal((await editedClient.ok("organizations"))[0].id, delta.id);
 
-// Gebruik een bestaande scope van een andere klant voor de negatieve API-sleuteltest.
+// Gebruik een bestaande scope van een andere klant
+// voor de negatieve API-sleuteltest.
 const deltaAccess = await editedClient.ok("me/access");
 
 const deltaScope = deltaAccess.workspaces.find(
@@ -228,9 +262,15 @@ const deltaScope = deltaAccess.workspaces.find(
 
 assert(deltaScope, "Delta Logistics scope ontbreekt");
 
+// US-48A: bewaar auditrecords voordat de gebruiker wordt gedeactiveerd.
+const beforeUserDeactivation = await auditSnapshot(admin, [created.id]);
+
 await admin.ok(`users/${created.id}`, {
   method: "PATCH",
-  body: { ...update, isActive: false },
+  body: {
+    ...update,
+    isActive: false,
+  },
 });
 
 assert.equal((await editedClient.request("auth/me")).status, 401);
@@ -241,7 +281,10 @@ assert.equal(
   (
     await inactiveClient.request("auth/login", {
       method: "POST",
-      body: { username: update.email, password: " NewAccount2026! " },
+      body: {
+        username: update.email,
+        password: " NewAccount2026! ",
+      },
     })
   ).status,
   401,
@@ -259,13 +302,17 @@ await inactiveClient.post("auth/login", {
 
 await admin.ok(`users/${created.id}`, {
   method: "PATCH",
-  body: { ...update, isActive: false },
+  body: {
+    ...update,
+    isActive: false,
+  },
 });
 
 assert(
   (await admin.ok("audit")).some(
-    (a) =>
-      a.action === "Gebruikersaccount gewijzigd" && a.target === created.id,
+    (entry) =>
+      entry.action === "Gebruikersaccount gewijzigd" &&
+      entry.target === created.id,
   ),
 );
 
@@ -276,7 +323,9 @@ const temporaryOrg = await admin.post("organizations", {
 
 const renamed = await admin.ok(`organizations/${temporaryOrg.id}`, {
   method: "PATCH",
-  body: { name: "Hernoemde klant " + unique },
+  body: {
+    name: "Hernoemde klant " + unique,
+  },
 });
 
 assert.equal(renamed.id, temporaryOrg.id);
@@ -298,7 +347,8 @@ await removedSession.post("auth/login", {
 });
 
 // Haal de scope op voordat de klant wordt gedeactiveerd.
-// Daarna gebruiken we deze koppeling om sleutelregistratie voor een inactieve klant te testen.
+// Daarna gebruiken we deze koppeling om sleutelregistratie
+// voor een inactieve klant te testen.
 const temporaryAccess = await removedSession.ok("me/access");
 
 const temporaryScope = temporaryAccess.workspaces.find(
@@ -306,6 +356,17 @@ const temporaryScope = temporaryAccess.workspaces.find(
 );
 
 assert(temporaryScope, "Scope van tijdelijke klant ontbreekt");
+
+// US-48A: controleer dat 2FA-geheimen en herstelcodes
+// niet in de platformaudit terechtkomen.
+await verifyTwoFactorAudit(admin, removedSession, removable);
+
+// Bewaar de historische auditrecords voordat
+// de klant wordt gedeactiveerd en de gebruiker verwijderd.
+const beforeOrganizationDeactivation = await auditSnapshot(admin, [
+  temporaryOrg.id,
+  removable.id,
+]);
 
 await admin.post(`organizations/${temporaryOrg.id}/deactivate`);
 
@@ -316,7 +377,7 @@ assert.equal(
 
 assert.equal(
   (
-    await customer.request("users/" + removable.id + "/remove", {
+    await customer.request(`users/${removable.id}/remove`, {
       method: "POST",
       body: {},
     })
@@ -324,19 +385,25 @@ assert.equal(
   403,
 );
 
-await admin.post("users/" + removable.id + "/remove", {});
+// US-48A: controleer onderscheid tussen activeren en deactiveren.
+// De klant blijft na deze test gedeactiveerd.
+await verifyOrganizationTransitions(admin, temporaryOrg);
 
-assert(!(await admin.ok("users")).some((u) => u.id === removable.id));
+await admin.post(`users/${removable.id}/remove`, {});
+
+assert(!(await admin.ok("users")).some((user) => user.id === removable.id));
 
 assert.equal((await removedSession.request("auth/me")).status, 401);
 
 assert(
   (await admin.ok("audit")).some(
-    (a) => a.action === "Gebruiker verwijderd" && a.target === removable.id,
+    (entry) =>
+      entry.action === "Gebruiker verwijderd" && entry.target === removable.id,
   ),
 );
 
-// Klanten mogen uitsluitend hun eigen organisaties en werkruimtes zien.
+// Klanten mogen uitsluitend hun eigen organisaties
+// en werkruimtes zien.
 const customerOrganizations = await customer.ok("organizations");
 
 assert.deepEqual(
@@ -359,7 +426,9 @@ assert.equal(
     await admin.request("organizations", {
       method: "POST",
       csrf: false,
-      body: { name: "Forbidden without CSRF" },
+      body: {
+        name: "Forbidden without CSRF",
+      },
     })
   ).status,
   400,
@@ -369,7 +438,9 @@ console.log(
   "PASS: authentication, account management, organization management, tenant isolation and CSRF.",
 );
 
+// ============================================================
 // US-03A: API-sleutelbeheer
+// ============================================================
 
 const northScope = access.workspaces.find(
   (workspace) => workspace.workspaceId === north.id,
@@ -415,7 +486,8 @@ for (const unauthorizedClient of [analyst, customer]) {
   );
 }
 
-// Ook een bevoegde beheerder heeft een geldig CSRF-token nodig bij sleutelregistratie.
+// Ook een bevoegde beheerder heeft een geldig
+// CSRF-token nodig bij sleutelregistratie.
 assert.equal(
   (
     await admin.request("keys", {
@@ -427,7 +499,8 @@ assert.equal(
   400,
 );
 
-// Controleer zowel ongeldige invoer als ongeldige klant- en scopekoppelingen.
+// Controleer zowel ongeldige invoer als ongeldige
+// klant- en scopekoppelingen.
 const invalidRequests = [
   {
     body: {
@@ -539,7 +612,8 @@ const keyPath = `keys/${createdKey.id}`;
 const revokePath = `${keyPath}/revoke`;
 
 try {
-  // De aanmaakresponse bevat het volledige sleutelgeheim en mag niet worden gecachet.
+  // De aanmaakresponse bevat het volledige sleutelgeheim
+  // en mag niet worden gecachet.
   assert.equal(creationResponse.cacheControl, "no-store");
 
   assert(
@@ -573,7 +647,8 @@ try {
 
   assert(!("hash" in createdKey), "Creation response must not expose the hash");
 
-  // Bereken de hash onafhankelijk van de backend voor de controle op gegevenslekken.
+  // Bereken de hash onafhankelijk van de backend
+  // voor de controle op gegevenslekken.
   const expectedHash = createHash("sha256")
     .update(createdKey.apiKey, "utf8")
     .digest("hex")
@@ -622,7 +697,8 @@ try {
 
   assert.deepEqual(listedKey, expectedMetadata);
 
-  // Het kennen van een sleutel-ID mag geen extra toegangsrechten opleveren.
+  // Het kennen van een sleutel-ID mag geen extra
+  // toegangsrechten opleveren.
   for (const unauthorizedClient of [analyst, customer]) {
     assert.equal((await unauthorizedClient.request(keyPath)).status, 403);
 
@@ -667,8 +743,9 @@ try {
 
   console.log("PASS: US-03A metadata retrieval and authorization.");
 
-  // Gebruik hetzelfde CSRF-token zodat beide intrekkingsverzoeken
-  // gelijktijdig worden uitgevoerd zonder extra tokenverzoeken.
+  // Gebruik hetzelfde CSRF-token zodat beide
+  // intrekkingsverzoeken gelijktijdig worden uitgevoerd
+  // zonder extra tokenverzoeken.
   const csrfResponse = await admin.ok("auth/csrf");
 
   const revokeResponses = await Promise.all([
@@ -705,7 +782,8 @@ try {
     isActive: false,
   });
 
-  // Intrekking is idempotent: een herhaald verzoek mag geen extra wijziging veroorzaken.
+  // Intrekking is idempotent: een herhaald verzoek
+  // mag geen extra wijziging veroorzaken.
   const repeatedRevoke = await admin.request(revokePath, {
     method: "POST",
   });
@@ -723,7 +801,8 @@ try {
 
   console.log("PASS: US-03A concurrent and repeated revocation.");
 
-  // Ondanks meerdere intrekkingsverzoeken mag slechts één intrekkingsaudit ontstaan.
+  // Ondanks meerdere intrekkingsverzoeken mag slechts
+  // één intrekkingsaudit ontstaan.
   const audit = await admin.ok("audit");
 
   const creationEntries = audit.filter(
@@ -754,7 +833,10 @@ try {
 
   for (const entry of [...creationEntries, ...revocationEntries]) {
     assert.equal(entry.organizationId, north.id);
-    assert.equal(entry.actor, currentAdmin.name);
+
+    // US-48A: de actor is een stabiele gebruikers-ID,
+    // niet langer de wijzigbare gebruikersnaam.
+    assert.equal(entry.actor, currentAdmin.id);
 
     assert(
       !Number.isNaN(Date.parse(entry.createdAt)),
@@ -762,7 +844,8 @@ try {
     );
   }
 
-  // Zowel het sleutelgeheim als de hash mogen niet in audit- of foutregistraties voorkomen.
+  // Zowel het sleutelgeheim als de hash mogen niet
+  // in audit- of foutregistraties voorkomen.
   const serializedAudit = JSON.stringify(audit);
 
   assert(
@@ -790,7 +873,8 @@ try {
 
   console.log("PASS: US-03A audit logging without API key secrets.");
 } finally {
-  // Trek de testsleutel ook in wanneer een test faalt, zodat deze niet actief achterblijft.
+  // Trek de testsleutel ook in wanneer een test faalt,
+  // zodat deze niet actief achterblijft.
   const cleanupResponse = await admin.request(revokePath, {
     method: "POST",
   });
@@ -802,7 +886,44 @@ try {
 
 console.log("PASS: US-03A API key management.");
 
-// Nog niet gerealiseerde functionaliteit mag ook buiten de frontend niet bereikbaar zijn.
+// ============================================================
+// US-48A: Platformaudit
+// ============================================================
+
+// Historische auditrecords mogen niet veranderen
+// wanneer een gebruiker wordt gedeactiveerd.
+await assertAuditPreserved(admin, beforeUserDeactivation);
+
+// Historische auditrecords mogen niet verdwijnen
+// na klantdeactivatie of gebruikersverwijdering.
+await assertAuditPreserved(admin, beforeOrganizationDeactivation);
+
+console.log("PASS: US-48A historical audit preservation.");
+
+// Controleer exacte auditacties, actoren,
+// klantkoppelingen en aantallen.
+await verifyManagementAudit({
+  admin,
+  created,
+  removable,
+  temporaryOrg,
+  north,
+  delta,
+  unique,
+});
+
+// Controleer leesautorisatie en het ontbreken
+// van publieke mutatiemogelijkheden.
+await verifyAuditAuthorization(admin, analyst, customer, guest);
+
+console.log("PASS: US-48A platform audit integrity.");
+
+// ============================================================
+// Regressietests
+// ============================================================
+
+// Nog niet gerealiseerde functionaliteit mag ook
+// buiten de frontend niet bereikbaar zijn.
 for (const path of ["alerts", "cases", "portal/cases", "ticket-register"]) {
   assert.equal((await admin.request(path)).status, 404, path);
 }
@@ -821,4 +942,6 @@ await customer.post("auth/logout");
 
 assert.equal((await customer.request("auth/me")).status, 401);
 
-console.log("PASS: Sprint 1 regression tests and US-03A API key management.");
+console.log(
+  "PASS: Sprint 1 regression tests, US-03A API key management and US-48A platform audit integrity.",
+);

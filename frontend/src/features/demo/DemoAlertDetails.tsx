@@ -1,11 +1,16 @@
 import { Badge, Button, PageHeader, Panel } from '../../components/Ui';
 import { fmt } from '../../types/domain';
+import DemoAlertTimeline from './DemoAlertTimeline';
 import { priorityKind, statusKind } from './demoAlertPresentation';
 import type { DemoAlert } from './demoAlerts';
 
 interface DemoAlertDetailsProps {
   alert: DemoAlert;
   onBack: () => void;
+}
+
+function OptionalValue({ value }: { value?: string }) {
+  return value ? <>{value}</> : <span className="demo-detail-missing">Nog niet beschikbaar</span>;
 }
 
 export default function DemoAlertDetails({ alert, onBack }: DemoAlertDetailsProps) {
@@ -34,8 +39,23 @@ export default function DemoAlertDetails({ alert, onBack }: DemoAlertDetailsProp
             </dd>
             <dt>Organisatie</dt>
             <dd>{alert.organizationName}</dd>
+            <dt>Classificatie</dt>
+            <dd>
+              <OptionalValue value={alert.classification} />
+            </dd>
+            <dt>Eigenaar</dt>
+            <dd>
+              <OptionalValue value={alert.owner} />
+            </dd>
+            <dt>Deadline</dt>
+            <dd>
+              <OptionalValue value={alert.deadline && fmt(alert.deadline)} />
+            </dd>
           </dl>
         </div>
+      </Panel>
+      <Panel title="Statusgeschiedenis" sub="Voorbeeldgegevens">
+        <DemoAlertTimeline history={alert.history} />
       </Panel>
     </div>
   );

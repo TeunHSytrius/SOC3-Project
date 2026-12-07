@@ -1,8 +1,7 @@
-using System.Text.RegularExpressions;
-using Microsoft.AspNetCore.Identity;
-using Microsoft.AspNetCore.Identity.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.EntityFrameworkCore.Metadata;
+using Microsoft.EntityFrameworkCore.Migrations;
 using Microsoft.EntityFrameworkCore.Storage;
 using Soc.Data.Entities;
 
@@ -24,11 +23,13 @@ public sealed class TenantDbFactory(string connectionString)
     public async Task UpgradeDemoAsync(Tenant tenant)
     {
         await using var db = Open(tenant);
+
         var schema = db.Schema;
         var alerts = $"[{schema}].[Alerts]";
         var cases = $"[{schema}].[Cases]";
         var observables = $"[{schema}].[Observables]";
         var events = $"[{schema}].[CaseEvents]";
+
         var sql = $"""
             IF COL_LENGTH('{alerts}', 'SourceIntegrationId') IS NULL ALTER TABLE {alerts} ADD SourceIntegrationId uniqueidentifier NULL;
             IF COL_LENGTH('{alerts}', 'ExternalEventId') IS NULL ALTER TABLE {alerts} ADD ExternalEventId nvarchar(200) NULL;
@@ -64,14 +65,58 @@ public sealed class TenantDbFactory(string connectionString)
             IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE object_id=OBJECT_ID('{alerts}') AND name='IX_Alerts_SourceIntegrationId_ExternalEventId')
                 EXEC(N'CREATE UNIQUE INDEX [IX_Alerts_SourceIntegrationId_ExternalEventId] ON {alerts} ([SourceIntegrationId],[ExternalEventId]) WHERE [SourceIntegrationId] IS NOT NULL AND [ExternalEventId] IS NOT NULL');
             """;
+
         await using var transaction = await db.Database.BeginTransactionAsync();
+
         await db.Database.ExecuteSqlRawAsync(sql);
+
         await transaction.CommitAsync();
     }
-    // Called on provision only; platform and tenant schemas share one database.
-    public async Task ProvisionAsync(Tenant tenant)
+
+    // Platform and tenant schemas share one SQL Server database.
+    public async Task ProvisionAsync(
+        Tenant tenant,
+        SocDbContext? platformDb = null)
     {
-        await using var db = Open(tenant);
-        await db.GetService<IRelationalDatabaseCreator>().CreateTablesAsync();
+        await using var tenantDb = Open(tenant);
+
+        if (platformDb is null)
+        {
+            await tenantDb
+                .GetService<IRelationalDatabaseCreator>()
+                .CreateTablesAsync();
+
+            return;
+        }
+
+        if (platformDb.Database.CurrentTransaction is null)
+        {
+            throw new InvalidOperationException(
+                "Tenant provisioning requires an active transaction.");
+        }
+
+        // Generate DDL from the existing tenant model.
+        var model = tenantDb.GetService<IDesignTimeModel>().Model;
+
+        var operations = tenantDb
+            .GetService<IMigrationsModelDiffer>()
+            .GetDifferences(null, model.GetRelationalModel());
+
+        var commands = tenantDb
+            .GetService<IMigrationsSqlGenerator>()
+            .Generate(operations, model);
+
+        if (commands.Any(command => command.TransactionSuppressed))
+        {
+            throw new InvalidOperationException(
+                "Tenant provisioning cannot execute outside the transaction.");
+        }
+
+        // Execute all schema changes within the platform transaction.
+        foreach (var command in commands)
+        {
+            await platformDb.Database.ExecuteSqlRawAsync(
+                command.CommandText);
+        }
     }
 }
