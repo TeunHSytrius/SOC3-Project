@@ -58,7 +58,7 @@ Momentopname: **7 december 2026**.
 | [US-27A](https://trello.com/c/ADGt1JGc) | Auditfilters en sortering                      | [Gemerged #14](https://github.com/TeunHSytrius/SOC3-Project/pull/14) |
 | US-04A                                  | Alertfilters en sortering op voorbeeldgegevens | [Gemerged #17](https://github.com/TeunHSytrius/SOC3-Project/pull/17) |
 | [US-03A](https://trello.com/c/wBumwV9T) | API-sleutelbeheer                              | [Gemerged #19](https://github.com/TeunHSytrius/SOC3-Project/pull/19) |
-| [US-03B](https://trello.com/c/55JcXer6) | Centrale API-sleutelvalidatie                  | Geïmplementeerd; definitieve verificatie en review volgen            |
+| [US-03B](https://trello.com/c/55JcXer6) | Centrale API-sleutelvalidatie                  | Geïmplementeerd en getest; [PR #81](https://github.com/TeunHSytrius/SOC3-Project/pull/81) in review. |
 | US-46A                                  | EF Core-baseline en upgradeprocedure           | [Gemerged #78](https://github.com/TeunHSytrius/SOC3-Project/pull/78) |
 | US-46B                                  | Datamodel voor alerts, tickets en onderzoeken  | [PR #79](https://github.com/TeunHSytrius/SOC3-Project/pull/79)       |
 | US-41A                                  | HTTPS en beveiligingsheaders                   | [PR #80](https://github.com/TeunHSytrius/SOC3-Project/pull/80)       |
@@ -557,25 +557,6 @@ dotnet test backend/Soc.Tests/Soc.Tests.csproj --filter "FullyQualifiedName~ApiK
 
 Zonder `SOC_SQL_TEST_CONNECTION` worden de SQL-integratietests overgeslagen. Dit geldt niet als volledige verificatie van databaseafhankelijke functionaliteit.
 
-**### 6.3 Teststatus US-03B
-
-De lokale verificatie van de oorspronkelijke implementatie is uitgevoerd op 7 december 2026.
-
-| Controle                       | Behaald resultaat |
-| ------------------------------ | ----------------- |
-| Backendbuild                   | Geslaagd          |
-| US-03B-tests                   | 22/22 geslaagd    |
-| Volledige backendtestsuite     | 81/81 geslaagd    |
-| Mislukte of overgeslagen tests | 0                 |
-| Nieuwe database initialiseren  | Geslaagd          |
-| API-healthcheck                | Geslaagd          |
-| Sprint 1- en US-03A-smoketests | Geslaagd          |
-
-Na een aanvullende code-review is de validatietestdekking uitgebreid naar 27 testgevallen, waaronder 9 SQL-integratietests.
-
-De verwachte omvang van de volledige backendtestsuite is daarmee 86 testgevallen. De definitieve resultaten van deze uitbreiding moeten nog worden bevestigd.
-
-Zie [API_KEY_VALIDATION.md](docs/API_KEY_VALIDATION.md) voor de scenario's, het testbewijs en de beperkingen van de verificatie.
 ### 6.3 Teststatus US-03B
 
 De lokale verificatie is uitgevoerd op 7 december 2026. De volledige backendtestsuite is daarnaast onafhankelijk uitgevoerd door de reviewer tegen SQL Server in Docker.
@@ -584,11 +565,11 @@ De lokale verificatie is uitgevoerd op 7 december 2026. De volledige backendtest
 | ------------------------------ | ----------------- |
 | Backendbuild                   | Geslaagd          |
 | Unit- en contracttests US-03B  | 18/18 geslaagd    |
-| SQL-integratietests US-03B     | 9/9 geslaagd      |
-| US-03B-tests                   | 27/27 geslaagd    |
+| SQL-integratietests US-03B      | 9/9 geslaagd      |
+| US-03B-tests                    | 27/27 geslaagd    |
 | Volledige backendtestsuite     | 86/86 geslaagd    |
 | Mislukte of overgeslagen tests | 0                 |
-| Nieuwe database initialiseren | Geslaagd          |
+| Nieuwe database initialiseren  | Geslaagd          |
 | API-healthcheck                | Geslaagd          |
 | Sprint 1- en US-03A-smoketests  | Geslaagd          |
 | GitHub Actions                 | Beide jobs groen  |
@@ -598,6 +579,7 @@ De volledige lokale backendtestsuite is uitgevoerd in 11,2 seconden, inclusief a
 CI-testbewijs: [GitHub Actions-run #47830316863](https://github.com/TeunHSytrius/SOC3-Project/actions/runs/47830316863) op commit `a75b86b`.
 
 Zie [API_KEY_VALIDATION.md](docs/API_KEY_VALIDATION.md) voor de scenario's, het testbewijs en de beperkingen van de verificatie.
+
 ### 6.4 Frontendtests
 
 ```bash
