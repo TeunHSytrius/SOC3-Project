@@ -1,5 +1,6 @@
 namespace Soc.Data.Entities;
 
+// The workflow ticket stored in the existing tenant Cases table.
 public class ResearchCase
 {
     public Guid Id { get; set; } = Guid.NewGuid();
@@ -13,19 +14,21 @@ public class ResearchCase
 
     public string Title { get; set; } = "";
 
-    public PriorityLevel Priority
+    public PriorityLevel? Priority
     {
         get; set;
     }
 
     public TicketStatus Status { get; set; } = TicketStatus.Open;
 
-    public Guid OwnerId
+    public Guid? OwnerId
     {
         get; set;
     }
 
-    public string Owner { get; set; } = "";
+    public string? Owner { get; set; }
+
+    public DateTimeOffset? Deadline { get; set; }
 
     public DateTimeOffset CreatedAt { get; set; } = DateTimeOffset.UtcNow;
 
@@ -36,6 +39,7 @@ public class ResearchCase
 
     public byte[] RowVersion { get; set; } = [];
 
+    // Legacy investigation data. New investigation updates use Investigation.
     public string? Summary
     {
         get; set;
@@ -47,6 +51,8 @@ public class ResearchCase
     {
         get; set;
     }
+
+    public Investigation? Investigation { get; set; }
 
     public List<Alert> Alerts { get; set; } = [];
 

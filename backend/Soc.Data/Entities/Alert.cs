@@ -46,7 +46,7 @@ public class Alert
         get; set;
     }
 
-    public PriorityLevel Priority
+    public PriorityLevel? Priority
     {
         get; set;
     }
@@ -55,7 +55,7 @@ public class Alert
 
     public DateTimeOffset CreatedAt { get; set; } = DateTimeOffset.UtcNow;
 
-    public DateTimeOffset Deadline
+    public DateTimeOffset? Deadline
     {
         get; set;
     }
