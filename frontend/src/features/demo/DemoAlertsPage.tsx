@@ -8,6 +8,7 @@ import type { Navigate } from '../../types/workspace';
 import DemoAlertDetails from './DemoAlertDetails';
 import DemoAlertFilters from './DemoAlertFilters';
 import DemoAlertTable from './DemoAlertTable';
+import { findDemoAlert } from './demoAlertDetailUtils';
 import { getDemoAlerts } from './demoAlerts';
 import {
   DEFAULT_DEMO_ALERT_FILTERS,
@@ -33,7 +34,7 @@ export default function DemoAlertsPage({ state, navigate }: DemoAlertsPageProps)
     ? []
     : filterAndSortDemoAlerts(alerts, searchQuery, filters);
   const pagination = usePagination(matchingAlerts, 12);
-  const selectedAlert = alerts.find((alert) => alert.id === state.selected);
+  const selectedAlert = findDemoAlert(alerts, state.selected);
 
   function handleSearchChange(value: string) {
     setSearchQuery(value);
@@ -51,8 +52,24 @@ export default function DemoAlertsPage({ state, navigate }: DemoAlertsPageProps)
     pagination.setPage(1);
   }
 
-  if (selectedAlert) {
-    return <DemoAlertDetails alert={selectedAlert} onBack={() => navigate('alerts')} />;
+  if (state.selected) {
+    const backToAlerts = () => navigate('alerts');
+
+    return selectedAlert ? (
+      <DemoAlertDetails alert={selectedAlert} onBack={backToAlerts} />
+    ) : (
+      <div className="fragment">
+        <PageHeader title="Alerts" sub="Overzicht van beveiligingsmeldingen" />
+        <Panel title="Melding">
+          <EmptyState
+            title="Melding niet gevonden"
+            description="Deze voorbeeldmelding bestaat niet of hoort niet bij de gekozen klantcontext."
+          >
+            <Button onClick={backToAlerts}>Terug naar alerts</Button>
+          </EmptyState>
+        </Panel>
+      </div>
+    );
   }
 
   return (
