@@ -593,7 +593,13 @@ De frontendbuild voert TypeScript-controle en de Vite-build uit.
 
 De frontend-unittests staan in `frontend/tests/` en gebruiken de ingebouwde Node.js-testrunner. Er zijn geen aanvullende testdependencies nodig.
 
-Voor formattering wordt Prettier gebruikt. Er bestaat momenteel geen npm-script voor linting. De frontend-unittests worden nog niet automatisch in CI uitgevoerd.
+`npm --prefix frontend run format:check` controleert vanuit de hoofdmap de
+opmaak van de bestanden in `frontend/src` en `frontend/tests` met Prettier.
+Bij een afwijking toont Prettier de betreffende bestanden en mislukt de
+controle. De controle past zelf geen bestanden aan.
+
+Er bestaat momenteel geen npm-script voor linting. De frontend-unittests
+worden nog niet automatisch in CI uitgevoerd.
 
 ### 6.5 API-smoketest
 
@@ -631,12 +637,29 @@ De workflow staat in [.github/workflows/docker.yml](.github/workflows/docker.yml
 | ----------------------------------------- | ---------------------------------------------------------------------------------------- |
 | Docker build and smoke test               | Backendtests, Compose-validatie, Docker-build, migratiecontrole, API-health en smoketest |
 | Native application startup and smoke test | SQL-integratietests, native build, frontendbuild, API-health en smoketest via Vite       |
+| Frontend formatting check | Opmaak van `frontend/src` en `frontend/tests` met Prettier |
 
 CI wordt uitgevoerd bij pull requests naar `main` of `develop` en bij pushes naar deze branches.
 
 De native job start SQL Server voordat de migratie- en validatietests worden uitgevoerd.
 
 Bekijk de actuele resultaten in [GitHub Actions](https://github.com/TeunHSytrius/SOC3-Project/actions).
+
+De job **Frontend formatting check** installeert de frontendpackages met
+`npm ci` en draait `npm run format:check` in `frontend`. Bij een
+opmaakafwijking faalt de job. De bestandsnaam staat in het log van de stap
+**Check frontend formatting**.
+
+#### Verplichte statuschecks
+
+Voor `develop` en `main` zijn de volgende statuschecks afgesproken:
+
+- `docker`
+- `Native application startup and smoke test`
+- `Frontend formatting check`
+
+De repositorybeheerder maakt deze checks per branch verplicht zodra de
+nieuwe formatteringscheck daar beschikbaar is.
 
 ### 6.7 Codeafspraken
 
