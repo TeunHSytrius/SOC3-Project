@@ -120,7 +120,7 @@ jobs:
         if: always()
         run: docker compose down
 
-frontend-format:
+  frontend-format:
     name: Frontend formatting check
     runs-on: ubuntu-latest
     steps:
