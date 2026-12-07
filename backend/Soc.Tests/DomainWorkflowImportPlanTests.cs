@@ -1,0 +1,100 @@
+using Microsoft.EntityFrameworkCore;
+using Soc.Data.Context;
+using Soc.Data.Entities;
+using Domain = Soc.Data.Domain.Entities;
+
+namespace Soc.Tests;
+
+public class DomainWorkflowImportPlanTests
+{
+    [SqlServerFact]
+    public async Task ImportsOnlyConfirmedRecordsAndKeepsSourceAndOwnerReferences()
+    {
+        var connection = SqlServerTestDatabase.CreateConnectionString();
+        await using var database = new SocDbContext(
+            new DbContextOptionsBuilder<SocDbContext>().UseSqlServer(connection).Options);
+        try
+        {
+            await database.Database.MigrateAsync();
+            var first = new Tenant { Name = "First client" };
+            first.SchemaName = $"tenant_{first.Id:N}";
+            var second = new Tenant { Name = "Second client" };
+            second.SchemaName = $"tenant_{second.Id:N}";
+            var scope = new Scope { TenantId = first.Id };
+            var otherScope = new Scope { TenantId = second.Id };
+            var confirmed = NewAlert("confirmed");
+            var missing = NewAlert("missing");
+            var ambiguous = NewAlert("ambiguous");
+            var crossTenant = NewAlert("cross-tenant");
+            var confidential = NewAlert("confidential");
+            confidential.ConfidentialityLevel = Domain.Enums.ConfidentialityLevel.Confidential;
+            var employee = new Domain.Employee { Name = "Legacy employee", Email = "employee@example.test", Adress = "Test" };
+            confirmed.Employee = employee;
+            var deadline = DateTimeOffset.UtcNow.AddDays(1);
+            var ticket = new Domain.Ticket { Alert = confirmed, Description = "Source ticket", Deadline = deadline };
+            var research = new Domain.Research
+            {
+                Alert = confirmed, Ticket = ticket, Employee = employee, ResearchDescription = "Saved research"
+            };
+            database.AddRange(first, second, scope, otherScope, missing, ambiguous, crossTenant, confidential, research);
+            await database.SaveChangesAsync();
+
+            DomainCustomerBinding[] bindings =
+            [
+                new(confirmed.CustomerId, first.Id, scope.Id),
+                new(ambiguous.CustomerId, first.Id, scope.Id),
+                new(ambiguous.CustomerId, second.Id, otherScope.Id),
+                new(crossTenant.CustomerId, first.Id, otherScope.Id),
+                new(confidential.CustomerId, first.Id, scope.Id)
+            ];
+            var plan = (await DomainWorkflowImportPlan.PrepareAsync(database, bindings)).ToDictionary(item => item.AlertId);
+
+            var ready = plan[confirmed.AlertId];
+            Assert.True(ready.CanImport);
+            Assert.Equal((first.Id, scope.Id), (ready.TenantId, ready.ScopeId));
+            Assert.Equal("MissingCustomerScope", Assert.Single(plan[missing.AlertId].Findings));
+            Assert.Equal("AmbiguousCustomerScope", Assert.Single(plan[ambiguous.AlertId].Findings));
+            Assert.Equal("InvalidTenantScope", Assert.Single(plan[crossTenant.AlertId].Findings));
+            Assert.Equal("ConfidentialityRequiresReview", Assert.Single(plan[confidential.AlertId].Findings));
+            Assert.Equal(5, await database.Alerts.CountAsync());
+
+            Assert.Empty(await database.Database.SqlQueryRaw<string>(
+                "SELECT name AS [Value] FROM sys.schemas WHERE name = {0}", first.SchemaName).ToListAsync());
+
+            var factory = new TenantDbFactory(connection);
+            await factory.ProvisionAsync(first);
+            var imported = await DomainWorkflowImporter.ImportAsync(database, factory, bindings);
+            var migrated = Assert.Single(imported, item => item.Outcome == "Imported");
+            Assert.Equal(confirmed.AlertId, migrated.AlertId);
+            Assert.Equal(employee.EmployeeId, migrated.AlertEmployeeId);
+            Assert.Equal(employee.EmployeeId, migrated.InvestigationEmployeeId);
+            Assert.Equal(4, imported.Count(item => item.Outcome == "HeldForReview"));
+
+            var secondRun = await DomainWorkflowImporter.ImportAsync(database, factory, bindings);
+            Assert.Equal(migrated.NewAlertId, Assert.Single(secondRun, item => item.Outcome == "AlreadyImported").NewAlertId);
+            Assert.Equal(5, await database.Alerts.CountAsync());
+
+            await using var target = factory.Open(first);
+            var importedAlert = await target.Alerts.Include(item => item.Case).ThenInclude(item => item!.Investigation).SingleAsync();
+            Assert.Equal(scope.Id, importedAlert.ScopeId);
+            Assert.Null(importedAlert.OwnerId);
+            Assert.Null(importedAlert.Priority);
+            Assert.Null(importedAlert.Deadline);
+            Assert.Equal(deadline, importedAlert.Case!.Deadline);
+            Assert.Equal(research.ResearchDescription, importedAlert.Case.Investigation!.Summary);
+            Assert.Null(importedAlert.Case.Investigation.OwnerId);
+        }
+        finally
+        {
+            await database.Database.EnsureDeletedAsync();
+        }
+    }
+
+    private static Domain.Alert NewAlert(string label) => new()
+    {
+        AlertName = label,
+        AlertDescription = "Legacy fixture",
+        AlertType = "Legacy fixture",
+        Customer = new Domain.Customer { FirstName = "Test", LastName = label, Email = $"{label}@example.test" }
+    };
+}

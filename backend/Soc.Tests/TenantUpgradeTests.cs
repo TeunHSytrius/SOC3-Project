@@ -1,0 +1,98 @@
+using Microsoft.EntityFrameworkCore;
+using Soc.Data.Context;
+using Soc.Data.Entities;
+using Soc.Data.Entities.Enums;
+
+namespace Soc.Tests;
+
+public class TenantUpgradeTests
+{
+    [SqlServerFact]
+    public async Task UpgradeRetainsExistingRecordsAndEnablesNewWorkflow()
+    {
+        var connection = SqlServerTestDatabase.CreateConnectionString();
+        await using var platform = new SocDbContext(
+            new DbContextOptionsBuilder<SocDbContext>().UseSqlServer(connection).Options);
+        try
+        {
+            await platform.Database.MigrateAsync();
+            var tenant = new Tenant { Name = "Existing customer" };
+            tenant.SchemaName = $"tenant_{tenant.Id:N}";
+            var scope = new Scope { TenantId = tenant.Id, Name = "Existing scope" };
+            var user = new AppUser { Id = Guid.NewGuid(), UserName = "existing-user" };
+            var legacyCustomer = new Soc.Data.Domain.Entities.Customer
+            {
+                FirstName = "Existing",
+                LastName = "Contact",
+                Email = "contact@example.test"
+            };
+            platform.AddRange(tenant, scope, user, legacyCustomer);
+            await platform.SaveChangesAsync();
+
+            var factory = new TenantDbFactory(connection);
+            await factory.ProvisionAsync(tenant);
+            var ticket = new ResearchCase
+            {
+                ScopeId = scope.Id, OwnerId = user.Id, Owner = user.UserName, Priority = PriorityLevel.High,
+                Summary = "Saved summary", Conclusion = "Saved conclusion"
+            };
+            var deadline = DateTimeOffset.UtcNow.AddDays(1);
+            var alert = new Alert { ScopeId = scope.Id, Case = ticket, Priority = PriorityLevel.High, Deadline = deadline };
+            var entry = new CaseEvent { ScopeId = scope.Id, CaseId = ticket.Id, Text = "Existing timeline" };
+            var audit = new TenantAudit { ScopeId = scope.Id, Actor = "existing-user", Action = "Existing audit" };
+
+            await using (var tenantDb = factory.Open(tenant))
+            {
+                tenantDb.AddRange(ticket, alert, entry, audit);
+                await tenantDb.SaveChangesAsync();
+
+                // Recreate the pre-US-46B columns in this disposable database.
+                var schema = $"[{tenantDb.Schema}]";
+                await tenantDb.Database.ExecuteSqlRawAsync($"""
+                    DROP TABLE {schema}.[Investigations];
+                    ALTER TABLE {schema}.[Cases] DROP CONSTRAINT [CK_Case_Deadline];
+                    ALTER TABLE {schema}.[Cases] DROP COLUMN [Deadline];
+                    ALTER TABLE {schema}.[Cases] ALTER COLUMN [OwnerId] uniqueidentifier NOT NULL;
+                    ALTER TABLE {schema}.[Cases] ALTER COLUMN [Owner] nvarchar(max) NOT NULL;
+                    ALTER TABLE {schema}.[Cases] ALTER COLUMN [Priority] nvarchar(max) NOT NULL;
+                    ALTER TABLE {schema}.[Alerts] ALTER COLUMN [Priority] nvarchar(max) NOT NULL;
+                    ALTER TABLE {schema}.[Alerts] DROP CONSTRAINT [CK_Alert_Deadline];
+                    ALTER TABLE {schema}.[Alerts] ALTER COLUMN [Deadline] datetimeoffset NOT NULL;
+                    ALTER TABLE {schema}.[Alerts] ADD CONSTRAINT [CK_Alert_Deadline] CHECK ([Deadline] >= [CreatedAt]);
+                    """);
+            }
+
+            await factory.UpgradeSchemaAsync(tenant);
+            await factory.UpgradeSchemaAsync(tenant);
+
+            platform.ChangeTracker.Clear();
+            Assert.Equal(user.Id, (await platform.Users.SingleAsync()).Id);
+            Assert.Equal(tenant.Id, (await platform.Scopes.SingleAsync()).TenantId);
+            Assert.Equal(legacyCustomer.Email, (await platform.Customers.SingleAsync()).Email);
+
+            await using var upgraded = factory.Open(tenant);
+            var loaded = await upgraded.Cases.Include(item => item.Alerts).Include(item => item.Entries).SingleAsync();
+            Assert.Equal((ticket.Id, ticket.OwnerId, ticket.Priority, ticket.Summary, ticket.Conclusion),
+                (loaded.Id, loaded.OwnerId, loaded.Priority, loaded.Summary, loaded.Conclusion));
+            var retainedAlert = Assert.Single(loaded.Alerts);
+            Assert.Equal((alert.Id, alert.Priority, alert.Deadline),
+                (retainedAlert.Id, retainedAlert.Priority, retainedAlert.Deadline));
+            Assert.Equal(entry.Text, Assert.Single(loaded.Entries).Text);
+            Assert.Equal(audit.Action, (await upgraded.Audit.SingleAsync()).Action);
+
+            var intake = new ResearchCase { ScopeId = scope.Id };
+            upgraded.AddRange(intake, new Investigation { ScopeId = scope.Id, CaseId = ticket.Id });
+            upgraded.Alerts.Add(new Alert { ScopeId = scope.Id });
+            await upgraded.SaveChangesAsync();
+            Assert.NotEmpty((await upgraded.Investigations.SingleAsync()).RowVersion);
+            Assert.Null((await upgraded.Cases.AsNoTracking().SingleAsync(item => item.Id == intake.Id)).Deadline);
+            var versionCount = await upgraded.Database.SqlQueryRaw<int>(
+                $"SELECT COUNT(*) AS [Value] FROM [{upgraded.Schema}].[__SocTenantMigrations]").SingleAsync();
+            Assert.Equal(1, versionCount);
+        }
+        finally
+        {
+            await platform.Database.EnsureDeletedAsync();
+        }
+    }
+}

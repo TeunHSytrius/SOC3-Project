@@ -105,6 +105,13 @@ met het actuele TO voordat vervolgstories de overgangen afdwingen.
 
 US-46B levert de EF-mapping voor nieuw ingerichte klantschema’s. De gezamenlijke upgrade van gevulde installaties en het overzetten van domeinrecords vallen onder de resterende US-46-integratie. US-46A blijft de baseline voor `platform` en `domain`.
 
+### Integratievolgorde US-46
+
+1. Pas de platform- en domeinmigraties toe. Behoud bestaande Identity-records, tenant- en scope-ID’s en de platformregistraties voor API-bronnen (US-03), roltoewijzingen (US-45) en audit (US-48).
+2. Upgrade de klantschema’s met de genummerde tenantmigratie. Controleer bestaande scopekoppelingen, auditregels en de werking van de nieuwe workflowtabellen vóór een gegevensimport.
+3. Beoordeel het rapport van `plan-domain-import`. Breng bevestigde bron-ID’s in kaart en houd records met een onzekere klant of scope achter voor beoordeling. Verifieer na een latere import de koppelingen, aantallen en zichtbaarheid per klant.
+4. Integreer vervolgwijzigingen van US-03, US-45, US-48 en US-39 vanuit de bijgewerkte schema’s. Link API-bronnen en gebruikers pas nadat hun scope is bevestigd. Behoud oude auditregels en onderzoekshistorie. Feature-eigen kolommen en gedrag blijven bij de betreffende kaarten.
+
 ## Testen
 
 `TenantWorkflowModelTests` controleert de EF-mapping en test op echte SQL Server een verse database met twee klantschema’s. De test bewaart een ongeclassificeerde alert en een ticket zonder alert, eigenaar, prioriteit of deadline. Daarna koppelt de test twee alerts en één onderzoek aan hetzelfde ticket en controleert afwijzing van scope- en klantoverschrijdende koppelingen, een tweede onderzoek en ongeldige deadlines. Twee databasecontexten tonen aan dat een verouderde onderzoeksupdate wordt geweigerd.

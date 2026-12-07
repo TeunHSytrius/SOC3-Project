@@ -13,7 +13,10 @@ using Soc.Business.Repositories;
 using Soc.Business.Security;
 
 var adoptBaseline = args is ["adopt-baseline"];
-var builder = WebApplication.CreateBuilder(adoptBaseline ? [] : args);
+var upgradeTenantSchemas = args is ["upgrade-tenant-schemas"];
+var importDomain = args is ["import-domain", _];
+var bindingFile = args is ["plan-domain-import" or "import-domain", var path] ? path : null;
+var builder = WebApplication.CreateBuilder(adoptBaseline || upgradeTenantSchemas || bindingFile is not null ? [] : args);
 var connection = builder.Configuration.GetConnectionString("Soc") ?? throw new InvalidOperationException("ConnectionStrings:Soc ontbreekt.");
 if (adoptBaseline)
 {
@@ -21,6 +24,42 @@ if (adoptBaseline)
     await using var database = new SocDbContext(options);
     await PlatformDomainBaseline.AdoptAsync(database);
     Console.WriteLine("SOC-baseline is geregistreerd.");
+    return;
+}
+
+if (bindingFile is not null)
+{
+    await using var input = File.OpenRead(bindingFile);
+    var bindings = await System.Text.Json.JsonSerializer.DeserializeAsync<DomainCustomerBinding[]>(
+        input, System.Text.Json.JsonSerializerOptions.Web)
+        ?? throw new InvalidOperationException("Het koppelbestand moet een JSON-array bevatten.");
+    var options = new DbContextOptionsBuilder<SocDbContext>().UseSqlServer(connection).Options;
+    await using var database = new SocDbContext(options);
+    object report = importDomain
+        ? await DomainWorkflowImporter.ImportAsync(database, new TenantDbFactory(connection), bindings)
+        : await DomainWorkflowImportPlan.PrepareAsync(database, bindings);
+    Console.WriteLine(System.Text.Json.JsonSerializer.Serialize(report,
+        new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerOptions.Web) { WriteIndented = true }));
+    return;
+}
+
+if (upgradeTenantSchemas)
+{
+    var options = new DbContextOptionsBuilder<SocDbContext>().UseSqlServer(connection).Options;
+    await using var database = new SocDbContext(options);
+    if (!(await database.Database.GetAppliedMigrationsAsync()).Any() ||
+        (await database.Database.GetPendingMigrationsAsync()).Any())
+    {
+        throw new InvalidOperationException("Pas eerst de platform- en domeinmigraties toe volgens docs/INSTALLATIE.md.");
+    }
+
+    var factory = new TenantDbFactory(connection);
+    foreach (var tenant in await database.Tenants.AsNoTracking().OrderBy(item => item.Id).ToListAsync())
+    {
+        await factory.UpgradeSchemaAsync(tenant);
+        Console.WriteLine($"Klantschema {tenant.SchemaName} is bijgewerkt.");
+    }
+
     return;
 }
 

@@ -103,7 +103,7 @@ public sealed partial class SocService
             Require(await db.Audit.AnyAsync(entry => entry.Action == "Demonstratiegegevens aangemaakt"), "Onvolledige demodatabase: reset uitsluitend de demo-volumes en start opnieuw.", 500);
             foreach (var tenant in await db.Tenants.ToListAsync())
             {
-                await factory.UpgradeDemoAsync(tenant);
+                await factory.UpgradeSchemaAsync(tenant);
             }
             await InitializeTeamAccountsAsync();
             return;
