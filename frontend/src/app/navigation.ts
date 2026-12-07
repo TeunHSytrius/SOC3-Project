@@ -37,11 +37,19 @@ export const roleNavigation: Readonly<Record<Role, readonly NavigationKey[]>> = 
   'SOC-teamleider': basic,
 };
 
-export function getNavigation(user: User): NavigationItem[] {
+export function allowedPages(user: User): readonly NavigationKey[] {
   if (user.requiresTwoFactorSetup) {
-    return [navigationItems.account];
+    return ['account'];
   }
 
-  const keys = Object.hasOwn(roleNavigation, user.role) ? roleNavigation[user.role] : basic;
-  return keys.map((key) => navigationItems[key]);
+  return Object.hasOwn(roleNavigation, user.role) ? roleNavigation[user.role] : basic;
+}
+
+// UI-gemak, geen beveiligingsgrens: de API controleert zelf de rechten.
+export function canOpenPage(user: User | null, page: string): boolean {
+  return user !== null && (allowedPages(user) as readonly string[]).includes(page);
+}
+
+export function getNavigation(user: User): NavigationItem[] {
+  return allowedPages(user).map((key) => navigationItems[key]);
 }
