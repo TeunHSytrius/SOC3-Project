@@ -43,6 +43,8 @@ jobs:
           docker compose --profile test run --rm \
             -e SOC_AUDIT_RUN_ID="$SOC_AUDIT_RUN_ID" smoke
 
+          docker compose cp tests/audit.sql sqlserver:/tmp/soc-audit.sql
+
           docker compose exec -T sqlserver sh -c '
             exec /opt/mssql-tools18/bin/sqlcmd \
               -S localhost \
@@ -51,8 +53,9 @@ jobs:
               -C \
               -b \
               -d Soc3Demo \
-              -v "AuditRunId=$1"
-          ' sh "$SOC_AUDIT_RUN_ID" < tests/audit.sql
+              -v "AuditRunId=$1" \
+              -i /tmp/soc-audit.sql
+          ' sh "$SOC_AUDIT_RUN_ID"
 
       - name: Print diagnostics on failure
         if: failure()
@@ -141,6 +144,8 @@ jobs:
 
           SOC_URL=http://localhost:5173 node tests/smoke.mjs
 
+          docker compose cp tests/audit.sql sqlserver:/tmp/soc-audit.sql
+
           docker compose exec -T sqlserver sh -c '
             exec /opt/mssql-tools18/bin/sqlcmd \
               -S localhost \
@@ -149,8 +154,9 @@ jobs:
               -C \
               -b \
               -d Soc3NativeCi \
-              -v "AuditRunId=$1"
-          ' sh "$SOC_AUDIT_RUN_ID" < tests/audit.sql
+              -v "AuditRunId=$1" \
+              -i /tmp/soc-audit.sql
+          ' sh "$SOC_AUDIT_RUN_ID"
 
       - name: Print native diagnostics on failure
         if: failure()
@@ -167,3 +173,20 @@ jobs:
       - name: Stop SQL Server
         if: always()
         run: docker compose down
+
+  frontend-format:
+    name: Frontend formatting check
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: "frontend/.nvmrc"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Install frontend dependencies
+        working-directory: frontend
+        run: npm ci
+      - name: Check frontend formatting
+        working-directory: frontend
+        run: npm run format:check
