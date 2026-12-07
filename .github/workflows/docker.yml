@@ -15,7 +15,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-dotnet@v4
         with:
-          dotnet-version: '10.0.x'
+          dotnet-version: "10.0.x"
       - name: Run backend unit and database model tests
         run: dotnet test backend/Soc.Tests/Soc.Tests.csproj --configuration Release
       - name: Validate Compose configuration
@@ -46,10 +46,10 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-dotnet@v4
         with:
-          dotnet-version: '10.0.x'
+          dotnet-version: "10.0.x"
       - uses: actions/setup-node@v4
         with:
-          node-version-file: 'frontend/.nvmrc'
+          node-version-file: "frontend/.nvmrc"
           cache: npm
           cache-dependency-path: frontend/package-lock.json
       - name: Start SQL Server only
@@ -59,10 +59,10 @@ jobs:
           dotnet user-secrets set "ConnectionStrings:Soc" 'Server=127.0.0.1,14333;Database=Soc3NativeCi;User Id=sa;Password=SocDemo!2026Local;Encrypt=True;TrustServerCertificate=True' --project backend/Soc.Api/Soc.Api.csproj
           dotnet restore SOC3.slnx
           dotnet build SOC3.slnx --no-restore
-      - name: Verify clean SQL Server installation and legacy upgrades
+      - name: Verify SQL migrations and API key validation
         env:
-          SOC_SQL_TEST_CONNECTION: 'Server=127.0.0.1,14333;User Id=sa;Password=SocDemo!2026Local;Encrypt=True;TrustServerCertificate=True'
-        run: dotnet test backend/Soc.Tests/Soc.Tests.csproj --no-build --filter FullyQualifiedName~PlatformDomainMigrationTests
+          SOC_SQL_TEST_CONNECTION: "Server=127.0.0.1,14333;User Id=sa;Password=SocDemo!2026Local;Encrypt=True;TrustServerCertificate=True"
+        run: dotnet test backend/Soc.Tests/Soc.Tests.csproj --no-build --filter "FullyQualifiedName~PlatformDomainMigrationTests|FullyQualifiedName~ApiKeyValidatorTests"
       - name: Install and build native frontend
         working-directory: frontend
         run: |

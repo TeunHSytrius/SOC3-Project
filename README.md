@@ -8,7 +8,11 @@
 
 SOC3 is een casemanagementplatform voor een Security Operations Centre (SOC). Het beoogde platform ontvangt beveiligingsmeldingen, ondersteunt de beoordeling en afhandeling daarvan en legt onderzoeken centraal vast, met strikte scheiding van klantgegevens.
 
-Sprint 1 levert het technische fundament: authenticatie, tweestapsverificatie, gebruikers- en klantenbeheer, navigatie, de geïntegreerde databasebasis en platformaudit. In Sprint 2 zijn het auditoverzicht en het demo-alertoverzicht uitgebreid en is API-sleutelbeheer (US-03A) gerealiseerd op `develop`. De operationele alert- en ticketworkflow is vervolgwerk. Zie hoofdstuk 5 voor de actuele stand.
+Sprint 1 levert het technische fundament: authenticatie, tweestapsverificatie, gebruikers- en klantenbeheer, navigatie, de geïntegreerde databasebasis en platformaudit.
+
+In Sprint 2 zijn het auditoverzicht en het demo-alertoverzicht uitgebreid, is API-sleutelbeheer (US-03A) gerealiseerd en is een EF Core-migratiebasis toegevoegd (US-46A). De centrale API-sleutelvalidatie (US-03B) is geïmplementeerd en lokaal getest op de werkbranch `feature/us-3b`.
+
+De operationele alert- en ticketworkflow is vervolgwerk. Zie hoofdstuk 5 voor de actuele stand.
 
 [Trello — projectbord](https://trello.com/b/wobeDwUi/soc3) · [Pull requests](https://github.com/TeunHSytrius/SOC3-Project/pulls?q=is%3Apr) · [GitHub Actions](https://github.com/TeunHSytrius/SOC3-Project/actions) · [Uitgebreide installatiehandleiding](docs/INSTALLATIE.md)
 
@@ -58,6 +62,23 @@ npm --prefix frontend run build
 Zit je al in `frontend`? Voer daar alleen `npm ci` en daarna `npm run build` uit; gebruik niet opnieuw `cd frontend`. Gebruik Node.js 24 LTS. Vraagt je Node-versiebeheerder om versie 24 te installeren, bevestig dit dan.
 
 Voer de build pas uit nadat de installatie geslaagd is. Bij `EUSAGE` controleer je de werkmap en of de nieuwste commit met `package-lock.json` lokaal aanwezig is. Bij `EPERM` op `esbuild.exe` (Windows) stop je eerst Vite en eventuele bijbehorende esbuild-processen; sluit zo nodig de IDE en probeer `npm ci` opnieuw. Verwijder de lockfile niet.
+
+### Belangrijk: bestaande databases na US-46A
+
+Sinds US-46A gebruikt het platform EF Core-migraties voor het platform- en domeinschema.
+
+Wanneer je een database gebruikt die eerder via `EnsureCreatedAsync()` is aangemaakt, kan de backend bij het opstarten melden dat de database geen baseline heeft.
+
+Dit betekent niet dat SQL Server of de database kapot is. De applicatie stopt bewust om te voorkomen dat bestaande tabellen zonder controle worden gemigreerd.
+
+Je hebt twee mogelijkheden:
+
+- Gebruik een nieuwe, lege ontwikkel-database. De applicatie past de migraties automatisch toe en initialiseert de demogegevens.
+- Behoud de bestaande database en registreer na een herstelbare back-up de baseline volgens de installatiehandleiding.
+
+Zie de [EF Core-baselineprocedure](docs/INSTALLATIE.md#ef-core-baseline-voor-platform-en-domain).
+
+Verwijder geen bestaande databases of Docker-volumes om deze melding op te lossen.
 
 ### Installatie voor developers (eenmalig)
 
@@ -294,8 +315,10 @@ Stop de ontwikkelprocessen met Ctrl+C. Stop eventueel SQL Server met `docker com
 | Bedrijfslogica                | `backend/Soc.Business/Services`                            |
 | Request- en responsemodellen  | `backend/Soc.Business/DTOs`                                |
 | Repositories en interfaces    | `backend/Soc.Business/Repositories`                        |
+| Securityhelpers               | `backend/Soc.Business/Security`                            |
 | EF Core-entiteiten            | `backend/Soc.Data/Entities` en `backend/Soc.Data/Domain`   |
 | Databasemapping en context    | `backend/Soc.Data/Context`                                 |
+| EF Core-migraties             | `backend/Soc.Data/Migrations`                              |
 | Schermen per functionaliteit  | `frontend/src/features`                                    |
 | Herbruikbare UI               | `frontend/src/components`                                  |
 | API-verzoeken en types        | `frontend/src/services` en `frontend/src/types`            |
@@ -367,6 +390,14 @@ SELECT Id, Name, SchemaName, IsActive
 FROM platform.Tenants;
 ```
 
+Controleer bij een database waarop de EF Core-migraties zijn toegepast ook de migratiegeschiedenis:
+
+```sql
+SELECT MigrationId, ProductVersion
+FROM dbo.__EFMigrationsHistory
+ORDER BY MigrationId;
+```
+
 De applicatie gebruikt één SQL Server-database met meerdere schema's. Het is niet nodig om databasebestanden te downloaden of te committen.
 
 | Schema       | Inhoud                                                                                                                               |
@@ -377,6 +408,20 @@ De applicatie gebruikt één SQL Server-database met meerdere schema's. Het is n
 
 De beheerfunctionaliteit gebruikt de platformtabellen. De oorspronkelijke domeintabellen zijn geïntegreerd, maar nog niet gekoppeld aan de operationele API. De alertschermen werken met voorbeeldmeldingen. De database gebruikt een EF Core-baseline voor `platform` en `domain`. Zie de [upgradeprocedure](docs/INSTALLATIE.md#ef-core-baseline-voor-platform-en-domain) voor bestaande installaties zonder migratiegeschiedenis.
 
+### API-sleutels en klantcontext
+
+API-sleutels worden binnen het bestaande platformmodel opgeslagen en gekoppeld aan een securitybron, klant en scope.
+
+| Tabel              | Verantwoordelijkheid                         |
+| ------------------ | -------------------------------------------- |
+| `platform.Sources` | Securitybronnen, sleutelhashes en bronstatus |
+| `platform.Tenants` | Klantorganisaties en klantstatus             |
+| `platform.Scopes`  | Scopes en klantkoppelingen                   |
+
+De volledige API-sleutel wordt niet opgeslagen. De database bevat uitsluitend de hash en bijbehorende metadata.
+
+De centrale validator van US-03B controleert de opgeslagen sleutelhash, bronstatus, klantstatus en scopekoppeling. Er worden hiervoor geen nieuwe tabellen of database-entiteiten geïntroduceerd.
+
 ## 4. Projectstructuur en architectuur
 
 ```text
@@ -385,11 +430,16 @@ SOC3-Project/
 ├── backend/
 │   ├── Soc.Api/            Controllers, beveiliging en applicatieconfiguratie
 │   ├── Soc.Business/       Services, DTO's, bedrijfslogica en repositories
+│   │   ├── DTOs/
+│   │   ├── Services/
+│   │   ├── Repositories/
+│   │   └── Security/
 │   ├── Soc.Data/           EF Core-contexten en entiteiten
 │   │   ├── Context/
 │   │   ├── Entities/
+│   │   ├── Migrations/    EF Core-migraties
 │   │   └── Domain/        Geïntegreerd oorspronkelijk domeinmodel
-│   └── Soc.Tests/          Backendtests
+│   └── Soc.Tests/          Backendtests en SQL-integratietests
 ├── frontend/
 │   ├── src/
 │   │   ├── app/            Navigatie en werkruimte
@@ -435,17 +485,22 @@ De frontend communiceert via de API, niet rechtstreeks met SQL Server. De backen
 
 Belangrijke bronbestanden:
 
-| Onderdeel                  | Bestand of map                                                                                                                                                                                   |
-| -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| API-configuratie           | [Program.cs](backend/Soc.Api/Program.cs)                                                                                                                                                         |
-| Authenticatie              | [AuthController.cs](backend/Soc.Api/Controllers/AuthController.cs)                                                                                                                               |
-| Gebruikersbeheer           | [UsersController.cs](backend/Soc.Api/Controllers/UsersController.cs)                                                                                                                             |
-| Klantenbeheer              | [OrganizationsController.cs](backend/Soc.Api/Controllers/OrganizationsController.cs)                                                                                                             |
-| Datamodel                  | [SocDbContext.cs](backend/Soc.Data/Context/SocDbContext.cs)                                                                                                                                      |
-| Domeinmodel                | [Soc.Data/Domain](backend/Soc.Data/Domain)                                                                                                                                                       |
-| Native startprofiel        | [launchSettings.json](backend/Soc.Api/Properties/launchSettings.json)                                                                                                                            |
-| Frontendproxy              | [vite.config.ts](frontend/vite.config.ts)                                                                                                                                                        |
-| API-sleutelbeheer (US-03A) | [KeysController.cs](backend/Soc.Api/Controllers/KeysController.cs), [ApiKeyService.cs](backend/Soc.Business/Services/ApiKeyService.cs) en [ApiKeys.cs](backend/Soc.Business/Security/ApiKeys.cs) |
+| Onderdeel                     | Bestand of map                                                                                                                                             |
+| ----------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| API-configuratie              | [Program.cs](backend/Soc.Api/Program.cs)                                                                                                                   |
+| Authenticatie                 | [AuthController.cs](backend/Soc.Api/Controllers/AuthController.cs)                                                                                         |
+| Gebruikersbeheer              | [UsersController.cs](backend/Soc.Api/Controllers/UsersController.cs)                                                                                       |
+| Klantenbeheer                 | [OrganizationsController.cs](backend/Soc.Api/Controllers/OrganizationsController.cs)                                                                       |
+| Datamodel                     | [SocDbContext.cs](backend/Soc.Data/Context/SocDbContext.cs)                                                                                                |
+| Domeinmodel                   | [Soc.Data/Domain](backend/Soc.Data/Domain)                                                                                                                 |
+| Databasemigraties             | [Soc.Data/Migrations](backend/Soc.Data/Migrations)                                                                                                         |
+| Native startprofiel           | [launchSettings.json](backend/Soc.Api/Properties/launchSettings.json)                                                                                      |
+| Frontendproxy                 | [vite.config.ts](frontend/vite.config.ts)                                                                                                                  |
+| API-sleutelbeheer (US-03A)    | [KeysController.cs](backend/Soc.Api/Controllers/KeysController.cs), [ApiKeyService.cs](backend/Soc.Business/Services/ApiKeyService.cs)                     |
+| API-sleutelformaat en hashing | [ApiKeys.cs](backend/Soc.Business/Security/ApiKeys.cs)                                                                                                     |
+| API-sleutelvalidatie (US-03B) | [IApiKeyValidator.cs](backend/Soc.Business/Services/IApiKeyValidator.cs), [ApiKeyValidator.cs](backend/Soc.Business/Services/ApiKeyValidator.cs)           |
+| Validatieresultaat            | [ApiKeyValidationResult.cs](backend/Soc.Business/DTOs/ApiKeyValidationResult.cs)                                                                           |
+| SQL-integratietests           | [PlatformDomainMigrationTests.cs](backend/Soc.Tests/PlatformDomainMigrationTests.cs), [ApiKeyValidatorTests.cs](backend/Soc.Tests/ApiKeyValidatorTests.cs) |
 
 ## 5. Stand van Sprint 1 en 2
 
@@ -469,31 +524,71 @@ Het dashboard bevat een alertoverzicht met zoeken, filters, paginering en detail
 
 ### 5.2 Sprint 2 — Actuele stand
 
-Momentopname op 5 december 2026. `main` bevat de stabiele sprintversie; `develop` bevat de geïntegreerde uitbreidingen. Openstaande PR's zijn nog niet opgeleverd.
+Momentopname op 7 december 2026. `main` bevat de stabiele sprintversie; `develop` bevat de geïntegreerde uitbreidingen. Functionaliteit op een werkbranch is pas opgeleverd nadat de bijbehorende PR is goedgekeurd en gemerged.
 
 | Story                                   | Status en gerealiseerde scope                                                                                                                                                 |
 | --------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | [US-27A](https://trello.com/c/ADGt1JGc) | Gemerged naar `develop` via [PR #14](https://github.com/TeunHSytrius/SOC3-Project/pull/14): auditfilters op gebruiker, actie, klant en datum, inclusief sortering.            |
 | US-04A                                  | Gemerged naar `develop` via [PR #17](https://github.com/TeunHSytrius/SOC3-Project/pull/17): status- en datumfilters, sortering en frontendtests voor het demo-alertoverzicht. |
 | [US-03A](https://trello.com/c/wBumwV9T) | Gemerged naar `develop` via [PR #19](https://github.com/TeunHSytrius/SOC3-Project/pull/19): veilig API-sleutelbeheer, autorisatie, klant- en scopevalidatie en auditlogging.  |
-| [US-03B](https://trello.com/c/55JcXer6) | Plan van aanpak beschikbaar; centrale API-sleutelvalidatie nog niet geïntegreerd.                                                                                             |
-| US-45A                                  | Nieuwe SOC-procesrollen; [PR #16](https://github.com/TeunHSytrius/SOC3-Project/pull/16) staat open.                                                                           |
-| US-48A                                  | Uitbreiding auditdekking; [PR #18](https://github.com/TeunHSytrius/SOC3-Project/pull/18) staat open.                                                                          |
+| [US-03B](https://trello.com/c/55JcXer6) | Centrale API-sleutelvalidator geïmplementeerd en lokaal getest op `feature/us-3b`. Review en merge volgen.                                                                    |
+| US-46A                                  | EF Core-baseline en upgradeprocedure met gegevensbehoud gerealiseerd op `develop`.                                                                                            |
+| US-45A                                  | Nieuwe SOC-procesrollen; zie [PR #16](https://github.com/TeunHSytrius/SOC3-Project/pull/16) voor de actuele status.                                                           |
+| US-48A                                  | Uitbreiding auditdekking; zie [PR #18](https://github.com/TeunHSytrius/SOC3-Project/pull/18) voor de actuele status.                                                          |
 
 Raadpleeg Trello voor alle overige stories en de actuele planning. De alertfunctionaliteit van US-04A gebruikt nog voorbeeldgegevens.
 
-**API-sleutelbeheer (US-03A):** bevoegde beheerders kunnen via `/api/v1/keys` sleutels aanmaken, metadata ophalen en sleutels intrekken. De bestaande `ApiSource`-entity wordt hergebruikt; alleen de SHA-256-hash en metadata worden opgeslagen. Het volledige sleutelgeheim wordt uitsluitend bij aanmaak teruggegeven. De gezamenlijke bron- en sleutelregistratie betekent één sleutel per bron en geen rotatie met behoud van dezelfde bronidentiteit. Deze ontwerpkeuze is tijdens de PR-review geaccepteerd. Zie [docs/API_KEYS.md](docs/API_KEYS.md) voor het API-contract, ontwerpkeuzes en testbewijs.
+#### API-sleutelbeheer (US-03A)
 
-US-03B hergebruikt het sleutel- en hashcontract voor centrale validatie van de sleutel, bron, klant en scope. De externe ingestketen volgt in US-01. Deze functionaliteit is nog niet gerealiseerd door US-03A.
+Bevoegde beheerders kunnen via `/api/v1/keys` sleutels aanmaken, metadata ophalen en sleutels intrekken. De bestaande `ApiSource`-entity wordt hergebruikt; alleen de SHA-256-hash en metadata worden opgeslagen. Het volledige sleutelgeheim wordt uitsluitend bij aanmaak teruggegeven.
+
+De gezamenlijke bron- en sleutelregistratie betekent één sleutel per bron en geen rotatie met behoud van dezelfde bronidentiteit. Deze ontwerpkeuze is tijdens de PR-review geaccepteerd.
+
+Zie [docs/API_KEYS.md](docs/API_KEYS.md) voor het API-contract, ontwerpkeuzes en testbewijs.
+
+#### Centrale API-sleutelvalidatie (US-03B)
+
+US-03B realiseert een herbruikbare validator voor externe securitybronnen.
+
+De validator:
+
+- Controleert het afgesproken sleutelformaat.
+- Gebruikt de bestaande SHA-256-hashing.
+- Vergelijkt de volledige hash met een opgeslagen `ApiSource`.
+- Controleert of de securitybron en klant actief zijn.
+- Controleert of de scope bestaat en bij de klant hoort.
+- Retourneert uitsluitend de servergeverifieerde `TenantId`, `ScopeId` en `SourceId`.
+
+Een ongeldige of ontbrekende sleutel resulteert in `null`. De validator geeft geen sleutelgeheim, hash of informatie over de reden van afwijzing terug.
+
+Bij iedere validatie worden de actuele databasegegevens geraadpleegd. Een ingetrokken sleutel of gedeactiveerde klant wordt daardoor bij een volgende validatie geweigerd.
+
+De validator is beschikbaar via dependency injection met `IApiKeyValidator`. Er worden geen nieuwe API-endpoints, database-entiteiten of migraties geïntroduceerd.
+
+US-01 gebruikt dit contract later voor de externe ingestketen. De verwerking van alerts en de volledige externe authenticatieketen vallen buiten US-03B.
+
+Zie [docs/API_KEY_VALIDATION.md](docs/API_KEY_VALIDATION.md) voor het validatiecontract, de technische werking, SQL-integratietests en aansluiting op US-01.
+
+#### Databasebasis en migraties (US-46A)
+
+De bestaande platform- en domeintabellen worden beheerd via een EF Core-baseline.
+
+Nieuwe databases worden reproduceerbaar opgebouwd met migraties. Voor bestaande databases zonder migratiegeschiedenis is een afzonderlijke baselineprocedure beschikbaar die rekening houdt met bestaande gegevens.
+
+De verdere integratie van de platform- en domeinmodellen blijft onderdeel van US-46.
+
+Zie [docs/INSTALLATIE.md](docs/INSTALLATIE.md#ef-core-baseline-voor-platform-en-domain) voor installatie, migraties en upgrades.
 
 ### 5.3 Afwijkingen en vervolgwerk
 
-| Onderwerp         | Actuele situatie en vervolg                                                                                                                                                                                         |
-| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Rollen            | De bestaande rollen zijn Analist, Senior analist, Beheerder, Klant en Accountmanager. De nieuwe procesrollen en uitgebreide autorisatie volgen in [US-45](https://trello.com/c/4bK0Jydi).                           |
+| Onderwerp         | Actuele situatie en vervolg                                                                                                                                                                                                     |
+| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Rollen            | De bestaande rollen zijn Analist, Senior analist, Beheerder, Klant en Accountmanager. De nieuwe procesrollen en uitgebreide autorisatie volgen in [US-45](https://trello.com/c/4bK0Jydi).                                       |
 | Datamodel         | `platform` en `domain` bestaan naast elkaar. De koppeling tussen AppUser/Employee en Tenant/Customer/Organization, de leidende alert-/ticketmodellen en de integratie daarvan volgen in [US-46](https://trello.com/c/NrUO2Gjd). |
-| Gebruikersbeheer  | De uitgebreide rol- en organisatiekoppelingen en aanvullende beheercriteria volgen in [US-47](https://trello.com/c/Z3aV3yEd).                                                                                       |
-| Audit en isolatie | Volledige operationele audit, integriteit en tenantisolatie van de domeingegevens volgen in [US-48](https://trello.com/c/oDklQQlg).                                                                                 |
+| Gebruikersbeheer  | De uitgebreide rol- en organisatiekoppelingen en aanvullende beheercriteria volgen in [US-47](https://trello.com/c/Z3aV3yEd).                                                                                                   |
+| Audit en isolatie | Volledige operationele audit, integriteit en tenantisolatie van de domeingegevens volgen in [US-48](https://trello.com/c/oDklQQlg).                                                                                             |
+| API-sleutels      | Sleutelbeheer en centrale validatie vormen de basis voor externe authenticatie. De volledige ingestketen volgt in US-01.                                                                                                        |
+| Klantcontext      | De sleutelvalidator gebruikt momenteel `Tenant` en `Scope` uit het platformschema. Wijzigingen aan het leidende klantmodel binnen US-46 kunnen gevolgen hebben voor US-03B en US-01.                                            |
 
 De feedback van de opdrachtgever over het vijfstappenproces, SLA en bewaartermijnen is verwerkt in de vervolgstories op Trello. Werk de relevante requirements, het FO en TO bij wanneer afspraken of ontwerpkeuzes veranderen. De huidige versie is een sprintincrement, geen productieklare SOC-oplossing.
 
@@ -614,6 +709,86 @@ De formatteringscontrole kan bestaande afwijkingen signaleren en is nog geen ver
 
 Bij de afronding van US-03A zijn alle 54 backendtests geslaagd. Hiervan zijn 22 tests specifiek gericht op API-sleutelgeneratie, hashing, prefixbepaling en DTO-beveiliging. De resultaten en aanvullende securitycontroles zijn vastgelegd in [docs/API_KEYS.md](docs/API_KEYS.md).
 
+US-46A voegt tests toe voor het databasemodel, de EF Core-baseline en upgrades van bestaande databases.
+
+US-03B voegt 22 tests toe voor de centrale API-sleutelvalidator, waarvan 14 unit- en contracttests en 8 SQL-integratietests.
+
+#### SQL-integratietests uitvoeren
+
+De migratie- en API-sleutelvalidatietests gebruiken echte SQL Server-data. Hiervoor is een bereikbare SQL Server-testinstantie nodig.
+
+Start bijvoorbeeld de lokale SQL Server-container:
+
+```bash
+docker compose up -d --wait sqlserver
+```
+
+Stel vervolgens de omgevingsvariabele `SOC_SQL_TEST_CONNECTION` in. Onderstaande voorbeelden gebruiken de standaard lokale Docker-configuratie.
+
+PowerShell:
+
+```powershell
+$env:SOC_SQL_TEST_CONNECTION = "Server=127.0.0.1,14333;User Id=sa;Password=SocDemo!2026Local;Encrypt=True;TrustServerCertificate=True"
+```
+
+Bash / macOS:
+
+```bash
+export SOC_SQL_TEST_CONNECTION="Server=127.0.0.1,14333;User Id=sa;Password=SocDemo!2026Local;Encrypt=True;TrustServerCertificate=True"
+```
+
+Gebruik uitsluitend een lokale of daarvoor bestemde testinstantie. Het SQL-account moet tijdelijke testdatabases kunnen aanmaken en verwijderen.
+
+De integratietests maken afzonderlijke databases aan en verwijderen deze na afloop:
+
+- `SocMigrationTest_...` voor de migratietests.
+- `SocApiKeyTest_...` voor API-sleutelvalidatie.
+
+De testdatabases gebruiken niet de normale ontwikkel-database van de applicatie.
+
+Voer de volledige testsuite uit:
+
+```bash
+dotnet test backend/Soc.Tests/Soc.Tests.csproj
+```
+
+Alleen de migratietests:
+
+```bash
+dotnet test backend/Soc.Tests/Soc.Tests.csproj --filter "FullyQualifiedName~PlatformDomainMigrationTests"
+```
+
+Alleen de API-sleutelvalidatietests:
+
+```bash
+dotnet test backend/Soc.Tests/Soc.Tests.csproj --filter "FullyQualifiedName~ApiKeyValidatorTests"
+```
+
+Zonder `SOC_SQL_TEST_CONNECTION` worden de SQL-integratietests overgeslagen. Een geslaagde testsuite met overgeslagen SQL-tests is daarom geen volledige verificatie van databaseafhankelijke functionaliteit.
+
+De fixtures van US-03B worden rechtstreeks via `SocDbContext` opgeslagen. Hiervoor hoeft de beheer-API van US-03A niet te draaien.
+
+#### Testresultaten US-03B
+
+Lokale verificatie op 7 december 2026, inclusief SQL Server-integratietests:
+
+| Onderdeel                      | Resultaat      |
+| ------------------------------ | -------------- |
+| Backendbuild                   | Geslaagd       |
+| US-03B unit- en contracttests  | 14/14 geslaagd |
+| US-03B SQL-integratietests     | 8/8 geslaagd   |
+| Totaal nieuwe US-03B-tests     | 22/22 geslaagd |
+| Volledige backendtestsuite     | 81/81 geslaagd |
+| Mislukte backendtests          | 0              |
+| Overgeslagen backendtests      | 0              |
+| Initialisatie nieuwe database  | Geslaagd       |
+| API-healthcheck                | Geslaagd       |
+| Sprint 1- en US-03A-smoketests | Geslaagd       |
+
+De bestaande dependency- en nullabilitywaarschuwingen blijven projectbrede aandachtspunten. De volledige backendtestsuite is geslaagd zonder mislukte of overgeslagen tests.
+
+Zie [docs/API_KEY_VALIDATION.md](docs/API_KEY_VALIDATION.md) voor de teststrategie en validatiescenario's.
+
 ### 7.2 Frontend
 
 ```bash
@@ -643,33 +818,62 @@ Met een draaiende native backend:
 node tests/smoke.mjs
 ```
 
-De [smoketest](tests/smoke.mjs) controleert onder andere login/logout, gebruikersbeheer, klantenbeheer, geweigerde toegang, klantgebonden werkruimtes, CSRF, audit en de afwezigheid van nog niet opgeleverde operationele endpoints. De US-03A-uitbreiding controleert daarnaast API-sleutelbeheer: sleutelgeneratie, eenmalige sleutelweergave, beheerdersautorisatie, klant- en scopevalidatie, metadata, herhaalde en gelijktijdige intrekking en auditlogging zonder sleutelgeheimen. Zie [docs/API_KEYS.md](docs/API_KEYS.md) voor de aanvullende SQL- en securityverificatie.
+De [smoketest](tests/smoke.mjs) controleert onder andere login/logout, gebruikersbeheer, klantenbeheer, geweigerde toegang, klantgebonden werkruimtes, CSRF, audit en de afwezigheid van nog niet opgeleverde operationele endpoints.
+
+De US-03A-uitbreiding controleert daarnaast API-sleutelbeheer: sleutelgeneratie, eenmalige sleutelweergave, beheerdersautorisatie, klant- en scopevalidatie, metadata, herhaalde en gelijktijdige intrekking en auditlogging zonder sleutelgeheimen.
+
+Zie [docs/API_KEYS.md](docs/API_KEYS.md) voor de aanvullende SQL- en securityverificatie.
+
+De centrale validator van US-03B wordt afzonderlijk getest met unit- en SQL-integratietests. Er is hiervoor bewust geen tijdelijk API-endpoint toegevoegd. De volledige externe ingestketen wordt later getest binnen US-01.
+
+De bestaande smoketest blijft relevant als regressiecontrole voor US-03B, zodat wijzigingen aan de gedeelde securityhelper of applicatieconfiguratie bestaande functionaliteit niet onbedoeld beïnvloeden.
 
 De test maakt fictieve records aan; voer hem uit op een eigen demo- of testdatabase. Activeer geen 2FA op de generieke smoke-testaccounts.
 
 ### 7.4 GitHub Actions
 
-De [CI-workflow](.github/workflows/docker.yml) draait bij pull requests; de push-triggers controleren `main` en `develop`. De workflow voert backendtests, Compose-validatie, de Docker-build, HTTP-readiness, controles op SQL-tabellen en de API-smoketest uit. Raadpleeg [Actions](https://github.com/TeunHSytrius/SOC3-Project/actions) voor het resultaat van de betreffende commit.
+De [CI-workflow](.github/workflows/docker.yml) draait bij pull requests; de push-triggers controleren `main` en `develop`.
 
-Let bij nieuwe Sprint 2-endpoints op `tests/smoke.mjs`: deze bevat nog Sprint 1-controles die verwachten dat onder andere `alerts`, `cases` en `ingest/alerts` HTTP 404 teruggeven. Voor `keys` is deze verwachting vervangen door positieve en negatieve tests. Gebruik de smoketest van de actieve branch. Werk de relevante verwachting samen met nieuwe functionaliteit bij en voeg positieve en negatieve tests toe. Verwijder niet alle tests om CI groen te krijgen.
+De workflow bevat twee jobs:
 
-De native startprocedure is toegevoegd in [PR #13](https://github.com/TeunHSytrius/SOC3-Project/pull/13). De CI bevat ook een native job: SQL Server draait in een testcontainer, terwijl de backend via User Secrets en het lokale startprofiel en de frontend via Vite rechtstreeks op de Linux-runner draaien. De job controleert de frontend, API-health en API-smoketest via de Vite-proxy. Bekijk het resultaat per commit in GitHub Actions. Installatie van een native SQL Server en de lokale IDE-/databaseclientconfiguratie op individuele laptops worden hiermee niet getest.
+| Job                                       | Controles                                                                                            |
+| ----------------------------------------- | ---------------------------------------------------------------------------------------------------- |
+| Docker build and smoke test               | Backendtests, Compose-validatie, Docker-build, HTTP-readiness, EF Core-baseline en API-smoketest     |
+| Native application startup and smoke test | SQL Server-integratietests, native backendbuild, frontendbuild, API-health en API-smoketest via Vite |
+
+In de native job is SQL Server beschikbaar voordat de databaseafhankelijke tests worden uitgevoerd. De migratietests van US-46A en de validatietests van US-03B worden uitgevoerd met `SOC_SQL_TEST_CONNECTION`.
+
+De definitieve CI-resultaten zijn per commit beschikbaar in [GitHub Actions](https://github.com/TeunHSytrius/SOC3-Project/actions).
+
+Let bij nieuwe Sprint 2-endpoints op `tests/smoke.mjs`: deze bevat nog Sprint 1-controles die verwachten dat onder andere `alerts`, `cases` en `ingest/alerts` HTTP 404 teruggeven. Voor `keys` is deze verwachting vervangen door positieve en negatieve tests.
+
+US-03B introduceert geen ingestendpoint. De bestaande 404-verwachting voor `ingest/alerts` blijft daarom behouden totdat US-01 deze functionaliteit realiseert.
+
+Gebruik de smoketest van de actieve branch. Werk de relevante verwachting samen met nieuwe functionaliteit bij en voeg positieve en negatieve tests toe. Verwijder niet alle tests om CI groen te krijgen.
+
+De native startprocedure is toegevoegd in [PR #13](https://github.com/TeunHSytrius/SOC3-Project/pull/13). SQL Server draait in een testcontainer, terwijl de backend via User Secrets en het lokale startprofiel en de frontend via Vite rechtstreeks op de Linux-runner draaien.
+
+Installatie van een native SQL Server en de lokale IDE-/databaseclientconfiguratie op individuele laptops worden hiermee niet getest.
 
 ## 8. Problemen oplossen
 
 Bij rode C#-referenties: open `SOC3.slnx`, controleer .NET SDK 10 en voer `dotnet restore SOC3.slnx` en `dotnet build SOC3.slnx` uit. Bij rode React/TypeScript-imports: voer `npm ci` en `npm run build` uit in `frontend` en controleer de Node- en TypeScript-instellingen van je IDE. Zie 1.5 voor de dagelijkse ontwikkelroute.
 
-| Probleem                        | Controle                                                                                                            |
-| ------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
-| Repository niet toegankelijk    | Controleer GitHub-toegang en authenticatie.                                                                         |
-| Docker niet bereikbaar          | Start Docker en controleer docker version.                                                                          |
-| SQL Server unhealthy            | Controleer processorarchitectuur, geheugen, logs en wachtwoord van het bestaande volume.                            |
-| Poort 8081 bezet                | Stop de andere applicatie of configureer een afwijkende poort.                                                      |
-| ConnectionStrings:Soc ontbreekt | Stel User Secrets of de omgevingsvariabele ConnectionStrings\_\_Soc in.                                             |
-| SQL Server niet bereikbaar      | Controleer service, host, TCP/IP, poort, database, authenticatie en certificaat.                                    |
-| Frontend bereikt API niet       | Controleer de health-URL, beide processen en het Vite API-target.                                                   |
-| npm-installatie mislukt         | Controleer Node.js 24, je werkmap en of `package-lock.json` lokaal aanwezig is. Zie de update-instructies bovenaan. |
-| Database niet zichtbaar         | Controleer in DataGrip/SSMS of je met dezelfde server en database als de backend verbonden bent.                    |
+| Probleem                                    | Controle                                                                                                            |
+| ------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
+| Repository niet toegankelijk                | Controleer GitHub-toegang en authenticatie.                                                                         |
+| Docker niet bereikbaar                      | Start Docker en controleer `docker version`.                                                                        |
+| SQL Server unhealthy                        | Controleer processorarchitectuur, geheugen, logs en wachtwoord van het bestaande volume.                            |
+| Poort 8081 bezet                            | Stop de andere applicatie of configureer een afwijkende poort.                                                      |
+| ConnectionStrings:Soc ontbreekt             | Stel User Secrets of de omgevingsvariabele `ConnectionStrings__Soc` in.                                             |
+| SQL Server niet bereikbaar                  | Controleer service, host, TCP/IP, poort, database, authenticatie en certificaat.                                    |
+| Frontend bereikt API niet                   | Controleer de health-URL, beide processen en het Vite API-target.                                                   |
+| npm-installatie mislukt                     | Controleer Node.js 24, je werkmap en of `package-lock.json` lokaal aanwezig is. Zie de update-instructies bovenaan. |
+| Database niet zichtbaar                     | Controleer in DataGrip/SSMS of je met dezelfde server en database als de backend verbonden bent.                    |
+| Bestaande database heeft geen baseline      | Gebruik een nieuwe lege ontwikkel-database of volg de bestaande baselineprocedure uit `docs/INSTALLATIE.md`.        |
+| SQL-integratietests worden overgeslagen     | Stel `SOC_SQL_TEST_CONNECTION` in en controleer of SQL Server draait.                                               |
+| SQL-testdatabase kan niet worden aangemaakt | Controleer of het testaccount tijdelijke databases mag aanmaken en verwijderen.                                     |
+| Smoketest geeft ECONNREFUSED                | Controleer of de backend draait en bereikbaar is op poort 8081.                                                     |
 
 Docker-diagnostiek:
 
@@ -692,7 +896,9 @@ Vermeld bij een probleem je besturingssysteem, softwareversies, branch, uitgevoe
 | Testbewijs Sprint 1                      | [CI-run PR #12](https://github.com/TeunHSytrius/SOC3-Project/actions/runs/45782022014)                      |
 | Functioneel ontwerp en technisch ontwerp | Actuele groepsdocumenten; voeg de vrijgegeven versies of toegankelijke links toe                            |
 | Installatiehandleiding                   | [docs/INSTALLATIE.md](docs/INSTALLATIE.md)                                                                  |
+| Databasebaseline en upgrades (US-46A)    | [EF Core-baselineprocedure](docs/INSTALLATIE.md#ef-core-baseline-voor-platform-en-domain)                   |
 | API-contract en sleutelbeheer (US-03A)   | [docs/API_KEYS.md](docs/API_KEYS.md)                                                                        |
+| API-sleutelvalidatie (US-03B)            | [docs/API_KEY_VALIDATION.md](docs/API_KEY_VALIDATION.md)                                                    |
 
 Het FO en TO beschrijven de afgesproken functionaliteit en technische keuzes. Koppel wijzigingen aan de relevante requirements, Trello-stories, PR's en testresultaten. Bewaar feedback en ontwerpwijzigingen bij de bijbehorende projectartefacten; deze README is geen vervanging van het FO/TO of individuele verantwoording.
 
