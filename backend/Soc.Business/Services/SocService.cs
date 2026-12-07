@@ -1,6 +1,4 @@
 using Microsoft.Extensions.Configuration;
-using System.Security.Cryptography;
-using System.Text;
 using System.Text.Json;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
@@ -58,8 +56,8 @@ public sealed partial class SocService
         return priority;
     }
 
-    internal static string Hash(string key) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(key)));
     internal const int DefaultResponseMinutes = 60;
+
     internal static int SlaMinutes(int? minutes)
     {
         var value = minutes ?? DefaultResponseMinutes;
@@ -70,6 +68,7 @@ public sealed partial class SocService
     private bool NeedsTwoFactor(AppUser user)
     {
         bool internalRole = SocRoles.InternalRoles.Contains(user.Role);
+
         if (user.TwoFactorEnabled || !internalRole)
         {
             return false;
@@ -84,8 +83,10 @@ public sealed partial class SocService
     public async Task<AppUser> UserAsync(System.Security.Claims.ClaimsPrincipal principal, bool allowSetup = false)
     {
         var user = await users.GetUserAsync(principal);
+
         Require(user is { IsActive: true }, "Log opnieuw in.", 401);
         Require(allowSetup || !NeedsTwoFactor(user!), "Stel eerst tweestapsverificatie in via Account.", 403);
+
         return user!;
     }
 
@@ -113,6 +114,7 @@ public sealed partial class SocService
     public async Task<object> Access(AppUser user)
     {
         var publicUser = await PublicUser(user);
+
         var workspaces = await (
             from assignment in db.Assignments
             join scope in db.Scopes on assignment.ScopeId equals scope.Id
@@ -133,19 +135,58 @@ public sealed partial class SocService
         };
     }
 
-    public async Task Log(AppUser user, string action, Guid? tenant = null, string? target = null)
+    public async Task Log(
+        AppUser user,
+        string action,
+        Guid? tenant = null,
+        string? target = null)
     {
-        db.Audit.Add(new()
-        {
-            Actor = user.Name,
-            Action = action,
-            TenantId = tenant,
-            Target = target
-        });
+        db.Audit.Add(CreateAuditRecord(user, action, tenant, target));
         await db.SaveChangesAsync();
     }
 
-    internal static void LogTenant(TenantDbContext tenantDb, Guid scope, string actor, string action, string target)
+    internal async Task LogForTenants(
+        AppUser user,
+        string action,
+        IEnumerable<Guid> tenants,
+        string target)
+    {
+        var tenantIds = tenants.Distinct().ToArray();
+
+        if (tenantIds.Length == 0)
+        {
+            await Log(user, action, target: target);
+            return;
+        }
+
+        db.Audit.AddRange(
+            tenantIds.Select(tenantId =>
+                CreateAuditRecord(user, action, tenantId, target)));
+
+        await db.SaveChangesAsync();
+    }
+
+    private static PlatformAudit CreateAuditRecord(
+        AppUser user,
+        string action,
+        Guid? tenant,
+        string? target)
+    {
+        return new PlatformAudit
+        {
+            Actor = user.Id.ToString(),
+            Action = action,
+            TenantId = tenant,
+            Target = target
+        };
+    }
+
+    internal static void LogTenant(
+        TenantDbContext tenantDb,
+        Guid scope,
+        string actor,
+        string action,
+        string target)
     {
         tenantDb.Audit.Add(new TenantAudit
         {
@@ -170,61 +211,96 @@ public sealed partial class SocService
             .ToListAsync();
     }
 
-    internal async Task<List<(Tenant Tenant, List<Guid> Scopes)>> Workspaces(AppUser user, Guid? tenant = null, Guid? scope = null)
+    internal async Task<List<(Tenant Tenant, List<Guid> Scopes)>> Workspaces(
+        AppUser user,
+        Guid? tenant = null,
+        Guid? scope = null)
     {
         var organizationIds = await db.Assignments
             .Where(assignment => assignment.UserId == user.Id)
             .Select(assignment => assignment.TenantId)
             .Distinct()
             .ToListAsync();
+
         if (tenant.HasValue)
         {
-            Require(organizationIds.Contains(tenant.Value) && await db.Tenants.AnyAsync(organization => organization.Id == tenant.Value && organization.IsActive));
+            Require(
+                organizationIds.Contains(tenant.Value) &&
+                await db.Tenants.AnyAsync(organization =>
+                    organization.Id == tenant.Value && organization.IsActive));
         }
+
         var activeTenants = await db.Tenants
             .Where(organization => organization.IsActive &&
                 organizationIds.Contains(organization.Id) &&
                 (!tenant.HasValue || organization.Id == tenant.Value))
             .ToListAsync();
-        var result = new List<(Tenant, List<Guid>)>();
+
+        var result = new List<(Tenant Tenant, List<Guid> Scopes)>();
+
         foreach (var organization in activeTenants)
         {
             var scopes = await Scopes(user, organization.Id);
+
             if (scope.HasValue)
             {
                 scopes = scopes.Where(scopeId => scopeId == scope.Value).ToList();
             }
+
             if (scopes.Count > 0)
             {
                 result.Add((organization, scopes));
             }
         }
+
         if (scope.HasValue)
         {
             Require(result.Count > 0);
         }
+
         return result;
     }
-    internal async Task<Tenant> CreateTenant(string name, int responseMinutes = DefaultResponseMinutes)
+
+    internal async Task<Tenant> CreateTenant(
+        string name,
+        int responseMinutes = DefaultResponseMinutes)
     {
-        Require(!await db.Tenants.AnyAsync(organization => organization.Name == name), "Naam bestaat al.", 409);
-        var organization = new Tenant { Name = name, ResponseMinutes = responseMinutes };
+        Require(
+            !await db.Tenants.AnyAsync(organization => organization.Name == name),
+            "Naam bestaat al.",
+            409);
+
+        var organization = new Tenant
+        {
+            Name = name,
+            ResponseMinutes = responseMinutes
+        };
+
         organization.SchemaName = "tenant_" + organization.Id.ToString("N");
-        await factory.ProvisionAsync(organization);
+
+        await factory.ProvisionAsync(
+            organization,
+            db.Database.CurrentTransaction is null ? null : db);
+
         db.Tenants.Add(organization);
+
         db.Scopes.Add(new()
         {
             TenantId = organization.Id,
             Name = "Algemeen"
         });
+
         await db.SaveChangesAsync();
+
         return organization;
     }
 
     internal static void CheckVersion(byte[] actual, string? supplied)
     {
         Require(!string.IsNullOrWhiteSpace(supplied), "RowVersion is verplicht.", 400);
+
         byte[] version;
+
         try
         {
             version = Convert.FromBase64String(supplied!);
@@ -233,8 +309,8 @@ public sealed partial class SocService
         {
             throw new SocException(400, "Ongeldige RowVersion.");
         }
+
         Require(version.Length == 8, "Ongeldige RowVersion.", 400);
         Require(actual.SequenceEqual(version), "Dit record is ondertussen gewijzigd. Vernieuw de gegevens.", 409);
     }
-
 }

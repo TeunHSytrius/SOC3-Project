@@ -82,9 +82,9 @@ public sealed partial class SocService
             Require(result.Succeeded, string.Join(" ", result.Errors.Select(error => error.Description)), 500);
             await SetGrants(user, member.Role, member.Role switch
             {
-                var role when role == SocRoles.Beheerder => [],
-                var role when role == SocRoles.Klant => tenants.Take(1).ToArray(),
-                var role when role == SocRoles.Accountmanager => tenants.Take(2).ToArray(),
+                SocRoles.Beheerder => [],
+                SocRoles.Klant => tenants.Take(1).ToArray(),
+                SocRoles.Accountmanager => tenants.Take(2).ToArray(),
                 _ => tenants
             });
         }
@@ -98,9 +98,6 @@ public sealed partial class SocService
     }
     public async Task InitializeAsync()
     {
-        await db.Database.EnsureCreatedAsync();
-        await db.Database.ExecuteSqlRawAsync("IF COL_LENGTH('platform.AspNetUsers','DeletedAt') IS NULL ALTER TABLE [platform].[AspNetUsers] ADD [DeletedAt] datetimeoffset NULL;");
-        await db.Database.ExecuteSqlRawAsync("IF COL_LENGTH('platform.Tenants','ResponseMinutes') IS NULL ALTER TABLE [platform].[Tenants] ADD ResponseMinutes int NOT NULL CONSTRAINT DF_Tenants_ResponseMinutes DEFAULT(60);");
         if (await db.Tenants.AnyAsync())
         {
             Require(await db.Audit.AnyAsync(entry => entry.Action == "Demonstratiegegevens aangemaakt"), "Onvolledige demodatabase: reset uitsluitend de demo-volumes en start opnieuw.", 500);
@@ -124,7 +121,7 @@ public sealed partial class SocService
             Email = "analist@soc.demo",
             UserName = "analist@soc.demo",
             EmailConfirmed = true,
-            Role = "Analist",
+            Role = SocRoles.Analist,
             LockoutEnabled = true
         };
         var accounts = new[]
@@ -136,7 +133,7 @@ public sealed partial class SocService
                 Name = "Sam de Vries",
                 Email = "senior@soc.demo",
                 UserName = "senior@soc.demo",
-                Role = "Senior analist",
+                Role = SocRoles.SeniorAnalist,
                 EmailConfirmed = true,
                 LockoutEnabled = true
             },
@@ -146,7 +143,7 @@ public sealed partial class SocService
                 Name = "Robin Peters",
                 Email = "beheerder@soc.demo",
                 UserName = "beheerder@soc.demo",
-                Role = "Beheerder",
+                Role = SocRoles.Beheerder,
                 EmailConfirmed = true,
                 LockoutEnabled = true
             },
@@ -156,7 +153,7 @@ public sealed partial class SocService
                 Name = "Jamie Bakker",
                 Email = "klant@soc.demo",
                 UserName = "klant@soc.demo",
-                Role = "Klant",
+                Role = SocRoles.Klant,
                 EmailConfirmed = true,
                 LockoutEnabled = true
             },
@@ -166,7 +163,7 @@ public sealed partial class SocService
                 Name = "Kim Jansen",
                 Email = "accountmanager@soc.demo",
                 UserName = "accountmanager@soc.demo",
-                Role = "Accountmanager",
+                Role = SocRoles.Accountmanager,
                 EmailConfirmed = true,
                 LockoutEnabled = true
             }
@@ -177,9 +174,9 @@ public sealed partial class SocService
             Require(creationResult.Succeeded, string.Join(" ", creationResult.Errors.Select(error => error.Description)), 500);
             await SetGrants(account, account.Role, account.Role switch
             {
-                "Klant" => organizationIds[..1],
-                "Accountmanager" => organizationIds[..2],
-                "Beheerder" => [],
+                SocRoles.Klant => organizationIds[..1],
+                SocRoles.Accountmanager => organizationIds[..2],
+                SocRoles.Beheerder => [],
                 _ => organizationIds
             });
         }

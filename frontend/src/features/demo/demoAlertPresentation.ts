@@ -14,9 +14,12 @@ export function priorityKind(priority: DemoAlert['priority']): string {
 }
 
 export function statusKind(status: DemoAlert['status']): string {
-  if (status === 'Nieuw') {
-    return 'blue';
+  switch (status) {
+    case 'Nieuw':
+      return 'blue';
+    case 'In beoordeling':
+      return 'warn';
+    case 'Afgehandeld':
+      return 'good';
   }
-
-  return 'warn';
 }

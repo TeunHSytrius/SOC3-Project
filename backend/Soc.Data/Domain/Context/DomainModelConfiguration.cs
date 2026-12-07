@@ -3,7 +3,7 @@ using Soc.Data.Domain.Entities;
 
 namespace Soc.Data.Domain.Context;
 
-// Original domain model from feature/database; shared by the application and the additive schema initializer.
+// Original domain model from feature/database; mapped into SocDbContext.
 internal static class DomainModelConfiguration
 {
     internal const string Schema = "domain";

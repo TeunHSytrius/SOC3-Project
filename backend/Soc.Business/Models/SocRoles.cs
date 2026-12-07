@@ -2,7 +2,7 @@ using System.Collections.Frozen;
 
 namespace Soc.Business.Models;
 
-// De nieuwe rolwaarden zijn de Engelstalige procesrollen uit US-45A.
+// Rolcatalogus en mapping: docs/ROLES.md.
 public static class SocRoles
 {
     public const string Analist = "Analist";
