@@ -53,6 +53,11 @@
   overflow-wrap: anywhere;
 }
 
+.demo-detail-missing {
+  color: var(--muted);
+  font-style: italic;
+}
+
 .filters.demo-alert-filters {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(170px, 1fr));
