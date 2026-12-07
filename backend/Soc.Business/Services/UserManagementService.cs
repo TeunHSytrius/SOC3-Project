@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
+using Soc.Business.Models;
 using Soc.Data.Context;
 using Soc.Data.Entities;
 using static Soc.Business.Services.SocService;
@@ -48,8 +49,8 @@ public sealed class UserManagementService(
         var organizationIds = input.OrganizationIds ?? [];
 
         Require(
-            Roles.Contains(role) &&
-            (role != "Klant" || organizationIds.Distinct().Count() == 1) &&
+            SocRoles.All.Contains(role) &&
+            (role != SocRoles.Klant || organizationIds.Distinct().Count() == 1) &&
             await db.Tenants.CountAsync(organization =>
                 organizationIds.Contains(organization.Id)) ==
                 organizationIds.Distinct().Count(),
@@ -227,8 +228,8 @@ public sealed class UserManagementService(
         var organizationIds = input.OrganizationIds!.Distinct().ToArray();
 
         Require(
-            Roles.Contains(role) &&
-            (role != "Klant" || organizationIds.Length == 1) &&
+            SocRoles.All.Contains(role) &&
+            (role != SocRoles.Klant || organizationIds.Length == 1) &&
             await db.Tenants.CountAsync(organization =>
                 organizationIds.Contains(organization.Id)) ==
                 organizationIds.Length,

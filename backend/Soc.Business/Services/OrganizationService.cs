@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using Soc.Business.Models;
 using Soc.Data.Context;
 using Soc.Data.Entities;
 using static Soc.Business.Services.SocService;
@@ -11,7 +12,7 @@ public sealed class OrganizationService(
 {
     public async Task<List<Tenant>> Organizations(AppUser user)
     {
-        if (user.Role == "Beheerder")
+        if (user.Role == SocRoles.Beheerder)
         {
             return await db.Tenants
                 .OrderBy(organization => organization.Name)
@@ -31,7 +32,7 @@ public sealed class OrganizationService(
         var tenant = await platform.Tenant(id);
 
         Require(
-            user.Role == "Beheerder" ||
+            user.Role == SocRoles.Beheerder ||
             tenant.IsActive &&
             (await platform.Scopes(user, id)).Count > 0,
             "Klant niet gevonden.",

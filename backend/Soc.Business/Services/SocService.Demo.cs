@@ -4,6 +4,7 @@ using System.Text;
 using System.Text.Json;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
+using Soc.Business.Models;
 using Soc.Data.Context;
 using Soc.Data.Entities;
 namespace Soc.Business.Services;
@@ -54,12 +55,12 @@ public sealed partial class SocService
         Require(tenants.Length > 0, "Geen demoklanten beschikbaar.", 500);
         var members = new (string Name, string Login, string Role)[]
         {
-            ("Teun Hanssen","teun@soc.demo","Beheerder"),
-            ("Dominique Roosen","dominique@soc.demo","Senior analist"),
-            ("Sergio Mendez","sergio@soc.demo","Analist"),
-            ("Hamza Ben Ali","hamza@soc.demo","Analist"),
-            ("Ruben Abrahamse","ruben@soc.demo","Accountmanager"),
-            ("Thijs Dronkers","thijs@soc.demo","Klant")
+            ("Teun Hanssen","teun@soc.demo",SocRoles.Beheerder),
+            ("Dominique Roosen","dominique@soc.demo",SocRoles.SeniorAnalist),
+            ("Sergio Mendez","sergio@soc.demo",SocRoles.Analist),
+            ("Hamza Ben Ali","hamza@soc.demo",SocRoles.Analist),
+            ("Ruben Abrahamse","ruben@soc.demo",SocRoles.Accountmanager),
+            ("Thijs Dronkers","thijs@soc.demo",SocRoles.Klant)
         };
         foreach (var member in members)
         {
@@ -81,9 +82,9 @@ public sealed partial class SocService
             Require(result.Succeeded, string.Join(" ", result.Errors.Select(error => error.Description)), 500);
             await SetGrants(user, member.Role, member.Role switch
             {
-                "Beheerder" => [],
-                "Klant" => tenants.Take(1).ToArray(),
-                "Accountmanager" => tenants.Take(2).ToArray(),
+                SocRoles.Beheerder => [],
+                SocRoles.Klant => tenants.Take(1).ToArray(),
+                SocRoles.Accountmanager => tenants.Take(2).ToArray(),
                 _ => tenants
             });
         }
@@ -120,7 +121,7 @@ public sealed partial class SocService
             Email = "analist@soc.demo",
             UserName = "analist@soc.demo",
             EmailConfirmed = true,
-            Role = "Analist",
+            Role = SocRoles.Analist,
             LockoutEnabled = true
         };
         var accounts = new[]
@@ -132,7 +133,7 @@ public sealed partial class SocService
                 Name = "Sam de Vries",
                 Email = "senior@soc.demo",
                 UserName = "senior@soc.demo",
-                Role = "Senior analist",
+                Role = SocRoles.SeniorAnalist,
                 EmailConfirmed = true,
                 LockoutEnabled = true
             },
@@ -142,7 +143,7 @@ public sealed partial class SocService
                 Name = "Robin Peters",
                 Email = "beheerder@soc.demo",
                 UserName = "beheerder@soc.demo",
-                Role = "Beheerder",
+                Role = SocRoles.Beheerder,
                 EmailConfirmed = true,
                 LockoutEnabled = true
             },
@@ -152,7 +153,7 @@ public sealed partial class SocService
                 Name = "Jamie Bakker",
                 Email = "klant@soc.demo",
                 UserName = "klant@soc.demo",
-                Role = "Klant",
+                Role = SocRoles.Klant,
                 EmailConfirmed = true,
                 LockoutEnabled = true
             },
@@ -162,7 +163,7 @@ public sealed partial class SocService
                 Name = "Kim Jansen",
                 Email = "accountmanager@soc.demo",
                 UserName = "accountmanager@soc.demo",
-                Role = "Accountmanager",
+                Role = SocRoles.Accountmanager,
                 EmailConfirmed = true,
                 LockoutEnabled = true
             }
@@ -173,9 +174,9 @@ public sealed partial class SocService
             Require(creationResult.Succeeded, string.Join(" ", creationResult.Errors.Select(error => error.Description)), 500);
             await SetGrants(account, account.Role, account.Role switch
             {
-                "Klant" => organizationIds[..1],
-                "Accountmanager" => organizationIds[..2],
-                "Beheerder" => [],
+                SocRoles.Klant => organizationIds[..1],
+                SocRoles.Accountmanager => organizationIds[..2],
+                SocRoles.Beheerder => [],
                 _ => organizationIds
             });
         }

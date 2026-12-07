@@ -1,4 +1,13 @@
-export type Role = 'Analist' | 'Senior analist' | 'Beheerder' | 'Klant' | 'Accountmanager';
+export type Role =
+  | 'Analist'
+  | 'Senior analist'
+  | 'Beheerder'
+  | 'Klant'
+  | 'Accountmanager'
+  | 'Ticket Intake Officer'
+  | 'Security Coordinator'
+  | 'System Owner'
+  | 'SOC-teamleider';
 export interface User {
   id: string;
   name: string;

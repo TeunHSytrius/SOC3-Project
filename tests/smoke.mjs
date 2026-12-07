@@ -19,6 +19,7 @@ class Client {
   async request(
     path,
     { method = "GET", body, headers = {}, csrf = true } = {},
+    loginRetried = false,
   ) {
     // Muterende verzoeken vereisen een CSRF-token dat bij de sessie hoort.
     if (csrf && ["POST", "PATCH"].includes(method) && path !== "auth/csrf") {
@@ -44,6 +45,12 @@ class Client {
       if (/max-age=0/i.test(cookie) || !pair.slice(eq + 1))
         this.cookies.delete(key);
       else this.cookies.set(key, pair.slice(eq + 1));
+    }
+
+    // De loginlimiet is 12 per minuut per IP; de smoke-test logt vaker in.
+    if (response.status === 429 && path === "auth/login" && !loginRetried) {
+      await new Promise((resolve) => setTimeout(resolve, 61_000));
+      return this.request(path, { method, body, headers, csrf }, true);
     }
 
     const raw = await response.text();
@@ -315,6 +322,233 @@ assert(
       entry.target === created.id,
   ),
 );
+
+// US-45A: SOC-procesrollen.
+
+const processRoles = [
+  "Ticket Intake Officer",
+  "Security Coordinator",
+  "System Owner",
+  "SOC-teamleider",
+];
+
+const processRoleAccounts = [];
+
+// Iedere procesrol kan worden toegekend en kan inloggen, maar krijgt
+// geen toegang tot de bestaande beheer-API's.
+for (const [index, role] of processRoles.entries()) {
+  const email = `procesrol-${index}-${unique}@soc.demo`;
+
+  const account = await admin.post("users", {
+    name: `Procesrol ${role}`,
+    email,
+    password: "TestAccount2026!",
+    role,
+    organizationIds: [north.id],
+  });
+
+  assert.equal(account.role, role, `${role}: rol niet opgeslagen`);
+
+  const session = new Client();
+
+  await session.post("auth/login", {
+    username: email,
+    password: "TestAccount2026!",
+  });
+
+  const me = await session.ok("auth/me");
+
+  assert.equal(me.id, account.id, `${role}: verkeerde gebruiker`);
+  assert.equal(me.role, role, `${role}: verkeerde rol na login`);
+
+  for (const path of ["users", "audit", "errors", "keys"]) {
+    assert.equal(
+      (await session.request(path)).status,
+      403,
+      `${role}: GET ${path} moet 403 geven`,
+    );
+  }
+
+  assert.equal(
+    (
+      await session.request("users", {
+        method: "POST",
+        body: {
+          name: "Verboden account",
+          email: `verboden-${index}-${unique}@soc.demo`,
+          password: "TestAccount2026!",
+          role: "Beheerder",
+          organizationIds: [],
+        },
+      })
+    ).status,
+    403,
+    `${role}: gebruiker aanmaken moet 403 geven`,
+  );
+
+  assert.equal(
+    (
+      await session.request("organizations", {
+        method: "POST",
+        body: {
+          name: `Verboden klant ${index} ${unique}`,
+        },
+      })
+    ).status,
+    403,
+    `${role}: klant aanmaken moet 403 geven`,
+  );
+
+  // Een procesrol mag zichzelf niet tot beheerder maken.
+  assert.equal(
+    (
+      await session.request(`users/${account.id}`, {
+        method: "PATCH",
+        body: {
+          name: account.name,
+          email,
+          role: "Beheerder",
+          organizationIds: [north.id],
+          isActive: true,
+        },
+      })
+    ).status,
+    403,
+    `${role}: eigen rol wijzigen moet 403 geven`,
+  );
+
+  assert.equal(
+    (await session.ok("auth/me")).role,
+    role,
+    `${role}: rol mag niet zijn gewijzigd`,
+  );
+
+  processRoleAccounts.push({ account, email, session });
+}
+
+// Een beheerder kan de rol via PATCH wijzigen. De bestaande sessie
+// krijgt de nieuwe rol direct, omdat de rol per verzoek uit de database komt.
+const [intake, , , teamLeader] = processRoleAccounts;
+
+const patchedRole = await admin.ok(`users/${intake.account.id}`, {
+  method: "PATCH",
+  body: {
+    name: intake.account.name,
+    email: intake.email,
+    role: "System Owner",
+    organizationIds: [delta.id],
+    isActive: true,
+  },
+});
+
+assert.equal(patchedRole.role, "System Owner");
+assert.equal((await intake.session.ok("auth/me")).role, "System Owner");
+assert.equal((await intake.session.request("users")).status, 403);
+
+// Ook via de toegangsroute kan een procesrol worden toegekend.
+const accessChanged = await admin.ok(`users/${intake.account.id}/access`, {
+  method: "POST",
+  body: {
+    role: "SOC-teamleider",
+    organizationIds: [north.id],
+  },
+});
+
+assert.equal(accessChanged.role, "SOC-teamleider");
+
+// Onbekende rolwaarden worden geweigerd, ook bij een verschil in hoofdletters.
+for (const invalidRole of [
+  "SecurityAnalyst",
+  "Security Analyst",
+  "Systeembeheerder",
+  "ticket intake officer",
+  "admin",
+]) {
+  assert.equal(
+    (
+      await admin.request("users", {
+        method: "POST",
+        body: {
+          name: "Ongeldige rol",
+          email: `ongeldige-rol-${unique}@soc.demo`,
+          password: "TestAccount2026!",
+          role: invalidRole,
+          organizationIds: [north.id],
+        },
+      })
+    ).status,
+    400,
+    `POST users met rol "${invalidRole}" moet 400 geven`,
+  );
+
+  assert.equal(
+    (
+      await admin.request(`users/${teamLeader.account.id}`, {
+        method: "PATCH",
+        body: {
+          name: teamLeader.account.name,
+          email: teamLeader.email,
+          role: invalidRole,
+          organizationIds: [north.id],
+          isActive: true,
+        },
+      })
+    ).status,
+    400,
+    `PATCH users met rol "${invalidRole}" moet 400 geven`,
+  );
+
+  assert.equal(
+    (
+      await admin.request(`users/${teamLeader.account.id}/access`, {
+        method: "POST",
+        body: {
+          role: invalidRole,
+          organizationIds: [north.id],
+        },
+      })
+    ).status,
+    400,
+    `POST users/access met rol "${invalidRole}" moet 400 geven`,
+  );
+}
+
+assert.equal((await teamLeader.session.ok("auth/me")).role, "SOC-teamleider");
+
+// @soc.demo-accounts zijn in demo-modus vrijgesteld van de 2FA-plicht.
+// Daarom testen deze accounts met een ander domein de echte verplichting.
+for (const [index, role] of processRoles.entries()) {
+  const email = `procesrol-2fa-${index}-${unique}@test.nl`;
+
+  await admin.post("users", {
+    name: `Procesrol 2FA ${role}`,
+    email,
+    password: "TestAccount2026!",
+    role,
+    organizationIds: [north.id],
+  });
+
+  const session = new Client();
+
+  await session.post("auth/login", {
+    username: email,
+    password: "TestAccount2026!",
+  });
+
+  assert.equal(
+    (await session.ok("auth/me")).requiresTwoFactorSetup,
+    true,
+    `${role}: 2FA moet verplicht zijn`,
+  );
+
+  assert.equal(
+    (await session.request("me/access")).status,
+    403,
+    `${role}: zonder 2FA geen toegang tot werkruimtes`,
+  );
+}
+
+console.log("PASS: US-45A SOC-procesrollen.");
 
 // Een naamswijziging mag de identiteit van een klant niet veranderen.
 const temporaryOrg = await admin.post("organizations", {
@@ -943,5 +1177,5 @@ await customer.post("auth/logout");
 assert.equal((await customer.request("auth/me")).status, 401);
 
 console.log(
-  "PASS: Sprint 1 regression tests, US-03A API key management and US-48A platform audit integrity.",
+  "PASS: Sprint 1 regression tests, US-03A API key management, US-45A SOC process roles and US-48A platform audit integrity.",
 );
