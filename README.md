@@ -9,7 +9,7 @@
 
 SOC3 is een casemanagementplatform voor een Security Operations Centre (SOC). Het platform is bedoeld voor het ontvangen, beoordelen en afhandelen van beveiligingsmeldingen en het vastleggen van onderzoeken, met strikte scheiding van klantgegevens.
 
-Het project wordt iteratief ontwikkeld. Het technische fundament is gerealiseerd in Sprint 1. Sprint 2 richt zich op uitbreiding van het datamodel, beveiliging, auditfunctionaliteit en het operationele SOC-proces.
+Het project wordt iteratief ontwikkeld. Sprint 1 richtte zich op het technische fundament. Sprint 2 richt zich op uitbreiding van het datamodel, beveiliging, auditintegriteit en het operationele SOC-proces.
 
 [Trello](https://trello.com/b/wobeDwUi/soc3) · [Pull requests](https://github.com/TeunHSytrius/SOC3-Project/pulls) · [GitHub Actions](https://github.com/TeunHSytrius/SOC3-Project/actions) · [Installatiehandleiding](docs/INSTALLATIE.md)
 
@@ -20,10 +20,11 @@ Het project wordt iteratief ontwikkeld. Het technische fundament is gerealiseerd
 3. [Lokaal ontwikkelen](#3-lokaal-ontwikkelen)
 4. [Demoaccounts en database](#4-demoaccounts-en-database)
 5. [Architectuur](#5-architectuur)
-6. [Testen en codekwaliteit](#6-testen-en-codekwaliteit)
-7. [Samenwerken](#7-samenwerken)
-8. [Problemen oplossen](#8-problemen-oplossen)
-9. [Documentatie](#9-documentatie)
+6. [Beveiliging en audit](#6-beveiliging-en-audit)
+7. [Testen en codekwaliteit](#7-testen-en-codekwaliteit)
+8. [Samenwerken](#8-samenwerken)
+9. [Problemen oplossen](#9-problemen-oplossen)
+10. [Documentatie](#10-documentatie)
 
 ---
 
@@ -39,7 +40,7 @@ De huidige applicatie is een sprintincrement en geen productieklare SOC-oplossin
 | [US-21](https://trello.com/c/zhT2kzLv) | Klantgebonden toegang                               |
 | [US-22](https://trello.com/c/2vh9l00Z) | Rollen en backendautorisatie                        |
 | [US-23](https://trello.com/c/dZ1i7Ude) | Gebruikersbeheer en rol-/organisatiekoppelingen     |
-| [US-24](https://trello.com/c/52SyyA0g) | Login, logout en sessiebeheer                       |
+| [US-24](https://trello.com/c/rnFczJd8) | Login, logout en sessiebeheer                       |
 | [US-25](https://trello.com/c/DjqXj2BE) | TOTP-tweestapsverificatie en herstelcodes           |
 | [US-26](https://trello.com/c/hr4kbJRQ) | Platformaudit en auditoverzicht                     |
 | [US-31](https://trello.com/c/xTqfEn7L) | Applicatiestructuur, navigatie en klantcontext      |
@@ -53,44 +54,27 @@ De tabel beschrijft de opgeleverde basisscope. Raadpleeg Trello voor de volledig
 
 Momentopname: **7 december 2026**.
 
-| Story                                   | Functionaliteit                                | Status                                                               |
-| --------------------------------------- | ---------------------------------------------- | -------------------------------------------------------------------- |
-| [US-27A](https://trello.com/c/ADGt1JGc) | Auditfilters en sortering                      | [Gemerged #14](https://github.com/TeunHSytrius/SOC3-Project/pull/14) |
-| US-04A                                  | Alertfilters en sortering op voorbeeldgegevens | [Gemerged #17](https://github.com/TeunHSytrius/SOC3-Project/pull/17) |
-| [US-03A](https://trello.com/c/wBumwV9T) | API-sleutelbeheer                              | [Gemerged #19](https://github.com/TeunHSytrius/SOC3-Project/pull/19) |
-| [US-03B](https://trello.com/c/55JcXer6) | Centrale API-sleutelvalidatie                  | Geïmplementeerd en getest; [PR #81](https://github.com/TeunHSytrius/SOC3-Project/pull/81) in review. |
-| US-46A                                  | EF Core-baseline en upgradeprocedure           | [Gemerged #78](https://github.com/TeunHSytrius/SOC3-Project/pull/78) |
-| US-46B                                  | Datamodel voor alerts, tickets en onderzoeken  | [PR #79](https://github.com/TeunHSytrius/SOC3-Project/pull/79)       |
-| US-41A                                  | HTTPS en beveiligingsheaders                   | [PR #80](https://github.com/TeunHSytrius/SOC3-Project/pull/80)       |
-| US-45A                                  | SOC-procesrollen en basisrechten               | [PR #16](https://github.com/TeunHSytrius/SOC3-Project/pull/16)       |
-| US-48A                                  | Uitbreiding auditdekking                       | [PR #18](https://github.com/TeunHSytrius/SOC3-Project/pull/18)       |
+| Story                                   | Functionaliteit                                 | Status                                                                        |
+| --------------------------------------- | ----------------------------------------------- | ----------------------------------------------------------------------------- |
+| [US-27A](https://trello.com/c/ADGt1JGc) | Auditfilters en sortering                       | [Gemerged #14](https://github.com/TeunHSytrius/SOC3-Project/pull/14)          |
+| US-04A                                  | Alertfilters en sortering                       | [Gemerged #17](https://github.com/TeunHSytrius/SOC3-Project/pull/17)          |
+| [US-03A](https://trello.com/c/wBumwV9T) | API-sleutelbeheer                               | [Gemerged #19](https://github.com/TeunHSytrius/SOC3-Project/pull/19)          |
+| [US-03B](https://trello.com/c/55JcXer6) | Centrale API-sleutelvalidatie                   | [Gemerged #81](https://github.com/TeunHSytrius/SOC3-Project/pull/81)          |
+| US-46A                                  | EF Core-baseline en upgradeprocedure            | [Gemerged #78](https://github.com/TeunHSytrius/SOC3-Project/pull/78)          |
+| US-46B                                  | Datamodel voor alerts, tickets en onderzoeken   | [PR #79](https://github.com/TeunHSytrius/SOC3-Project/pull/79)                |
+| US-41A                                  | HTTPS en beveiligingsheaders                    | [PR #80](https://github.com/TeunHSytrius/SOC3-Project/pull/80)                |
+| US-45A                                  | SOC-procesrollen en basisrechten                | [PR #16](https://github.com/TeunHSytrius/SOC3-Project/pull/16)                |
+| [US-48A](https://trello.com/c/kFbf0NQr) | Auditintegriteit van bestaande beheeracties     | Lokaal getest; [PR #18](https://github.com/TeunHSytrius/SOC3-Project/pull/18) |
+| US-44A                                  | Uitbreiding CI met formatteringscontroles       | [Gemerged #82](https://github.com/TeunHSytrius/SOC3-Project/pull/82)          |
+| US-05A                                  | Uitbreiding alertdetails met optionele historie | [PR #83](https://github.com/TeunHSytrius/SOC3-Project/pull/83)                |
 
-`develop` bevat de geïntegreerde ontwikkelversie. `main` bevat de stabiele sprintversie. Functionaliteit op een werkbranch is pas opgeleverd nadat de bijbehorende pull request is goedgekeurd en gemerged.
+`develop` bevat de geïntegreerde ontwikkelversie. `main` bevat de stabiele sprintversie.
 
-Raadpleeg Trello voor de volledige planning.
+Functionaliteit op een werkbranch is pas definitief opgeleverd nadat de bijbehorende pull request is goedgekeurd en gemerged.
 
-### 1.3 Externe authenticatie
+Raadpleeg Trello en GitHub voor de actuele voortgang.
 
-De authenticatie van externe securitybronnen bestaat uit drie afzonderlijke onderdelen:
-
-| Story  | Verantwoordelijkheid                                                |
-| ------ | ------------------------------------------------------------------- |
-| US-03A | API-sleutels aanmaken, beheren en intrekken                         |
-| US-03B | API-sleutels valideren en de identiteit van de securitybron bepalen |
-| US-01  | Externe beveiligingsmeldingen ontvangen en verwerken                |
-
-US-03A gebruikt de bestaande `ApiSource`-entity. De volledige API-sleutel wordt uitsluitend bij aanmaak teruggegeven; alleen de SHA-256-hash en metadata worden opgeslagen. De huidige bronregistratie ondersteunt één sleutel per bron.
-
-US-03B controleert het sleutelformaat, de hash, de status van de bron en klant en de geldigheid van de scopekoppeling. Bij succesvolle validatie worden uitsluitend de servergeverifieerde `TenantId`, `ScopeId` en `SourceId` teruggegeven.
-
-De validator is beschikbaar via `IApiKeyValidator` en introduceert geen nieuw API-endpoint of datamodel.
-
-Technische documentatie:
-
-- [API-sleutelbeheer — US-03A](docs/API_KEYS.md)
-- [API-sleutelvalidatie — US-03B](docs/API_KEY_VALIDATION.md)
-
-### 1.4 Vervolgwerk
+### 1.3 Vervolgwerk
 
 | Onderwerp               | Vervolg                                                |
 | ----------------------- | ------------------------------------------------------ |
@@ -100,9 +84,9 @@ Technische documentatie:
 | Gebruikersbeheer        | [US-47](https://trello.com/c/Z3aV3yEd)                 |
 | Audit en tenantisolatie | [US-48](https://trello.com/c/oDklQQlg)                 |
 
-Het huidige platform- en domeinmodel bestaan naast elkaar. De definitieve koppeling tussen gebruikers, medewerkers, klanten, organisaties en operationele gegevens wordt verder uitgewerkt binnen US-46.
+Het huidige platform- en domeinmodel bestaan naast elkaar. De verdere integratie van de operationele domeinentiteiten wordt uitgewerkt binnen US-46.
 
-De operationele alertschermen bevatten nog voorbeeldgegevens. Volledige SLA-bewaking en het vijfstappenproces zijn vervolgwerk.
+De operationele alertschermen bevatten nog voorbeeldgegevens. Volledige alert ingest, SLA-bewaking en het operationele SOC-proces zijn vervolgwerk.
 
 ---
 
@@ -110,14 +94,15 @@ De operationele alertschermen bevatten nog voorbeeldgegevens. Volledige SLA-bewa
 
 ### 2.1 Benodigdheden
 
-| Onderdeel  | Versie of toepassing             |
-| ---------- | -------------------------------- |
-| Git        | Versiebeheer                     |
-| .NET SDK   | 10                               |
-| Node.js    | 24 LTS                           |
-| SQL Server | 2022                             |
-| Docker     | Desktop of Engine met Compose v2 |
-| IDE        | Rider, Visual Studio of VS Code  |
+| Onderdeel  | Versie of toepassing                       |
+| ---------- | ------------------------------------------ |
+| Git        | Versiebeheer                               |
+| .NET SDK   | 10                                         |
+| Node.js    | 24 LTS                                     |
+| SQL Server | 2022                                       |
+| Docker     | Desktop of Engine met Compose v2           |
+| IDE        | Rider, Visual Studio of VS Code            |
+| sqlcmd     | Optioneel voor rechtstreekse SQL-controles |
 
 Installeer voor lokale ontwikkeling altijd de .NET SDK en Node.js, ook wanneer je Docker gebruikt. Docker installeert dependencies in containers, niet in je lokale ontwikkelomgeving.
 
@@ -170,7 +155,9 @@ De database en Data Protection-sleutels blijven bewaard in Docker-volumes.
 
 Gebruik `docker compose down -v` niet om een foutmelding op te lossen. Hiermee worden opgeslagen gegevens en sleutels verwijderd.
 
-De SQL Server-container gebruikt een x86-64-image. Op Apple Silicon en andere ARM-systemen is emulatie mogelijk, maar niet officieel ondersteund door Microsoft. Zie de [installatiehandleiding](docs/INSTALLATIE.md) voor alternatieven.
+De SQL Server-container gebruikt een x86-64-image. Op Apple Silicon en andere ARM-systemen is emulatie mogelijk, maar niet officieel ondersteund door Microsoft.
+
+Zie de [installatiehandleiding](docs/INSTALLATIE.md) voor alternatieven.
 
 ### 2.4 Bestaande database na US-46A
 
@@ -247,7 +234,7 @@ Voor een eigen SQL Server-installatie of externe testserver, zie [Database inste
 
 Gebruik bij externe verbindingen een vertrouwd certificaat. `TrustServerCertificate=True` is alleen bedoeld voor lokale ontwikkeling.
 
-User Secrets worden buiten Git opgeslagen, maar zijn niet versleuteld. Deel geen echte wachtwoorden of uitvoer van `dotnet user-secrets list`.
+User Secrets worden buiten Git opgeslagen, maar zijn niet versleuteld. Deel geen echte wachtwoorden of volledige uitvoer van `dotnet user-secrets list`.
 
 ### 3.3 Backend starten
 
@@ -302,7 +289,8 @@ Controleer bij databasewijzigingen:
 - Reproduceerbare installatie op een lege database.
 - Upgrade van een bestaande database.
 - Behoud van bestaande gegevens.
-- Foreign keys, unieke constraints en klantisolatie.
+- Foreign keys en unieke constraints.
+- Klantisolatie.
 - Gevolgen voor bestaande services en tests.
 
 Introduceer geen tweede datamodel, database of context voor dezelfde verantwoordelijkheid zonder teamafspraak.
@@ -332,7 +320,9 @@ Deze accounts zijn uitsluitend bedoeld voor lokale demonstratie. De namen en rol
 
 Gewijzigde wachtwoorden blijven in de eigen database behouden.
 
-Interne demoaccounts met een `@soc.demo`-adres hoeven binnen de demo-modus 2FA niet verplicht in te stellen. Gebruik voor handmatige 2FA-tests een afzonderlijk testaccount, zodat de generieke smoke-testaccounts beschikbaar blijven.
+Interne demoaccounts met een `@soc.demo`-adres hoeven binnen de demo-modus 2FA niet verplicht in te stellen.
+
+Gebruik voor handmatige 2FA-tests een afzonderlijk testaccount, zodat de generieke smoke-testaccounts beschikbaar blijven.
 
 ### 4.2 Database bekijken
 
@@ -347,6 +337,8 @@ Gebruik DataGrip of SQL Server Management Studio (SSMS).
 | Wachtwoord               | SocDemo!2026Local     |
 | Encrypt                  | true                  |
 | Trust server certificate | true                  |
+
+Deze inloggegevens zijn uitsluitend bedoeld voor de lokale Docker-democonfiguratie.
 
 Gebruik voor native ontwikkeling de database die je bij `ConnectionStrings:Soc` hebt ingesteld.
 
@@ -363,11 +355,15 @@ De platformtabellen worden gebruikt door de huidige beheerfunctionaliteit. De ve
 
 ### 4.3 Handige SQL-controles
 
-Huidige database en tabellen:
+Huidige database:
 
 ```sql
 SELECT DB_NAME() AS CurrentDatabase;
+```
 
+Beschikbare tabellen:
+
+```sql
 SELECT TABLE_SCHEMA, TABLE_NAME
 FROM INFORMATION_SCHEMA.TABLES
 WHERE TABLE_TYPE = 'BASE TABLE'
@@ -379,6 +375,13 @@ Klantorganisaties:
 ```sql
 SELECT Id, Name, SchemaName, IsActive
 FROM platform.Tenants;
+```
+
+Klantkoppelingen:
+
+```sql
+SELECT UserId, TenantId, ScopeId
+FROM platform.Assignments;
 ```
 
 Migratiegeschiedenis:
@@ -396,7 +399,21 @@ SELECT Id, TenantId, ScopeId, Name, Prefix, IsActive, CreatedAt
 FROM platform.Sources;
 ```
 
-API-sleutels en hashes horen niet in gedeelde queryresultaten, screenshots of logs.
+Platformaudit:
+
+```sql
+SELECT TOP (100)
+    Id,
+    CreatedAt,
+    Actor,
+    Action,
+    TenantId,
+    Target
+FROM platform.Audit
+ORDER BY CreatedAt DESC;
+```
+
+API-sleutels, wachtwoordhashes, API-sleutelhashes, 2FA-geheimen en herstelcodes horen niet in gedeelde queryresultaten, screenshots of logs.
 
 ---
 
@@ -422,7 +439,9 @@ flowchart TD
 
 De frontend communiceert uitsluitend via de API. Authenticatie, autorisatie en klantisolatie worden server-side gecontroleerd.
 
-ASP.NET Core Identity verzorgt gebruikersauthenticatie en sessies. Browsermutaties gebruiken CSRF-bescherming. Externe API-sleutelvalidatie is een afzonderlijke verantwoordelijkheid.
+ASP.NET Core Identity verzorgt gebruikersauthenticatie en sessies. Browsermutaties gebruiken CSRF-bescherming.
+
+Externe API-sleutelvalidatie is een afzonderlijke verantwoordelijkheid.
 
 HTTP is uitsluitend bedoeld voor de lokale ontwikkel- en demo-omgeving.
 
@@ -431,7 +450,8 @@ HTTP is uitsluitend bedoeld voor de lokale ontwikkel- en demo-omgeving.
 ```text
 SOC3-Project/
 ├── .github/
-│   └── workflows/            CI-configuratie
+│   └── workflows/
+│       └── docker.yml
 ├── backend/
 │   ├── Soc.Api/
 │   │   ├── Controllers/
@@ -460,7 +480,9 @@ SOC3-Project/
 │   └── package-lock.json
 ├── docs/
 ├── tests/
-│   └── smoke.mjs
+│   ├── smoke.mjs
+│   ├── audit-smoke.mjs
+│   └── audit.sql
 ├── .editorconfig
 ├── .env.example
 ├── .gitignore
@@ -473,25 +495,272 @@ SOC3-Project/
 
 ### 5.3 Belangrijke bronbestanden
 
-| Onderdeel                 | Bestand                                                                              |
-| ------------------------- | ------------------------------------------------------------------------------------ |
-| Applicatieconfiguratie    | [Program.cs](backend/Soc.Api/Program.cs)                                             |
-| Authenticatie             | [AuthController.cs](backend/Soc.Api/Controllers/AuthController.cs)                   |
-| Gebruikersbeheer          | [UsersController.cs](backend/Soc.Api/Controllers/UsersController.cs)                 |
-| Klantenbeheer             | [OrganizationsController.cs](backend/Soc.Api/Controllers/OrganizationsController.cs) |
-| Databasemodel             | [SocDbContext.cs](backend/Soc.Data/Context/SocDbContext.cs)                          |
-| Migraties                 | [Soc.Data/Migrations](backend/Soc.Data/Migrations)                                   |
-| API-sleutelbeheer         | [ApiKeyService.cs](backend/Soc.Business/Services/ApiKeyService.cs)                   |
-| API-sleutelvalidatie      | [IApiKeyValidator.cs](backend/Soc.Business/Services/IApiKeyValidator.cs)             |
-| Sleutelformaat en hashing | [ApiKeys.cs](backend/Soc.Business/Security/ApiKeys.cs)                               |
-| Frontendproxy             | [vite.config.ts](frontend/vite.config.ts)                                            |
-| Native startprofiel       | [launchSettings.json](backend/Soc.Api/Properties/launchSettings.json)                |
+| Onderdeel                          | Bestand                                                                                |
+| ---------------------------------- | -------------------------------------------------------------------------------------- |
+| Applicatieconfiguratie             | [Program.cs](backend/Soc.Api/Program.cs)                                               |
+| Authenticatie                      | [AuthController.cs](backend/Soc.Api/Controllers/AuthController.cs)                     |
+| Gebruikersbeheer                   | [UsersController.cs](backend/Soc.Api/Controllers/UsersController.cs)                   |
+| Gebruikerslogica                   | [UserManagementService.cs](backend/Soc.Business/Services/UserManagementService.cs)     |
+| Klantenbeheer                      | [OrganizationsController.cs](backend/Soc.Api/Controllers/OrganizationsController.cs)   |
+| Klantenlogica                      | [OrganizationService.cs](backend/Soc.Business/Services/OrganizationService.cs)         |
+| Platformlogica en auditregistratie | [SocService.cs](backend/Soc.Business/Services/SocService.cs)                           |
+| Auditendpoint                      | [AdministrationController.cs](backend/Soc.Api/Controllers/AdministrationController.cs) |
+| Audit uitlezen                     | [AdministrationService.cs](backend/Soc.Business/Services/AdministrationService.cs)     |
+| Databasemodel                      | [SocDbContext.cs](backend/Soc.Data/Context/SocDbContext.cs)                            |
+| Klantschema's                      | [TenantDbFactory.cs](backend/Soc.Data/Context/TenantDbFactory.cs)                      |
+| Migraties                          | [Soc.Data/Migrations](backend/Soc.Data/Migrations)                                     |
+| API-sleutelbeheer                  | [ApiKeyService.cs](backend/Soc.Business/Services/ApiKeyService.cs)                     |
+| API-sleutelvalidatie               | [ApiKeyValidator.cs](backend/Soc.Business/Services/ApiKeyValidator.cs)                 |
+| Validator-interface                | [IApiKeyValidator.cs](backend/Soc.Business/Services/IApiKeyValidator.cs)               |
+| Validatieresultaat                 | [ApiKeyValidationResult.cs](backend/Soc.Business/DTOs/ApiKeyValidationResult.cs)       |
+| Sleutelformaat en hashing          | [ApiKeys.cs](backend/Soc.Business/Security/ApiKeys.cs)                                 |
+| Frontendproxy                      | [vite.config.ts](frontend/vite.config.ts)                                              |
+| Native startprofiel                | [launchSettings.json](backend/Soc.Api/Properties/launchSettings.json)                  |
 
 ---
 
-## 6. Testen en codekwaliteit
+## 6. Beveiliging en audit
 
-### 6.1 Backendtests
+### 6.1 Externe authenticatie
+
+De authenticatie van externe securitybronnen bestaat uit drie afzonderlijke onderdelen:
+
+| Story  | Verantwoordelijkheid                                                |
+| ------ | ------------------------------------------------------------------- |
+| US-03A | API-sleutels aanmaken, beheren en intrekken                         |
+| US-03B | API-sleutels valideren en de identiteit van de securitybron bepalen |
+| US-01  | Externe beveiligingsmeldingen ontvangen en verwerken                |
+
+De verantwoordelijkheden worden bewust gescheiden. Sleutelbeheer, sleutelvalidatie en alertverwerking zijn afzonderlijke onderdelen van de applicatie.
+
+### 6.2 API-sleutelbeheer — US-03A
+
+US-03A gebruikt de bestaande `ApiSource`-entity.
+
+De volledige API-sleutel wordt uitsluitend bij aanmaak teruggegeven. Alleen de SHA-256-hash en bijbehorende metadata worden opgeslagen.
+
+De huidige bronregistratie ondersteunt één sleutel per bron.
+
+| Eigenschap            | Waarde                                |
+| --------------------- | ------------------------------------- |
+| Sleutelprefix         | `soc_`                                |
+| Willekeurige gegevens | 32 cryptografisch willekeurige bytes  |
+| Codering              | Base64Url zonder padding              |
+| Totale sleutellengte  | 47 tekens                             |
+| Zichtbare prefix      | Eerste 12 tekens                      |
+| Hashalgoritme         | SHA-256                               |
+| Hashrepresentatie     | 64 hoofdletterige hexadecimale tekens |
+
+Sleutelbeheer is uitsluitend beschikbaar voor bevoegde gebruikers.
+
+Het aanmaken en intrekken van API-sleutels wordt geregistreerd in de platformaudit. Sleutelgeheimen en hashes worden niet opgenomen in auditregistraties.
+
+Zie [API_KEYS.md](docs/API_KEYS.md) voor het volledige sleutelcontract en de beheerfunctionaliteit.
+
+### 6.3 Centrale API-sleutelvalidatie — US-03B
+
+US-03B realiseert een centrale en herbruikbare API-sleutelvalidator.
+
+De validator:
+
+1. Controleert annulering van het verzoek.
+2. Controleert het exacte sleutelformaat.
+3. Berekent de SHA-256-hash.
+4. Raadpleegt de geregistreerde securitybron, klant en scope via één EF Core-query.
+5. Controleert of de securitybron en klant actief zijn.
+6. Controleert of de scope bestaat en bij dezelfde klant hoort.
+7. Vergelijkt de opgeslagen hash aanvullend met `CryptographicOperations.FixedTimeEquals`.
+8. Retourneert uitsluitend de servergeverifieerde identificatiegegevens.
+
+```mermaid
+flowchart TD
+    A[API-sleutel ontvangen] --> B{Geldig formaat?}
+    B -->|Nee| X[Retourneer null]
+    B -->|Ja| C[Bereken SHA-256-hash]
+    C --> D[Zoek bron, klant en scope]
+    D --> E{Bron en klant actief?}
+    E -->|Nee| X
+    E -->|Ja| F{Geldige scopekoppeling?}
+    F -->|Nee| X
+    F -->|Ja| G{Exacte hashvergelijking geslaagd?}
+    G -->|Nee| X
+    G -->|Ja| H[Retourneer geverifieerde IDs]
+```
+
+De validator is beschikbaar via:
+
+```csharp
+public interface IApiKeyValidator
+{
+    Task<ApiKeyValidationResult?> ValidateAsync(
+        string? apiKey,
+        CancellationToken cancellationToken = default);
+}
+```
+
+Bij succesvolle validatie wordt uitsluitend het volgende resultaat teruggegeven:
+
+```csharp
+public sealed record ApiKeyValidationResult(
+    Guid TenantId,
+    Guid ScopeId,
+    Guid SourceId);
+```
+
+Bij ontbrekende, ongeldige, onbekende of ingetrokken sleutels wordt `null` teruggegeven.
+
+Ook een inactieve klant of ongeldige scopekoppeling resulteert in `null`.
+
+Technische databasefouten en annulering worden niet behandeld als ongeldige authenticatie. De betreffende exceptions worden doorgegeven aan de aanroepende applicatielaag.
+
+De validator gebruikt:
+
+- De bestaande `SocDbContext`.
+- De bestaande `ApiSource`, `Tenant` en `Scope`.
+- De bestaande SHA-256-helper.
+- Eén databasequery met inner joins.
+- `AsNoTracking` voor de leesoperatie.
+- Scoped dependency injection.
+- Geen caching van validatieresultaten.
+
+Een ingetrokken sleutel of gedeactiveerde klant wordt bij volgende validatie geweigerd zodra de wijziging in de database is vastgelegd.
+
+De validator introduceert geen nieuw API-endpoint, datamodel, migratie of aanvullende package-referentie.
+
+Een scope heeft momenteel geen afzonderlijke actiefstatus. De validator controleert het bestaan van de scope en de bijbehorende klantkoppeling.
+
+Zie [API_KEY_VALIDATION.md](docs/API_KEY_VALIDATION.md) voor het volledige validatiecontract, beveiligingskeuzes, testbewijs en openstaande datamodelpunten.
+
+### 6.4 Integratie met US-01
+
+De validator is bedoeld voor hergebruik binnen de toekomstige alert-ingestfunctionaliteit.
+
+Binnen US-01 moet de ingestlaag de API-sleutel uit de `X-API-Key`-header halen en deze zonder normalisatie doorgeven aan de validator.
+
+Bij succesvolle validatie gebruikt de ingestlaag uitsluitend de servergeverifieerde `TenantId`, `ScopeId` en `SourceId`.
+
+Klant-, scope- en bron-ID's uit externe verzoeken mogen niet als bewijs van identiteit worden vertrouwd.
+
+De validator verleent geen gebruikersrollen of beheerdersrechten.
+
+HTTP-foutafhandeling, externe rate limiting, alertopslag en de volledige ingestketen vallen buiten US-03B en worden uitgewerkt binnen US-01.
+
+### 6.5 Platformaudit — US-48A
+
+US-48A versterkt de auditintegriteit van de bestaande beheerfunctionaliteit.
+
+De implementatie gebruikt de bestaande `PlatformAudit`-entity en de tabel `platform.Audit`.
+
+Er wordt geen afzonderlijke auditdatabase, nieuwe auditservice of nieuw autorisatiemodel geïntroduceerd.
+
+#### Auditgegevens
+
+| Veld      | Betekenis                                                     |
+| --------- | ------------------------------------------------------------- |
+| Id        | Unieke identificatie van de auditregistratie                  |
+| CreatedAt | Tijdstip van registratie in UTC                               |
+| Actor     | Identificatie van de uitvoerende gebruiker of het systeem     |
+| Action    | Uitgevoerde actie                                             |
+| TenantId  | Betrokken klant, indien van toepassing                        |
+| Target    | Identificatie van het betrokken object, indien van toepassing |
+
+Nieuwe gebruikersgebonden auditregistraties gebruiken de stabiele gebruikers-ID in plaats van de wijzigbare weergavenaam.
+
+Historische auditregistraties worden niet herschreven. Oudere auditrecords kunnen daardoor nog een naam als actor bevatten. Systeemregistraties behouden hun bestaande systeemidentificatie.
+
+#### Centrale registratie
+
+De auditregistratie voor bestaande beheeracties wordt uitgevoerd via `SocService.Log` en `SocService.LogForTenants`.
+
+`LogForTenants` registreert één auditrecord per unieke betrokken klant.
+
+Bij wijzigingen in klanttoegang worden zowel de oude als de nieuwe klantkoppelingen meegenomen.
+
+Wanneer een beheeractie geen klantcontext heeft, wordt één auditregistratie zonder `TenantId` opgeslagen.
+
+#### Transactionele integriteit
+
+De gebruikersbeheeracties gebruiken databasetransacties voor samenhangende wijzigingen.
+
+Bij het aanmaken van gebruikers worden het gebruikersaccount, de klantkoppelingen en auditregistraties gezamenlijk verwerkt.
+
+Bij het aanmaken van klanten worden het klantschema, de klantregistratie, de standaardscope en de auditregistratie binnen dezelfde database-transactie verwerkt.
+
+Bij het mislukken van auditopslag wordt de betreffende transactie niet gecommit.
+
+Eenvoudige wijzigingen die samen met hun auditregistratie in één `SaveChangesAsync` worden opgeslagen, gebruiken de transactionele werking van EF Core.
+
+```mermaid
+flowchart TD
+    A[Beheeractie] --> B[Server-side autorisatie]
+    B --> C[Database-transactie starten]
+    C --> D[Beheerwijzigingen uitvoeren]
+    D --> E[Auditregistratie opslaan]
+    E --> F{Opslag geslaagd?}
+    F -->|Ja| G[Commit]
+    F -->|Nee| H[Rollback]
+```
+
+Het diagram beschrijft beheeracties met een expliciete database-transactie.
+
+#### Autorisatie
+
+De bestaande route voor platformaudit is:
+
+```text
+GET /api/v1/audit
+```
+
+Uitsluitend bevoegde beheerders mogen de platformaudit uitlezen.
+
+Er zijn geen publieke API-endpoints voor het rechtstreeks aanmaken, wijzigen of verwijderen van auditregistraties.
+
+Deactivatie van klanten en gebruikers en het verwijderen van gebruikers via soft delete mogen historische auditregistraties niet wijzigen of verwijderen.
+
+#### Afbakening
+
+US-48A beperkt zich tot de bestaande beheerfunctionaliteit.
+
+Operationele auditregistratie voor alert ingest, triage, tickets en onderzoeken valt buiten deze story.
+
+De append-only-eigenschap geldt op applicatieniveau. US-48A introduceert geen cryptografisch onveranderbare opslag en biedt geen garantie tegen rechtstreekse wijzigingen door een SQL Server-systeembeheerder.
+
+### 6.6 Auditdekkingsmatrix
+
+| Beheeractie                | Auditactie                   | Klantcontext                       | Doel          |
+| -------------------------- | ---------------------------- | ---------------------------------- | ------------- |
+| Gebruiker aanmaken         | Gebruiker aangemaakt         | Toegewezen klanten                 | Gebruikers-ID |
+| Gebruikersaccount wijzigen | Gebruikersaccount gewijzigd  | Oude en nieuwe klanten             | Gebruikers-ID |
+| Gebruikersrechten wijzigen | Gebruikersrechten gewijzigd  | Oude en nieuwe klanten             | Gebruikers-ID |
+| Wachtwoord resetten        | Gebruikerswachtwoord gereset | Betrokken klanten                  | Gebruikers-ID |
+| Gebruiker activeren        | Gebruiker geactiveerd        | Betrokken klanten                  | Gebruikers-ID |
+| Gebruiker deactiveren      | Gebruiker gedeactiveerd      | Betrokken klanten                  | Gebruikers-ID |
+| Gebruiker verwijderen      | Gebruiker verwijderd         | Klantkoppelingen vóór verwijdering | Gebruikers-ID |
+| Klant aanmaken             | Klant aangemaakt             | Aangemaakte klant                  | Klant-ID      |
+| Klantnaam wijzigen         | Klantinstellingen gewijzigd  | Gewijzigde klant                   | Klant-ID      |
+| Klant activeren            | Klant geactiveerd            | Betrokken klant                    | Klant-ID      |
+| Klant deactiveren          | Klant gedeactiveerd          | Betrokken klant                    | Klant-ID      |
+| API-sleutel aanmaken       | API-sleutel aangemaakt       | Klant van de bron                  | Bron-ID       |
+| API-sleutel intrekken      | API-sleutel ingetrokken      | Klant van de bron                  | Bron-ID       |
+| Inloggen                   | Ingelogd                     | Geen                               | Geen          |
+| Inloggen met 2FA           | Ingelogd met 2FA             | Geen                               | Geen          |
+| 2FA activeren              | 2FA geactiveerd              | Geen                               | Geen          |
+
+Een account zonder klantkoppeling krijgt bij de betreffende beheeractie één auditregistratie zonder klantcontext.
+
+Een statuswijziging van een gebruiker wordt geregistreerd naast de algemene accountwijziging.
+
+Een herhaald verzoek om een klant op dezelfde status te zetten veroorzaakt geen nieuwe statusregistratie.
+
+De API-sleutelintrekking is eveneens idempotent.
+
+Auditregistraties mogen geen wachtwoorden, volledige API-sleutels, API-sleutelhashes, 2FA-geheimen of herstelcodes bevatten.
+
+---
+
+## 7. Testen en codekwaliteit
+
+### 7.1 Backendtests
 
 Voer vanuit de hoofdmap uit:
 
@@ -507,11 +776,11 @@ Formatteringscontrole:
 dotnet format SOC3.slnx --verify-no-changes
 ```
 
-De formatteringscontrole kan bestaande afwijkingen signaleren en is nog geen verplichte CI-gate.
+De formatteringscontrole kan bestaande afwijkingen signaleren en is nog geen verplichte backend-CI-gate.
 
-### 6.2 SQL-integratietests
+### 7.2 SQL-integratietests
 
-De migratietests van US-46A en de API-sleutelvalidatietests van US-03B gebruiken echte SQL Server-data.
+De migratietests van US-46A, de API-sleutelvalidatietests van US-03B en de rollback-integratietests van US-48A gebruiken echte SQL Server-data.
 
 Start een lokale testinstantie:
 
@@ -527,15 +796,19 @@ PowerShell:
 $env:SOC_SQL_TEST_CONNECTION = 'Server=127.0.0.1,14333;User Id=sa;Password=SocDemo!2026Local;Encrypt=True;TrustServerCertificate=True'
 ```
 
-Bash of macOS:
+Bash:
 
 ```bash
 export SOC_SQL_TEST_CONNECTION='Server=127.0.0.1,14333;User Id=sa;Password=SocDemo!2026Local;Encrypt=True;TrustServerCertificate=True'
 ```
 
-Gebruik uitsluitend een daarvoor bestemde lokale of externe SQL Server-testinstantie. Het testaccount moet tijdelijke databases kunnen aanmaken en verwijderen.
+Deze instellingen gebruiken de standaard lokale Docker-democonfiguratie.
 
-De tests maken geïsoleerde databases aan en verwijderen deze na afloop. De normale ontwikkel-database wordt niet als testdatabase gebruikt.
+Gebruik uitsluitend een daarvoor bestemde lokale of externe SQL Server-testinstantie.
+
+Het testaccount moet tijdelijke databases kunnen aanmaken en verwijderen.
+
+De integratietests maken geïsoleerde databases aan en verwijderen deze na afloop. De normale ontwikkel-database wordt niet als database voor deze integratietests gebruikt.
 
 Volledige testsuite:
 
@@ -555,32 +828,112 @@ Alleen API-sleutelvalidatie:
 dotnet test backend/Soc.Tests/Soc.Tests.csproj --filter "FullyQualifiedName~ApiKeyValidatorTests"
 ```
 
-Zonder `SOC_SQL_TEST_CONNECTION` worden de SQL-integratietests overgeslagen. Dit geldt niet als volledige verificatie van databaseafhankelijke functionaliteit.
+Alleen rollback-integratietests voor platformaudit:
 
-### 6.3 Teststatus US-03B
+```bash
+dotnet test backend/Soc.Tests/Soc.Tests.csproj --filter "FullyQualifiedName~PlatformAuditIntegrationTests"
+```
 
-De lokale verificatie is uitgevoerd op 7 december 2026. De volledige backendtestsuite is daarnaast onafhankelijk uitgevoerd door de reviewer tegen SQL Server in Docker.
+Zonder `SOC_SQL_TEST_CONNECTION` worden de SQL-integratietests die deze configuratie vereisen overgeslagen.
 
-| Controle                       | Behaald resultaat |
-| ------------------------------ | ----------------- |
-| Backendbuild                   | Geslaagd          |
-| Unit- en contracttests US-03B  | 18/18 geslaagd    |
-| SQL-integratietests US-03B      | 9/9 geslaagd      |
-| US-03B-tests                    | 27/27 geslaagd    |
-| Volledige backendtestsuite     | 86/86 geslaagd    |
-| Mislukte of overgeslagen tests | 0                 |
-| Nieuwe database initialiseren  | Geslaagd          |
-| API-healthcheck                | Geslaagd          |
-| Sprint 1- en US-03A-smoketests  | Geslaagd          |
-| GitHub Actions                 | Beide jobs groen  |
+Een testuitvoering met overgeslagen SQL-tests geldt niet als volledige verificatie van databaseafhankelijke functionaliteit.
 
-De volledige lokale backendtestsuite is uitgevoerd in 11,2 seconden, inclusief alle SQL-integratietests.
+### 7.3 Teststrategie US-03B
 
-CI-testbewijs: [GitHub Actions-run #47830316863](https://github.com/TeunHSytrius/SOC3-Project/actions/runs/47830316863) op commit `a75b86b`.
+De API-sleutelvalidatietests bevinden zich in:
 
-Zie [API_KEY_VALIDATION.md](docs/API_KEY_VALIDATION.md) voor de scenario's, het testbewijs en de beperkingen van de verificatie.
+[ApiKeyValidatorTests.cs](backend/Soc.Tests/ApiKeyValidatorTests.cs)
 
-### 6.4 Frontendtests
+De unit- en contracttests controleren onder andere:
+
+- Ontbrekende sleutels.
+- Lege sleutels en witruimte.
+- Ongeldige sleutellengtes.
+- Ongeldige prefix.
+- Ongeldige Base64Url-tekens.
+- Niet-canonieke opvulbits.
+- Afwijzing vóór databasegebruik.
+- Annulering.
+- Ontbrekende databaseconfiguratie.
+
+De SQL-integratietests controleren onder andere:
+
+- Geldige sleutels voor verschillende klanten.
+- Compatibiliteit met gegenereerde API-sleutels.
+- Onbekende sleutels met dezelfde zichtbare prefix.
+- Ingetrokken securitybronnen.
+- Gedeactiveerde klanten.
+- Ongeldige scopekoppelingen.
+- Ontbrekende klanten.
+- Afwijkende opgeslagen hashes.
+- Databaseconstraints bij ontbrekende scopes.
+
+De SQL-testfixtures worden rechtstreeks via `SocDbContext` aangemaakt en zijn onafhankelijk van de beheer-API uit US-03A.
+
+De testhashes worden onafhankelijk van de productiehelper berekend.
+
+Zie [API_KEY_VALIDATION.md](docs/API_KEY_VALIDATION.md) voor alle scenario's en beperkingen van het testbewijs.
+
+### 7.4 Testresultaten US-03B
+
+De lokale verificatie is uitgevoerd op 7 december 2026.
+
+De volledige backendtestsuite is daarnaast onafhankelijk uitgevoerd door de reviewer tegen SQL Server in Docker.
+
+| Controle                                       | Behaald resultaat |
+| ---------------------------------------------- | ----------------- |
+| Backendbuild                                   | Geslaagd          |
+| Unit- en contracttests US-03B                  | 18/18 geslaagd    |
+| SQL-integratietests US-03B                     | 9/9 geslaagd      |
+| Totaal US-03B-tests                            | 27/27 geslaagd    |
+| Volledige backendtestsuite tijdens verificatie | 86/86 geslaagd    |
+| Mislukte tests                                 | 0                 |
+| Overgeslagen tests                             | 0                 |
+| Nieuwe database initialiseren                  | Geslaagd          |
+| API-healthcheck                                | Geslaagd          |
+| Sprint 1- en US-03A-smoketests                 | Geslaagd          |
+| Onafhankelijke verificatie                     | Geslaagd          |
+| GitHub Actions op gereviewde commit            | Beide jobs groen  |
+
+De volledige lokale backendtestsuite is tijdens deze verificatie uitgevoerd in 11,2 seconden, inclusief alle SQL-integratietests.
+
+CI-testbewijs:
+
+[GitHub Actions-run #47830316863](https://github.com/TeunHSytrius/SOC3-Project/actions/runs/47830316863)
+
+Commit: `a75b86b`.
+
+Pull request:
+
+[PR #81 — US-03B](https://github.com/TeunHSytrius/SOC3-Project/pull/81)
+
+De genoemde testaantallen zijn historische resultaten van de betreffende verificatie. Latere wijzigingen en merges kunnen het totale aantal tests veranderen.
+
+De volledige externe ingestketen is nog niet gerealiseerd en valt buiten dit testbewijs.
+
+### 7.5 Teststrategie US-48A
+
+| Bestand                                                                                | Verantwoordelijkheid                                                       |
+| -------------------------------------------------------------------------------------- | -------------------------------------------------------------------------- |
+| [PlatformAuditIntegrationTests.cs](backend/Soc.Tests/PlatformAuditIntegrationTests.cs) | Transactionele rollback bij mislukte auditopslag                           |
+| [smoke.mjs](tests/smoke.mjs)                                                           | API-regressietests en aanroepen van auditcontroles                         |
+| [audit-smoke.mjs](tests/audit-smoke.mjs)                                               | Auditdekking, historische integriteit, autorisatie en gevoelige informatie |
+| [audit.sql](tests/audit.sql)                                                           | Exacte databasecontrole per smoketestuitvoering                            |
+
+De rollback-integratietests veroorzaken bewust een SQL-constraintfout tijdens het opslaan van een auditregistratie.
+
+De tests controleren vervolgens via een nieuwe databasecontext of de oorspronkelijke gegevens ongewijzigd zijn gebleven.
+
+De gecontroleerde scenario's zijn:
+
+- Mislukte auditopslag tijdens het aanmaken van een klant.
+- Mislukte auditopslag tijdens het aanmaken van een gebruiker.
+
+Er mogen na de mislukte transactie geen gedeeltelijke klantregistraties, klantschema's, scopes, gebruikers of klantkoppelingen achterblijven.
+
+De tijdelijke testconstraints worden uitsluitend in geïsoleerde testdatabases toegevoegd.
+
+### 7.6 Frontendtests
 
 ```bash
 npm --prefix frontend ci
@@ -598,10 +951,20 @@ opmaak van de bestanden in `frontend/src` en `frontend/tests` met Prettier.
 Bij een afwijking toont Prettier de betreffende bestanden en mislukt de
 controle. De controle past zelf geen bestanden aan.
 
+Formatteringsafwijkingen kunnen lokaal worden opgelost met:
+
+```bash
+npm --prefix frontend run format
+```
+
+Controleer de gewijzigde bestanden voordat je deze commit.
+
 Er bestaat momenteel geen npm-script voor linting. De frontend-unittests
 worden nog niet automatisch in CI uitgevoerd.
 
-### 6.5 API-smoketest
+De frontendformatteringscontrole wordt sinds US-44A automatisch uitgevoerd in GitHub Actions.
+
+### 7.7 API-smoketest
 
 Met een draaiende native backend:
 
@@ -618,37 +981,225 @@ docker compose --profile test run --rm smoke
 De smoketest controleert onder andere:
 
 - Authenticatie en sessiebeheer.
-- Gebruikers- en klantenbeheer.
+- Gebruikersbeheer.
+- Klantenbeheer.
 - Autorisatie en klantisolatie.
 - CSRF-bescherming.
-- API-sleutelbeheer en auditlogging.
+- API-sleutelbeheer.
+- Gelijktijdige en herhaalde API-sleutelintrekking.
+- Exacte auditdekking van beheeracties.
+- Behoud van historische auditregistraties.
+- Ontbreken van publieke auditmutaties.
+- Bescherming van gevoelige informatie in auditregistraties.
 
 De smoketest maakt fictieve records aan. Gebruik daarom een afzonderlijke ontwikkel- of demodatabase.
 
 Voor operationele endpoints die nog niet zijn gerealiseerd, controleert de smoketest op HTTP 404. Bij implementatie van een nieuw endpoint moeten de relevante verwachtingen worden vervangen door positieve en negatieve tests.
 
-US-03B heeft geen eigen HTTP-endpoint. De validator wordt rechtstreeks getest via unit- en SQL-integratietests. De volledige externe ingestketen volgt binnen US-01.
+US-03B heeft geen eigen HTTP-endpoint. De validator wordt rechtstreeks getest via unit- en SQL-integratietests.
 
-### 6.6 Continuous Integration
+Syntaxcontrole:
 
-De workflow staat in [.github/workflows/docker.yml](.github/workflows/docker.yml).
+```bash
+node --check tests/smoke.mjs
+node --check tests/audit-smoke.mjs
+```
 
-| Job                                       | Controles                                                                                |
-| ----------------------------------------- | ---------------------------------------------------------------------------------------- |
-| Docker build and smoke test               | Backendtests, Compose-validatie, Docker-build, migratiecontrole, API-health en smoketest |
-| Native application startup and smoke test | SQL-integratietests, native build, frontendbuild, API-health en smoketest via Vite       |
-| Frontend formatting check | Opmaak van `frontend/src` en `frontend/tests` met Prettier |
+### 7.8 SQL-auditcontrole uitvoeren
+
+De SQL-auditcontrole staat in `tests/audit.sql`.
+
+Deze controleert de daadwerkelijk opgeslagen auditregistraties van één specifieke smoketestuitvoering.
+
+De API-smoketest en SQL-auditcontrole moeten dezelfde numerieke testuitvoerings-ID gebruiken.
+
+De SQL-auditcontrole moet bovendien worden uitgevoerd tegen dezelfde database die de backend tijdens de smoketest gebruikte.
+
+#### Native backend met SQL Server in Docker
+
+Start de native backend volgens paragraaf 3.3.
+
+Voer vanuit de hoofdmap in een tweede PowerShell-terminal uit:
+
+```powershell
+$env:SOC_AUDIT_RUN_ID = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds().ToString()
+node tests/smoke.mjs
+```
+
+Controleer of de smoketest volledig is geslaagd.
+
+Wanneer de backend gebruikmaakt van de standaard ontwikkel-database `Soc3Dev` op poort `14333`:
+
+```powershell
+sqlcmd -S "127.0.0.1,14333" -U sa -C -b -d "Soc3Dev" -v "AuditRunId=$env:SOC_AUDIT_RUN_ID" -i ".\tests\audit.sql"
+```
+
+Voer het databasewachtwoord in wanneer daarom wordt gevraagd.
+
+Pas de databasenaam aan wanneer jouw backend een andere database gebruikt.
+
+#### Native backend met SQL Express
+
+Wanneer de backend SQL Express met Windows-authenticatie gebruikt:
+
+```powershell
+sqlcmd -S "localhost\SQLEXPRESS" -E -C -b -d "Soc3Dev" -v "AuditRunId=$env:SOC_AUDIT_RUN_ID" -i ".\tests\audit.sql"
+```
+
+Gebruik de daadwerkelijke serverinstantie en databasenaam van de backend.
+
+#### Volledige Docker-uitvoering
+
+Voer vanuit PowerShell in de hoofdmap uit:
+
+```powershell
+$env:SOC_AUDIT_RUN_ID = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds().ToString()
+docker compose --profile test run --rm smoke
+```
+
+Wanneer de backend de standaard Docker-database `Soc3Demo` gebruikt:
+
+```powershell
+sqlcmd -S "127.0.0.1,14333" -U sa -C -b -d "Soc3Demo" -v "AuditRunId=$env:SOC_AUDIT_RUN_ID" -i ".\tests\audit.sql"
+```
+
+Deze uitvoering vereist een lokale installatie van `sqlcmd`.
+
+Binnen GitHub Actions wordt de SQL-auditcontrole uitgevoerd via de SQL Server-container. Het SQL-bestand wordt naar de container gekopieerd en via `sqlcmd -i` uitgevoerd.
+
+#### Belangrijk
+
+- Genereer tussen de API-smoketest en SQL-auditcontrole geen nieuwe testuitvoerings-ID.
+- Gebruik een numerieke timestamp van 13 cijfers.
+- Controleer de daadwerkelijk gebruikte server en database.
+- Gebruik geen productieomgeving voor deze tests.
+- Deel geen echte database-inloggegevens.
+
+#### Verwacht resultaat
+
+```text
+PASS: testgegevens gevonden.
+PASS: exacte auditacties, actoren en klantcontext.
+PASS: audit timestamps.
+PASS: historische auditregistraties en accountstatus.
+PASS: 2FA-auditregistratie.
+PASS: bescherming gevoelige informatie.
+PASS: US-48A SQL platform audit integrity.
+```
+
+De SQL-controle valideert:
+
+- Exacte aantallen auditregistraties per actor, actie, doel en klant.
+- Ontbrekende en onverwachte auditregistraties.
+- Correcte UTC-tijdstippen.
+- Historische registraties na deactivatie en soft delete.
+- Verwijdering van klantkoppelingen bij verwijderde gebruikers.
+- Auditregistratie van 2FA-activatie.
+- Afwezigheid van de gebruikte testwachtwoorden en API-sleutelhash.
+
+De API-smoketest controleert aanvullend de daadwerkelijke gegenereerde 2FA-geheimen, herstelcodes en het volledige API-sleutelgeheim.
+
+De SQL-auditcontrole wijzigt geen applicatiegegevens.
+
+### 7.9 Testresultaten US-48A
+
+Lokale verificatie: **7 december 2026**.
+
+Werkbranch:
+
+```text
+feature/US-48A-Auditintegriteit
+```
+
+| Controle                                         | Behaald resultaat |
+| ------------------------------------------------ | ----------------- |
+| Backendbuild                                     | Geslaagd          |
+| Backendtests tijdens lokale verificatie          | 61/61 geslaagd    |
+| Mislukte tests                                   | 0                 |
+| Overgeslagen tests                               | 0                 |
+| SQL Server-migratietests                         | 4/4 geslaagd      |
+| Rollback-integratietests                         | 2/2 geslaagd      |
+| API-smoketest                                    | Geslaagd          |
+| US-03A-regressietests                            | Geslaagd          |
+| US-48A API-auditcontroles                        | Geslaagd          |
+| SQL-auditcontrole                                | Geslaagd          |
+| JavaScript-syntaxcontrole                        | Geslaagd          |
+| Docker Compose-validatie                         | Geslaagd          |
+| Git diff-controle tijdens verificatie            | Geslaagd          |
+| GitHub Actions voor de bijgewerkte implementatie | Nog te verifiëren |
+
+De backendtests inclusief SQL-integratietests zijn uitgevoerd in 107,3 seconden.
+
+De succesvolle API-smoketest en bijbehorende SQL-auditcontrole gebruikten testuitvoerings-ID:
+
+```text
+1796656921595
+```
+
+De SQL-auditcontrole is uitgevoerd tegen de database die door de backend werd gebruikt tijdens de smoketest.
+
+Pull request:
+
+[PR #18 — US-48A](https://github.com/TeunHSytrius/SOC3-Project/pull/18)
+
+De 61 geslaagde backendtests hebben betrekking op de lokaal geteste werkversie van US-48A.
+
+De eerder vastgelegde 86 geslaagde backendtests van US-03B hebben betrekking op een andere werkversie. De testaantallen mogen niet bij elkaar worden opgeteld.
+
+De gecombineerde testsuite na integratie met de actuele ontwikkelbranch moet afzonderlijk worden geverifieerd.
+
+#### Acceptatiecriteria
+
+| Acceptatiecriterium                                                               | Verificatie                                                              | Lokaal resultaat |
+| --------------------------------------------------------------------------------- | ------------------------------------------------------------------------ | ---------------- |
+| Beheeracties registreren actor, tijdstip, actie, doel en beschikbare klantcontext | API-smoketest en exacte SQL-auditvergelijking                            | Geslaagd         |
+| Alleen bevoegde beheerders mogen auditregistraties uitlezen                       | Negatieve API-tests voor niet-ingelogde gebruikers, analisten en klanten | Geslaagd         |
+| Geen publieke mutatiemogelijkheden voor auditregistraties                         | Negatieve POST-, PUT-, PATCH- en DELETE-tests                            | Geslaagd         |
+| Historische auditregistraties blijven behouden                                    | Vergelijking vóór en na deactivatie en verwijdering                      | Geslaagd         |
+| Geen wachtwoorden, 2FA-geheimen of API-sleutels in audit                          | API- en SQL-controles                                                    | Geslaagd         |
+| Klantisolatie voor bestaande beheeracties                                         | Exacte auditvergelijking met betrokken en niet-betrokken klanten         | Geslaagd         |
+| Geen gedeeltelijke wijzigingen bij mislukte auditopslag                           | SQL Server-rollback-integratietests                                      | Geslaagd         |
+
+De lokale testresultaten gelden niet automatisch als bewijs van een succesvolle GitHub Actions-uitvoering of merge naar `develop`.
+
+### 7.10 Continuous Integration
+
+De workflow staat in:
+
+[.github/workflows/docker.yml](.github/workflows/docker.yml)
+
+| Job                                       | Controles                                                                                                         |
+| ----------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
+| Docker build and smoke test               | Backendtests, Compose-validatie, Docker-build, migratiecontrole, API-health, API-smoketest en SQL-auditcontrole   |
+| Native application startup and smoke test | Backendtests met SQL Server, native build, frontendbuild, API-health, API-smoketest via Vite en SQL-auditcontrole |
+| Frontend formatting check                 | Opmaak van `frontend/src` en `frontend/tests` met Prettier                                                        |
 
 CI wordt uitgevoerd bij pull requests naar `main` of `develop` en bij pushes naar deze branches.
 
-De native job start SQL Server voordat de migratie- en validatietests worden uitgevoerd.
+De Docker-job voert de backendtests uit voordat de volledige applicatie wordt gestart.
 
-Bekijk de actuele resultaten in [GitHub Actions](https://github.com/TeunHSytrius/SOC3-Project/actions).
+De native job start SQL Server voordat de backendtests worden uitgevoerd.
+
+De bijgewerkte native teststap voert de volledige backendtestsuite uit zonder filter op specifieke testklassen:
+
+```bash
+dotnet test backend/Soc.Tests/Soc.Tests.csproj --no-build
+```
+
+Hierdoor worden de migratietests, API-sleutelvalidatietests, rollback-integratietests en toekomstige backendtests meegenomen.
+
+De API-smoketest en SQL-auditcontrole gebruiken binnen iedere CI-job dezelfde testuitvoerings-ID.
+
+Bij mislukte SQL-controles retourneert `sqlcmd` door de optie `-b` een foutstatus aan CI.
 
 De job **Frontend formatting check** installeert de frontendpackages met
 `npm ci` en draait `npm run format:check` in `frontend`. Bij een
 opmaakafwijking faalt de job. De bestandsnaam staat in het log van de stap
 **Check frontend formatting**.
+
+Deze job is toegevoegd binnen US-44A en gemerged via [PR #82](https://github.com/TeunHSytrius/SOC3-Project/pull/82).
+
+Bekijk de actuele resultaten in [GitHub Actions](https://github.com/TeunHSytrius/SOC3-Project/actions).
 
 #### Verplichte statuschecks
 
@@ -661,7 +1212,7 @@ Voor `develop` en `main` zijn de volgende statuschecks afgesproken:
 De repositorybeheerder maakt deze checks per branch verplicht zodra de
 nieuwe formatteringscheck daar beschikbaar is.
 
-### 6.7 Codeafspraken
+### 7.11 Codeafspraken
 
 Volg de bestaande `.editorconfig` en frontend-Prettierconfiguratie.
 
@@ -674,23 +1225,25 @@ Volg de bestaande `.editorconfig` en frontend-Prettierconfiguratie.
 | React-componenten en types         | PascalCase                |
 | TypeScript-functies en variabelen  | camelCase                 |
 
-Gebruik beschrijvende namen en houd verantwoordelijkheden gescheiden. Pas SOLID, DRY en KISS pragmatisch toe.
+Gebruik beschrijvende namen en houd verantwoordelijkheden gescheiden.
+
+Pas SOLID, DRY, KISS en separation of concerns pragmatisch toe.
 
 Comments moeten een relevante ontwerpkeuze of reden uitleggen en niet uitsluitend herhalen wat de code doet.
 
-Commit geen sleutels, wachtwoorden, databasebestanden, IDE-cache of build-output.
+Commit geen echte sleutels, wachtwoorden, databasebestanden, IDE-cache of build-output.
 
 Bestaande dependencykwetsbaarheden en nullabilitywaarschuwingen blijven projectbrede aandachtspunten.
 
 ---
 
-## 7. Samenwerken
+## 8. Samenwerken
 
 Trello is leidend voor requirements, acceptatiecriteria, taakverdeling en planning.
 
 GitHub is leidend voor de implementatie, commits, pull requests, code-reviews en technische testresultaten.
 
-### 7.1 Branchstrategie
+### 8.1 Branchstrategie
 
 ```text
 feature/*  ─┐
@@ -711,7 +1264,7 @@ docs/*     ─┘
 
 Werk niet rechtstreeks op `main` of `develop`.
 
-### 7.2 Nieuw ticket starten
+### 8.2 Nieuw ticket starten
 
 ```bash
 git status
@@ -730,11 +1283,15 @@ git fetch origin
 git merge origin/develop
 ```
 
-Commit of bewaar lokale wijzigingen voordat je de branch bijwerkt. Los eventuele mergeconflicten op en voer de relevante tests opnieuw uit.
+Commit of bewaar lokale wijzigingen voordat je de branch bijwerkt.
+
+Los eventuele mergeconflicten op en voer de relevante tests opnieuw uit.
 
 Gebruik geen force push op gedeelde branches.
 
-### 7.3 Committen
+Bij wijzigingen aan gedeelde bestanden, zoals `README.md`, `tests/smoke.mjs` en `.github/workflows/docker.yml`, moeten bestaande wijzigingen van andere tickets behouden blijven.
+
+### 8.3 Committen
 
 Gebruik Conventional Commits.
 
@@ -763,7 +1320,7 @@ Vervang de voorbeeldbestanden en branchnaam door die van je eigen ticket.
 
 Houd commits beperkt tot de betreffende story.
 
-### 7.4 Pull requests en code-review
+### 8.4 Pull requests en code-review
 
 Maak een pull request aan met:
 
@@ -779,7 +1336,9 @@ Vermeld hergebruik en AI-ondersteuning waar relevant volgens de geldende project
 
 Laat minimaal één ander groepslid de PR beoordelen.
 
-Controleer alle reviewgesprekken en CI-resultaten voordat je merget. Keur je eigen pull request niet goed als vervanging voor een onafhankelijke review.
+Controleer alle reviewgesprekken en CI-resultaten voordat je merget.
+
+Keur je eigen pull request niet goed als vervanging voor een onafhankelijke review.
 
 Nieuwe commits kunnen bestaande goedkeuringen laten vervallen.
 
@@ -790,7 +1349,7 @@ Nieuwe commits kunnen bestaande goedkeuringen laten vervallen.
 
 Verwijder een afgeronde werkbranch alleen wanneer niemand deze meer nodig heeft.
 
-### 7.5 Definition of Done
+### 8.5 Definition of Done
 
 Een ticket is afgerond wanneer:
 
@@ -806,7 +1365,7 @@ Een ticket is afgerond wanneer:
 
 ---
 
-## 8. Problemen oplossen
+## 9. Problemen oplossen
 
 | Probleem                                           | Oplossing                                                              |
 | -------------------------------------------------- | ---------------------------------------------------------------------- |
@@ -819,14 +1378,20 @@ Een ticket is afgerond wanneer:
 | SQL Server niet bereikbaar                         | Controleer host, poort, authenticatie en certificaat                   |
 | Bestaande database heeft geen baseline             | Gebruik een nieuwe lege database of volg de baselineprocedure          |
 | ConnectionStrings:Soc ontbreekt                    | Configureer User Secrets of `ConnectionStrings__Soc`                   |
-| Database niet zichtbaar                            | Controleer of de databaseclient en backend dezelfde database gebruiken |
+| Database niet zichtbaar                            | Controleer of databaseclient en backend dezelfde database gebruiken    |
 | SQL-tests worden overgeslagen                      | Stel `SOC_SQL_TEST_CONNECTION` in                                      |
 | Tijdelijke testdatabase kan niet worden aangemaakt | Controleer de SQL-rechten van het testaccount                          |
 | Poort 8081 bezet                                   | Stop de andere backend of Docker-applicatie                            |
 | Frontend bereikt API niet                          | Controleer beide processen, healthcheck en Vite-target                 |
-| Smoketest geeft ECONNREFUSED                       | Controleer of de backend draait op poort 8081                          |
+| Smoketest geeft ECONNREFUSED                       | Controleer of de backend draait                                        |
+| MODULE_NOT_FOUND bij audit-smoke                   | Controleer of `tests/audit-smoke.mjs` bestaat en correct is gekoppeld  |
+| Ongeldige audit test run ID                        | Gebruik de numerieke run-ID van de succesvolle smoketest               |
+| Testgegevens van deze uitvoering ontbreken         | Controleer de database en testuitvoerings-ID                           |
+| Onverwachte of ontbrekende auditrecords            | Controleer de door `audit.sql` gerapporteerde verschillen              |
+| sqlcmd wordt niet herkend                          | Installeer sqlcmd                                                      |
+| Frontend formatting check mislukt                  | Bekijk de gerapporteerde bestanden en corrigeer de opmaak met Prettier |
 
-Docker-diagnostiek:
+### 9.1 Docker-diagnostiek
 
 ```bash
 docker compose ps -a
@@ -837,15 +1402,43 @@ Bij afwijkende Docker-poorten kunnen de waarden uit `.env.example` worden aangep
 
 Bij een afwijkende native API-poort moet ook `VITE_API_TARGET` in `frontend/.env.local` worden aangepast.
 
-Vermeld bij een probleem altijd de branch, het uitgevoerde commando, de relevante foutmelding en de softwareversies.
+### 9.2 SQL-auditcontrole vindt geen testgegevens
+
+Controleer of de SQL-auditcontrole tegen dezelfde database wordt uitgevoerd als de API-smoketest.
+
+Een native backend kan bijvoorbeeld SQL Server in Docker op poort `14333` gebruiken, terwijl ook een lokale SQL Express-installatie beschikbaar is.
+
+Dit zijn afzonderlijke SQL Server-instanties. Gegevens uit de ene instantie zijn niet automatisch beschikbaar in de andere.
+
+Controleer daarnaast of de testuitvoerings-ID overeenkomt met de waarde die de smoketest heeft afgedrukt:
+
+```text
+Audit test run: ...
+```
+
+Gebruik deze oorspronkelijke ID bij de SQL-auditcontrole.
+
+Maak geen nieuwe testuitvoerings-ID aan zonder ook een nieuwe smoketest uit te voeren.
+
+### 9.3 Problemen melden
+
+Vermeld bij een probleem altijd:
+
+- De branch.
+- Het uitgevoerde commando.
+- De relevante foutmelding.
+- De softwareversies.
+- De gebruikte database en serverinstantie, indien relevant.
+
+Deel geen volledige connection strings met vertrouwelijke inloggegevens.
 
 Zie [INSTALLATIE.md](docs/INSTALLATIE.md) voor uitgebreide installatie- en probleemoplossingsinstructies.
 
 ---
 
-## 9. Documentatie
+## 10. Documentatie
 
-### Technische documentatie
+### 10.1 Technische documentatie
 
 | Document                                                                                  | Onderwerp                                       |
 | ----------------------------------------------------------------------------------------- | ----------------------------------------------- |
@@ -853,8 +1446,12 @@ Zie [INSTALLATIE.md](docs/INSTALLATIE.md) voor uitgebreide installatie- en probl
 | [EF Core-baselineprocedure](docs/INSTALLATIE.md#ef-core-baseline-voor-platform-en-domain) | Migraties en upgrades met gegevensbehoud        |
 | [API_KEYS.md](docs/API_KEYS.md)                                                           | API-sleutelbeheer en sleutelcontract            |
 | [API_KEY_VALIDATION.md](docs/API_KEY_VALIDATION.md)                                       | API-sleutelvalidatie, beveiliging en testbewijs |
+| [Platformaudit](#65-platformaudit--us-48a)                                                | Auditarchitectuur, integriteit en afbakening    |
+| [Auditdekkingsmatrix](#66-auditdekkingsmatrix)                                            | Overzicht van auditregistraties                 |
+| [SQL-auditcontrole](#78-sql-auditcontrole-uitvoeren)                                      | Uitvoering van databasecontroles                |
+| [Testresultaten US-48A](#79-testresultaten-us-48a)                                        | Testbewijs en acceptatiecriteria                |
 
-### Projectartefacten
+### 10.2 Projectartefacten
 
 | Artefact                          | Locatie                                                                                |
 | --------------------------------- | -------------------------------------------------------------------------------------- |
