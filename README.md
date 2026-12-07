@@ -625,6 +625,15 @@ npm test
 cd ..
 ```
 
+`npm run format:check` controleert de opmaak van de bestanden in `frontend/src`
+met Prettier. Bij een afwijking toont Prettier de betreffende bestanden en
+mislukt de controle. De controle past zelf geen bestanden aan.
+
+Krijg je op Windows veel meldingen tegelijk? Voer vanuit `frontend`
+`npm run format:check -- --end-of-line auto` uit om te controleren of de
+meldingen worden veroorzaakt door lokale CRLF-regeleinden. GitHub Actions
+voert de standaardcontrole uit met `npm run format:check`.
+
 De build voert TypeScript-controle en Vite-build uit. Voor opmaak is Prettier geconfigureerd; er bestaat momenteel geen npm-script voor linting. Gebruik `npm run format` alleen voor bewuste opmaakwijzigingen en controleer de diff.
 
 De frontend-unittests staan in `frontend/tests/` als `*.test.ts`-bestanden en testen pure functies, zoals filter- en sorteerlogica, rechtstreeks op de productiecode. `npm test` draait ze met de ingebouwde testrunner van Node.js, zonder extra dependencies. Hiervoor is Node.js 24 nodig (zie `frontend/.nvmrc`), omdat Node vanaf 22.18 TypeScript zelf kan lezen. `frontend/tests/resolve-ts.mjs` zorgt ervoor dat imports zonder `.ts`-extensie net als in Vite worden gevonden. Met `npm test -- --test-name-pattern="sorts"` draai je alleen tests waarvan de naam het opgegeven woord bevat. De frontendtests draaien nog niet in CI.
@@ -654,6 +663,25 @@ De [CI-workflow](.github/workflows/docker.yml) draait bij pull requests; de push
 Let bij nieuwe Sprint 2-endpoints op `tests/smoke.mjs`: deze bevat nog Sprint 1-controles die verwachten dat onder andere `alerts`, `cases` en `ingest/alerts` HTTP 404 teruggeven. Voor `keys` is deze verwachting vervangen door positieve en negatieve tests. Gebruik de smoketest van de actieve branch. Werk de relevante verwachting samen met nieuwe functionaliteit bij en voeg positieve en negatieve tests toe. Verwijder niet alle tests om CI groen te krijgen.
 
 De native startprocedure is toegevoegd in [PR #13](https://github.com/TeunHSytrius/SOC3-Project/pull/13). De CI bevat ook een native job: SQL Server draait in een testcontainer, terwijl de backend via User Secrets en het lokale startprofiel en de frontend via Vite rechtstreeks op de Linux-runner draaien. De job controleert de frontend, API-health en API-smoketest via de Vite-proxy. Bekijk het resultaat per commit in GitHub Actions. Installatie van een native SQL Server en de lokale IDE-/databaseclientconfiguratie op individuele laptops worden hiermee niet getest.
+
+De bestaande workflow voert ook de job **Frontend formatting check** uit.
+Deze job installeert de frontendpackages met `npm ci` en draait
+`npm run format:check` in `frontend`. Bij een opmaakafwijking faalt de job
+en staat de bestandsnaam in het log. Open in de pull request het tabblad
+**Checks** en bekijk de stap **Check frontend formatting** om de melding
+terug te vinden.
+
+#### Verplichte statuschecks
+
+De repositorybeheerder stelt in de rulesets voor `develop` en `main` de
+volgende GitHub Actions-checks verplicht voordat een pull request kan worden
+gemerged:
+
+| Check | Wat wordt gecontroleerd |
+| --- | --- |
+| `docker` | Backendtests, Docker-build en smoketest. |
+| `Native application startup and smoke test` | Native backend- en frontendbuild, opstarten van de applicatie en de smoketest. |
+| `Frontend formatting check` | Opmaak van de frontendcode met Prettier. |
 
 ## 8. Problemen oplossen
 
