@@ -1,31 +1,47 @@
-import type { User } from '../types/soc';
+import type { Role, User } from '../types/soc';
 import type { NavigationItem } from '../components/AppMenu';
-import { canViewDemoAlerts } from '../features/demo/demoAlerts';
 
-const account: NavigationItem = { label: 'Account', href: '/account' };
-const dashboard: NavigationItem = { label: 'Dashboard', href: '/' };
-const alerts: NavigationItem = { label: 'Alerts', href: '/alerts' };
+export type NavigationKey =
+  | 'dashboard'
+  | 'alerts'
+  | 'customers'
+  | 'users'
+  | 'audit'
+  | 'errors'
+  | 'account';
+
+export const navigationItems: Readonly<Record<NavigationKey, NavigationItem>> = {
+  dashboard: { label: 'Dashboard', href: '/' },
+  alerts: { label: 'Alerts', href: '/alerts' },
+  customers: { label: 'Klanten', href: '/customers' },
+  users: { label: 'Gebruikers & rollen', href: '/users' },
+  audit: { label: 'Auditlog', href: '/audit' },
+  errors: { label: 'Foutenlog', href: '/errors' },
+  account: { label: 'Account', href: '/account' },
+};
+
+const basic: readonly NavigationKey[] = ['dashboard', 'account'];
+const analyst: readonly NavigationKey[] = ['dashboard', 'alerts', 'account'];
+
+// Alleen links naar schermen die al bestaan. Procesrollen krijgen pas meer
+// links zodra hun schermen en rechten bestaan (zie docs/ROLES.md).
+export const roleNavigation: Readonly<Record<Role, readonly NavigationKey[]>> = {
+  Beheerder: ['dashboard', 'alerts', 'customers', 'users', 'audit', 'errors', 'account'],
+  Analist: analyst,
+  'Senior analist': analyst,
+  Klant: basic,
+  Accountmanager: basic,
+  'Ticket Intake Officer': basic,
+  'Security Coordinator': basic,
+  'System Owner': basic,
+  'SOC-teamleider': basic,
+};
 
 export function getNavigation(user: User): NavigationItem[] {
   if (user.requiresTwoFactorSetup) {
-    return [account];
+    return [navigationItems.account];
   }
 
-  if (user.role === 'Beheerder') {
-    return [
-      dashboard,
-      alerts,
-      { label: 'Klanten', href: '/customers' },
-      { label: 'Gebruikers & rollen', href: '/users' },
-      { label: 'Auditlog', href: '/audit' },
-      { label: 'Foutenlog', href: '/errors' },
-      account,
-    ];
-  }
-
-  if (canViewDemoAlerts(user)) {
-    return [dashboard, alerts, account];
-  }
-
-  return [dashboard, account];
+  const keys = Object.hasOwn(roleNavigation, user.role) ? roleNavigation[user.role] : basic;
+  return keys.map((key) => navigationItems[key]);
 }
