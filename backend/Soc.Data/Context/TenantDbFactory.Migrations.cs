@@ -52,8 +52,8 @@ public sealed partial class TenantDbFactory
 
     private static Task BackfillInvestigationDetailsAsync(TenantDbContext db, string schema, Guid tenantId)
     {
-        var sql = $"""
-            INSERT INTO {schema}.[Investigations]
+        var sql = $$"""
+            INSERT INTO {{schema}}.[Investigations]
                 ([Id], [ScopeId], [CaseId], [Status], [CreatedAt], [CompletedAt], [Summary], [Conclusion])
             SELECT NEWID(), c.[ScopeId], c.[Id],
                 CASE WHEN c.[ClosedAt] IS NOT NULL AND NULLIF(TRIM(c.[Conclusion]), N'') IS NOT NULL
@@ -61,11 +61,11 @@ public sealed partial class TenantDbFactory
                 c.[CreatedAt],
                 CASE WHEN NULLIF(TRIM(c.[Conclusion]), N'') IS NOT NULL THEN c.[ClosedAt] END,
                 c.[Summary], NULLIF(c.[Conclusion], N'')
-            FROM {schema}.[Cases] AS c
-            INNER JOIN [platform].[Scopes] AS s ON s.[Id] = c.[ScopeId] AND s.[TenantId] = {{0}}
+            FROM {{schema}}.[Cases] AS c
+            INNER JOIN [platform].[Scopes] AS s ON s.[Id] = c.[ScopeId] AND s.[TenantId] = {0}
             WHERE (NULLIF(TRIM(c.[Summary]), N'') IS NOT NULL OR NULLIF(TRIM(c.[Conclusion]), N'') IS NOT NULL)
                 AND NOT EXISTS (
-                    SELECT 1 FROM {schema}.[Investigations] AS i
+                    SELECT 1 FROM {{schema}}.[Investigations] AS i
                     WHERE i.[ScopeId] = c.[ScopeId] AND i.[CaseId] = c.[Id]
                 );
             """;
