@@ -67,7 +67,8 @@ public class TransportSecurityTests
         var request = new CertificateRequest("CN=soc.test", key, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
         using var certificate = request.CreateSelfSigned(DateTimeOffset.UtcNow.AddMinutes(-5), DateTimeOffset.UtcNow.AddHours(1));
         await using var application = CreateApplication();
-        ListenOnLoopback(application, certificate);
+        SslProtocols? allowedProtocols = null;
+        ListenOnLoopback(application, certificate, https => allowedProtocols = https.SslProtocols);
         using var client = CreateClient(application, new HttpClientHandler
         {
             SslProtocols = SslProtocols.Tls12,
@@ -77,6 +78,7 @@ public class TransportSecurityTests
 
         using var response = await client.GetAsync(CsrfPath);
         AssertSecureResponse(response);
+        Assert.Equal(SslProtocols.Tls12 | SslProtocols.Tls13, allowedProtocols);
 
         var cookieOptions = application.Services.GetRequiredService<IOptionsMonitor<CookieAuthenticationOptions>>();
         foreach (var scheme in new[] {
@@ -131,12 +133,19 @@ public class TransportSecurityTests
         }
     }
 
-    private static void ListenOnLoopback(WebApplicationFactory<Program> application, X509Certificate2? certificate = null) =>
+    private static void ListenOnLoopback(
+        WebApplicationFactory<Program> application,
+        X509Certificate2? certificate = null,
+        Action<HttpsConnectionAdapterOptions>? inspectHttps = null) =>
         application.UseKestrel(options => options.Listen(IPAddress.Loopback, 0, listen =>
         {
             if (certificate is not null)
             {
-                listen.UseHttps(https => https.ServerCertificate = certificate);
+                listen.UseHttps(https =>
+                {
+                    https.ServerCertificate = certificate;
+                    inspectHttps?.Invoke(https);
+                });
             }
         }));
 
