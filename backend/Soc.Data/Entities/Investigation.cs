@@ -6,6 +6,8 @@ public class Investigation
     public Guid ScopeId { get; set; }
     public Guid CaseId { get; set; }
     public ResearchCase Ticket { get; set; } = null!;
+    public Guid? OwnerId { get; set; }
+    public byte[] RowVersion { get; set; } = [];
     public InvestigationStatus Status { get; set; } = InvestigationStatus.Open;
     public DateTimeOffset CreatedAt { get; set; } = DateTimeOffset.UtcNow;
     public DateTimeOffset? CompletedAt { get; set; }

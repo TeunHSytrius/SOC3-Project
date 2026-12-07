@@ -85,6 +85,7 @@ public sealed class TenantDbContext : DbContext
     private static void ConfigureInvestigations(ModelBuilder modelBuilder)
     {
         var investigations = modelBuilder.Entity<Investigation>();
+        investigations.Property(investigation => investigation.RowVersion).IsRowVersion();
         investigations.Property(investigation => investigation.Status).HasConversion<string>();
 
         investigations.HasOne(investigation => investigation.Ticket)
@@ -98,6 +99,9 @@ public sealed class TenantDbContext : DbContext
     private static void ConfigureCases(ModelBuilder modelBuilder)
     {
         var cases = modelBuilder.Entity<ResearchCase>();
+
+        cases.ToTable(table => table.HasCheckConstraint(
+            "CK_Case_Deadline", "[Deadline] >= [CreatedAt]"));
 
         cases.Property(ticket => ticket.RowVersion).IsRowVersion();
         cases.Property(ticket => ticket.Status).HasConversion<string>();
