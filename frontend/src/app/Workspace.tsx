@@ -8,10 +8,9 @@ import AuditPage from '../features/admin/AuditPage';
 import ErrorLog from '../features/admin/ErrorLog';
 import DashboardPage from '../features/dashboard/DashboardPage';
 import DemoAlertsPage from '../features/demo/DemoAlertsPage';
-import { canViewDemoAlerts } from '../features/demo/demoAlerts';
 import AccountPage from '../features/auth/AccountPage';
 import ActionDialog from '../features/shared/ActionDialog';
-import { getNavigation } from './navigation';
+import { canOpenPage, getNavigation } from './navigation';
 
 interface WorkspaceProps {
   state: State;
@@ -26,28 +25,24 @@ function WorkspacePage({ state, actions, refresh, onTwoFactorEnabled, onError }:
   const pageProps = { state, ...actions };
 
   // Navigation is a UI convenience; the API enforces authorization independently.
+  if (!state.user || !canOpenPage(state.user, state.page)) {
+    return null;
+  }
+
   switch (state.page) {
     case 'dashboard':
       return <DashboardPage {...pageProps} />;
     case 'alerts':
-      if (!canViewDemoAlerts(state.user)) {
-        return null;
-      }
       return <DemoAlertsPage state={state} navigate={actions.navigate} />;
     case 'customers':
-      return actions.isAdmin ? <CustomersPage {...pageProps} /> : null;
+      return <CustomersPage {...pageProps} />;
     case 'users':
-      return actions.isAdmin ? <UsersPage {...pageProps} /> : null;
+      return <UsersPage {...pageProps} />;
     case 'audit':
-      return actions.isAdmin ? <AuditPage {...pageProps} /> : null;
+      return <AuditPage {...pageProps} />;
     case 'errors':
-      return actions.isAdmin ? (
-        <ErrorLog errors={state.errors} reload={() => void refresh()} />
-      ) : null;
+      return <ErrorLog errors={state.errors} reload={() => void refresh()} />;
     case 'account':
-      if (!state.user) {
-        return null;
-      }
       return (
         <AccountPage
           user={state.user}

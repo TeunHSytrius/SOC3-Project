@@ -1,4 +1,5 @@
 import type { Organization, User } from '../../types/soc';
+import { canOpenPage } from '../../app/navigation';
 
 export interface DemoAlert {
   id: string;
@@ -202,11 +203,7 @@ function addMinutes(date: Date, minutes: number): string {
 
 // Presentation fixtures only: no API request, database write or incident detection.
 export function canViewDemoAlerts(user: User | null): boolean {
-  if (!user || user.requiresTwoFactorSetup) {
-    return false;
-  }
-
-  return ['Beheerder', 'Analist', 'Senior analist'].includes(user.role);
+  return canOpenPage(user, 'alerts');
 }
 
 export function getDemoAlerts(
