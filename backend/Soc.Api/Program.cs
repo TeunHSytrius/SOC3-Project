@@ -25,6 +25,7 @@ if (adoptBaseline)
 }
 
 var demo = builder.Configuration.GetValue<bool>("Demo:Enabled");
+var forwardedHeaders = TransportSecurity.Configure(builder, demo);
 builder.Services.AddDataProtection().SetApplicationName("SOC3");
 if (builder.Configuration["DataProtection:KeyPath"] is string keyPath)
 {
@@ -100,6 +101,11 @@ builder.Services.AddScoped<ApiKeyService>();
 builder.Services.AddScoped<IApiKeyValidator, ApiKeyValidator>();
 builder.Services.AddSingleton<ApiErrorLog>();
 var app = builder.Build();
+if (!demo)
+{
+    TransportSecurity.UseNonDemo(app, forwardedHeaders);
+}
+
 app.UseMiddleware<ApiErrorMiddleware>();
 app.UseStatusCodePages(async statusContext =>
 {
@@ -221,3 +227,5 @@ if (demo)
     }
 }
 app.Run();
+
+public partial class Program;

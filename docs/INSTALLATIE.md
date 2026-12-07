@@ -326,6 +326,75 @@ een afgeronde upgrade de eerder gemaakte back-up volgens de herstelprocedure
 van jouw SQL Server. Een downgrade tot migratie `0` verwijdert de tabellen
 van de baseline.
 
+### TLS en proxyconfiguratie voor niet-demo-omgevingen
+
+De Compose-bestanden en het native ontwikkelprofiel zijn bedoeld voor de
+lokale demo. Deze route gebruikt HTTP op loopback en kan demoaccounts maken.
+`Demo__Enabled=true` wordt alleen in `Development` geaccepteerd. Zet voor
+een gedeelde testomgeving of productie `ASPNETCORE_ENVIRONMENT=Production`
+en `Demo__Enabled=false`. Een niet-demo-app weigert HTTP met status 403 vóór
+de API, statische bestanden en cookie-uitgifte. Laat een eventuele publieke
+HTTP-naar-HTTPS-redirect door de reverse proxy afhandelen.
+
+**TLS op Kestrel.** Configureer een HTTPS-endpoint en een vertrouwd
+servercertificaat. Stel `AllowedHosts` in op de publieke hostnaam. Een
+voorbeeldconfiguratie zonder geheimen is:
+
+```dotenv
+ASPNETCORE_ENVIRONMENT=Production
+Demo__Enabled=false
+AllowedHosts=soc.example.org
+Kestrel__Endpoints__Public__Url=https://0.0.0.0:8443
+Kestrel__Certificates__Default__Path=/run/secrets/soc-tls.pfx
+DataProtection__KeyPath=/var/lib/soc/keys
+```
+
+Kestrel gebruikt TLS 1.2 of 1.3. Laat endpoint-specifieke protocoloverrides weg.
+Maak alleen de HTTPS-poort publiek bereikbaar. Lever het wachtwoord van het
+certificaat via `Kestrel__Certificates__Default__Password` vanuit de
+geheimenopslag van de omgeving aan.
+
+**TLS op een reverse proxy.** Configureer TLS 1.2 of 1.3 op de proxy. Stel
+`Security__TrustedProxy` in op het IP-adres van de directe proxy zoals de
+applicatie dat ziet, bijvoorbeeld `10.0.0.10`. De applicatie verwerkt één hop.
+Behoud de oorspronkelijke `Host`, overschrijf `X-Forwarded-Proto` en
+`X-Forwarded-For` met waarden bepaald door de proxy en verwijder door de
+client aangeleverde forwarded headers. Gebruik geen
+`ASPNETCORE_FORWARDEDHEADERS_ENABLED=true`. Maak de backend alleen
+bereikbaar voor de proxy. Bij HTTP tussen proxy en backend is die hop
+zichtbaar op het interne netwerk. Gebruik daar HTTPS als het verkeer over
+een gedeeld of onvoldoende vertrouwd netwerk gaat. De applicatie kan de
+TLS-versie aan de publieke kant van de proxy niet zelf controleren. Verifieer
+TLS-instellingen en redirects daarom bij de deployment.
+
+**Secrets en sleutels.** Lever `ConnectionStrings__Soc` vanuit de
+geheimenopslag aan en gebruik voor een externe SQL Server een vertrouwd
+certificaat met `Encrypt=True;TrustServerCertificate=False`. Gebruik de
+demowachtwoorden uitsluitend in de lokale demo. Zet geen echte
+verbindingsgegevens, wachtwoorden of sleutels in Git of CI-uitvoer.
+Gebruik voor Data Protection een blijvende map met toegang voor alleen
+het serviceaccount. Bij meerdere instanties moeten die instanties dezelfde
+sleutelset kunnen lezen. Versleutel de sleutelopslag en de back-up op omgevingsniveau. Verlies van deze sleutels kan sessies en met Data
+Protection beveiligde 2FA-gegevens onbruikbaar maken.
+
+De niet-demo-app stuurt HSTS op HTTPS en gebruikt een Content Security Policy
+voor de gebundelde React-app en de API op dezelfde origin. De CSP blokkeert
+onder meer externe scripts en insluiten in een iframe. Sessiecookies en
+CSRF-cookies gebruiken `Secure`, `HttpOnly` en `SameSite=Lax`.
+
+Controleer de niet-demo-instellingen met:
+
+```bash
+dotnet test backend/Soc.Tests/Soc.Tests.csproj --filter FullyQualifiedName~TransportSecurityTests
+```
+
+Deze tests gebruiken een tijdelijke Kestrel-host en een testcertificaat.
+Ze controleren directe TLS 1.2, de proxy-instellingen, HTTP-afwijzing en
+de headers en cookies. De bestaande native en Docker-smoketests oefenen
+de lokale demo uit.
+
+[ASP.NET Core achter een proxy](https://learn.microsoft.com/en-us/aspnet/core/host-and-deploy/proxy-load-balancer?view=aspnetcore-10.0)
+
 ### 2.6 Testen zonder Docker
 
 Voer de backendtests uit vanuit de hoofdmap:

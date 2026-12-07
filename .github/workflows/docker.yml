@@ -69,7 +69,7 @@ jobs:
 
   native:
     name: Native application startup and smoke test
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
@@ -158,10 +158,47 @@ jobs:
               -i /tmp/soc-audit.sql
           ' sh "$SOC_AUDIT_RUN_ID"
 
+      - name: Verify the production build over HTTPS in Chromium
+        shell: bash
+        env:
+          ASPNETCORE_ENVIRONMENT: Production
+          Demo__Enabled: 'false'
+          ConnectionStrings__Soc: 'Server=127.0.0.1,14333;Database=Soc3NativeCi;User Id=sa;Password=SocDemo!2026Local;Encrypt=True;TrustServerCertificate=True'
+          SOC_HTTPS_URL: https://localhost:8443
+        run: |
+          set -euo pipefail
+
+          browser_test="$RUNNER_TEMP/soc-browser-test"
+          mkdir -p "$browser_test"
+          cp tests/https-smoke.mjs "$browser_test/"
+          npm install --prefix "$browser_test" --no-save --no-package-lock playwright@1.57.0
+          "$browser_test/node_modules/.bin/playwright" install --with-deps chromium
+
+          cert_password="$(openssl rand -hex 24)"
+          cert_path="$RUNNER_TEMP/soc-ci-https.pfx"
+          dotnet dev-certs https --export-path "$cert_path" --password "$cert_password"
+          export Kestrel__Certificates__Default__Path="$cert_path"
+          export Kestrel__Certificates__Default__Password="$cert_password"
+          export Kestrel__Endpoints__Https__Url="$SOC_HTTPS_URL"
+          export ASPNETCORE_WEBROOT="$PWD/frontend/dist"
+
+          # The preceding native smoke test initialized this isolated database with demo fixtures.
+          dotnet run --project backend/Soc.Api/Soc.Api.csproj --no-launch-profile --no-build > "$RUNNER_TEMP/soc-https-api.log" 2>&1 &
+          api_pid=$!
+          trap 'kill "$api_pid" 2>/dev/null || true' EXIT
+
+          for attempt in $(seq 1 45); do
+            if curl -kfsS --max-time 2 "$SOC_HTTPS_URL/api/v1/health" >/dev/null 2>&1; then
+              break
+            fi
+            sleep 1
+          done
+          curl -kfsS --max-time 5 "$SOC_HTTPS_URL/api/v1/health" >/dev/null
+          node "$browser_test/https-smoke.mjs"
       - name: Print native diagnostics on failure
         if: failure()
         run: |
-          for log in "$RUNNER_TEMP/soc-native-api.log" "$RUNNER_TEMP/soc-native-frontend.log"; do
+          for log in "$RUNNER_TEMP/soc-native-api.log" "$RUNNER_TEMP/soc-native-frontend.log" "$RUNNER_TEMP/soc-https-api.log"; do
             if [ -f "$log" ]; then
               echo "=== $log ==="
               tail -n 150 "$log"

@@ -1,0 +1,178 @@
+using System.Net;
+using System.Security.Authentication;
+using System.Security.Cryptography;
+using System.Security.Cryptography.X509Certificates;
+using Microsoft.AspNetCore.Authentication.Cookies;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Hosting.Server;
+using Microsoft.AspNetCore.Hosting.Server.Features;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Identity;
+using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.AspNetCore.Server.Kestrel.Core;
+using Microsoft.AspNetCore.Server.Kestrel.Https;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
+using Microsoft.Extensions.Hosting;
+
+namespace Soc.Tests;
+
+public class TransportSecurityTests
+{
+    private const string CsrfPath = "/api/v1/auth/csrf";
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("192.0.2.10")]
+    public async Task NonDemoRejectsHttpEvenWithForwardedHeadersFromUntrustedPeer(string? proxy)
+    {
+        await using var application = CreateApplication(proxy: proxy);
+        ListenOnLoopback(application);
+        using var client = CreateClient(application);
+        using var request = new HttpRequestMessage(HttpMethod.Get, CsrfPath);
+        request.Headers.Add("X-Forwarded-Proto", "https");
+        request.Headers.Add("X-Forwarded-For", "192.0.2.20");
+
+        using var response = await client.SendAsync(request);
+
+        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+        Assert.False(response.Headers.Contains("Set-Cookie"));
+        Assert.Null(response.Headers.Location);
+    }
+
+    [Fact]
+    public async Task TrustedProxyMustForwardHttps()
+    {
+        await using var application = CreateApplication(proxy: "127.0.0.1");
+        ListenOnLoopback(application);
+        using var client = CreateClient(application);
+        using (var response = await client.GetAsync(CsrfPath))
+        {
+            Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+        }
+
+        using var request = new HttpRequestMessage(HttpMethod.Get, CsrfPath);
+        request.Headers.Add("X-Forwarded-Proto", "https");
+        request.Headers.Add("X-Forwarded-For", "192.0.2.20");
+        using var proxiedResponse = await client.SendAsync(request);
+
+        AssertSecureResponse(proxiedResponse);
+    }
+
+    [Fact]
+    public async Task DirectTls12SetsHeadersAndSecureCookies()
+    {
+        using var key = RSA.Create(2048);
+        var request = new CertificateRequest("CN=soc.test", key, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
+        using var certificate = request.CreateSelfSigned(DateTimeOffset.UtcNow.AddMinutes(-5), DateTimeOffset.UtcNow.AddHours(1));
+        await using var application = CreateApplication();
+        SslProtocols? allowedProtocols = null;
+        ListenOnLoopback(application, certificate, https => allowedProtocols = https.SslProtocols);
+        using var client = CreateClient(application, new HttpClientHandler
+        {
+            SslProtocols = SslProtocols.Tls12,
+            ServerCertificateCustomValidationCallback = (_, peer, _, _) =>
+                peer?.GetCertHashString() == certificate.GetCertHashString()
+        });
+
+        using var response = await client.GetAsync(CsrfPath);
+        AssertSecureResponse(response);
+        Assert.Equal(SslProtocols.Tls12 | SslProtocols.Tls13, allowedProtocols);
+
+        var cookieOptions = application.Services.GetRequiredService<IOptionsMonitor<CookieAuthenticationOptions>>();
+        foreach (var scheme in new[] {
+            IdentityConstants.ApplicationScheme, IdentityConstants.ExternalScheme,
+            IdentityConstants.TwoFactorUserIdScheme, IdentityConstants.TwoFactorRememberMeScheme
+        })
+        {
+            var cookie = cookieOptions.Get(scheme).Cookie;
+            Assert.True(cookie.HttpOnly);
+            Assert.Equal(CookieSecurePolicy.Always, cookie.SecurePolicy);
+            Assert.Equal(SameSiteMode.Lax, cookie.SameSite);
+        }
+    }
+
+    [Fact]
+    public async Task ProductionRefusesDemoConfiguration()
+    {
+        await using var application = CreateApplication(demo: true);
+        var exception = Assert.Throws<InvalidOperationException>(() => _ = application.Services);
+        Assert.Contains("Demo:Enabled is alleen toegestaan", exception.Message);
+    }
+
+    [Fact]
+    public async Task NonDemoRefusesGlobalForwardedHeaderMode()
+    {
+        await using var application = CreateApplication(automaticForwarding: true);
+        var exception = Assert.Throws<InvalidOperationException>(() => _ = application.Services);
+        Assert.Contains("ASPNETCORE_FORWARDEDHEADERS_ENABLED", exception.Message);
+    }
+
+    private static WebApplicationFactory<Program> CreateApplication(
+        string? proxy = null, bool demo = false, bool automaticForwarding = false) =>
+        new TransportApplication(proxy, demo, automaticForwarding);
+
+    // Supply startup settings before Program reads them and before the host is built.
+    private sealed class TransportApplication(string? proxy, bool demo, bool automaticForwarding) :
+        WebApplicationFactory<Program>
+    {
+        protected override IHost CreateHost(IHostBuilder builder)
+        {
+            builder.ConfigureHostConfiguration(configuration => configuration.AddInMemoryCollection(
+                new Dictionary<string, string?>
+                {
+                    ["environment"] = "Production",
+                    ["ConnectionStrings:Soc"] = "Server=127.0.0.1;Database=TransportTest;Integrated Security=true",
+                    ["AllowedHosts"] = "soc.test",
+                    ["Demo:Enabled"] = demo.ToString(),
+                    ["Security:TrustedProxy"] = proxy ?? "",
+                    ["ForwardedHeaders_Enabled"] = automaticForwarding.ToString()
+                }));
+            return base.CreateHost(builder);
+        }
+    }
+
+    private static void ListenOnLoopback(
+        WebApplicationFactory<Program> application,
+        X509Certificate2? certificate = null,
+        Action<HttpsConnectionAdapterOptions>? inspectHttps = null) =>
+        application.UseKestrel(options => options.Listen(IPAddress.Loopback, 0, listen =>
+        {
+            if (certificate is not null)
+            {
+                listen.UseHttps(https =>
+                {
+                    https.ServerCertificate = certificate;
+                    inspectHttps?.Invoke(https);
+                });
+            }
+        }));
+
+    private static HttpClient CreateClient(WebApplicationFactory<Program> application, HttpClientHandler? handler = null)
+    {
+        var addresses = application.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()!;
+        var client = new HttpClient(handler ?? new HttpClientHandler())
+        {
+            BaseAddress = new Uri(addresses.Addresses.Single())
+        };
+        client.DefaultRequestHeaders.Host = "soc.test";
+        return client;
+    }
+
+    private static void AssertSecureResponse(HttpResponseMessage response)
+    {
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Contains("frame-ancestors 'none'", Assert.Single(response.Headers.GetValues("Content-Security-Policy")));
+        Assert.Equal("DENY", Assert.Single(response.Headers.GetValues("X-Frame-Options")));
+        Assert.Equal("nosniff", Assert.Single(response.Headers.GetValues("X-Content-Type-Options")));
+        Assert.Equal("no-referrer", Assert.Single(response.Headers.GetValues("Referrer-Policy")));
+        Assert.Contains("camera=()", Assert.Single(response.Headers.GetValues("Permissions-Policy")));
+        Assert.StartsWith("max-age=", Assert.Single(response.Headers.GetValues("Strict-Transport-Security")));
+
+        var cookie = Assert.Single(response.Headers.GetValues("Set-Cookie")).ToLowerInvariant();
+        Assert.Contains("; secure", cookie);
+        Assert.Contains("; httponly", cookie);
+        Assert.Contains("; samesite=lax", cookie);
+    }
+}
