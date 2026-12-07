@@ -23,15 +23,15 @@ Alle navigatie komt uit `frontend/src/app/navigation.ts`:
 | Rol | Dashboard `/` | Alerts `/alerts` | Klanten `/customers` | Gebruikers & rollen `/users` | Auditlog `/audit` | Foutenlog `/errors` | Account `/account` |
 | --- | :-: | :-: | :-: | :-: | :-: | :-: | :-: |
 | Beheerder | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| Analist | ✓ | ✓ | | | | | ✓ |
-| Senior analist | ✓ | ✓ | | | | | ✓ |
-| Klant | ✓ | | | | | | ✓ |
-| Accountmanager | ✓ | | | | | | ✓ |
-| Ticket Intake Officer | ✓ | | | | | | ✓ |
-| Security Coordinator | ✓ | | | | | | ✓ |
-| System Owner | ✓ | | | | | | ✓ |
-| SOC-teamleider | ✓ | | | | | | ✓ |
-| 2FA nog niet ingesteld (alle rollen) | | | | | | | ✓ |
+| Analist | ✓ | ✓ | – | – | – | – | ✓ |
+| Senior analist | ✓ | ✓ | – | – | – | – | ✓ |
+| Klant | ✓ | – | – | – | – | – | ✓ |
+| Accountmanager | ✓ | – | – | – | – | – | ✓ |
+| Ticket Intake Officer | ✓ | – | – | – | – | – | ✓ |
+| Security Coordinator | ✓ | – | – | – | – | – | ✓ |
+| System Owner | ✓ | – | – | – | – | – | ✓ |
+| SOC-teamleider | ✓ | – | – | – | – | – | ✓ |
+| 2FA nog niet ingesteld (alle rollen) | – | – | – | – | – | – | ✓ |
 
 Alerts toont alleen de demofixtures uit US-04A en US-05A. Dat zijn geen echte tickets.
 
