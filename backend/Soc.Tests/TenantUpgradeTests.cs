@@ -34,7 +34,7 @@ public class TenantUpgradeTests
             var ticket = new ResearchCase
             {
                 ScopeId = scope.Id, OwnerId = user.Id, Owner = user.UserName, Priority = PriorityLevel.High,
-                Summary = "Saved summary", Conclusion = "Saved conclusion"
+                Summary = "Saved summary", Conclusion = "Saved conclusion", ClosedAt = DateTimeOffset.UtcNow
             };
             var deadline = DateTimeOffset.UtcNow.AddDays(1);
             var alert = new Alert { ScopeId = scope.Id, Case = ticket, Priority = PriorityLevel.High, Deadline = deadline };
@@ -71,24 +71,34 @@ public class TenantUpgradeTests
             Assert.Equal(legacyCustomer.Email, (await platform.Customers.SingleAsync()).Email);
 
             await using var upgraded = factory.Open(tenant);
-            var loaded = await upgraded.Cases.Include(item => item.Alerts).Include(item => item.Entries).SingleAsync();
+            var loaded = await upgraded.Cases.Include(item => item.Alerts).Include(item => item.Entries)
+                .Include(item => item.Investigation).SingleAsync();
             Assert.Equal((ticket.Id, ticket.OwnerId, ticket.Priority, ticket.Summary, ticket.Conclusion),
                 (loaded.Id, loaded.OwnerId, loaded.Priority, loaded.Summary, loaded.Conclusion));
             var retainedAlert = Assert.Single(loaded.Alerts);
             Assert.Equal((alert.Id, alert.Priority, alert.Deadline),
                 (retainedAlert.Id, retainedAlert.Priority, retainedAlert.Deadline));
             Assert.Equal(entry.Text, Assert.Single(loaded.Entries).Text);
-            Assert.Equal(audit.Action, (await upgraded.Audit.SingleAsync()).Action);
+            var retainedAudit = await upgraded.Audit.SingleAsync();
+            Assert.Equal((audit.Id, audit.ScopeId, audit.Actor, audit.Action, audit.Target, audit.CreatedAt),
+                (retainedAudit.Id, retainedAudit.ScopeId, retainedAudit.Actor, retainedAudit.Action,
+                    retainedAudit.Target, retainedAudit.CreatedAt));
+            var investigation = Assert.IsType<Investigation>(loaded.Investigation);
+            Assert.Equal((ticket.Summary, ticket.Conclusion, ticket.ClosedAt),
+                (investigation.Summary, investigation.Conclusion, investigation.CompletedAt));
+            Assert.Equal(InvestigationStatus.Completed, investigation.Status);
+            Assert.Null(investigation.OwnerId);
+            Assert.NotEmpty(investigation.RowVersion);
 
             var intake = new ResearchCase { ScopeId = scope.Id };
-            upgraded.AddRange(intake, new Investigation { ScopeId = scope.Id, CaseId = ticket.Id });
+            upgraded.Cases.Add(intake);
             upgraded.Alerts.Add(new Alert { ScopeId = scope.Id });
             await upgraded.SaveChangesAsync();
             Assert.NotEmpty((await upgraded.Investigations.SingleAsync()).RowVersion);
             Assert.Null((await upgraded.Cases.AsNoTracking().SingleAsync(item => item.Id == intake.Id)).Deadline);
             var versionCount = await upgraded.Database.SqlQueryRaw<int>(
                 $"SELECT COUNT(*) AS [Value] FROM [{upgraded.Schema}].[__SocTenantMigrations]").SingleAsync();
-            Assert.Equal(1, versionCount);
+            Assert.Equal(2, versionCount);
         }
         finally
         {

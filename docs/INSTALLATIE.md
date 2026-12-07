@@ -407,7 +407,12 @@ dotnet run --project backend/Soc.Api --no-launch-profile -- upgrade-tenant-schem
 ```
 
 Per klantschema worden de bestaande kolommen aangepast en wordt zo nodig
-`Investigations` aangemaakt. De wijzigingen en registratie in
+`Investigations` aangemaakt. Historische onderzoekstekst uit `Cases` wordt
+ook naar `Investigations` gekopieerd als de scope bij de tenant hoort en het
+ticket nog geen onderzoek heeft. De aanmaaktijd van het ticket is de vroegst
+bekende datum. Alleen bij een afsluitdatum én een conclusie wordt het
+onderzoek als afgerond overgenomen. De bronwaarden blijven bewaard.
+De wijzigingen en registratie in
 `__SocTenantMigrations` zitten in één transactie per klant. Bij een fout kun je
 de oorzaak oplossen en het commando opnieuw uitvoeren. Afgeronde
 klantschema’s worden overgeslagen. Herstel de back-up als de complete

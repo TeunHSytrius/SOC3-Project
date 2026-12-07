@@ -39,7 +39,38 @@ public sealed partial class TenantDbFactory
             await db.Database.ExecuteSqlRawAsync($"INSERT INTO {history} ([MigrationId]) VALUES ({{0}});", WorkflowMigration);
         }
 
+        const string investigationMigration = "002_RetainCaseInvestigationDetails";
+        if (!applied.Contains(investigationMigration, StringComparer.Ordinal))
+        {
+            await BackfillInvestigationDetailsAsync(db, schema, tenant.Id);
+            await db.Database.ExecuteSqlRawAsync(
+                $"INSERT INTO {history} ([MigrationId]) VALUES ({{0}});", investigationMigration);
+        }
+
         await transaction.CommitAsync();
+    }
+
+    private static Task BackfillInvestigationDetailsAsync(TenantDbContext db, string schema, Guid tenantId)
+    {
+        var sql = $"""
+            INSERT INTO {schema}.[Investigations]
+                ([Id], [ScopeId], [CaseId], [Status], [CreatedAt], [CompletedAt], [Summary], [Conclusion])
+            SELECT NEWID(), c.[ScopeId], c.[Id],
+                CASE WHEN c.[ClosedAt] IS NOT NULL AND NULLIF(TRIM(c.[Conclusion]), N'') IS NOT NULL
+                     THEN N'Completed' ELSE N'Open' END,
+                c.[CreatedAt],
+                CASE WHEN NULLIF(TRIM(c.[Conclusion]), N'') IS NOT NULL THEN c.[ClosedAt] END,
+                c.[Summary], NULLIF(c.[Conclusion], N'')
+            FROM {schema}.[Cases] AS c
+            INNER JOIN [platform].[Scopes] AS s ON s.[Id] = c.[ScopeId] AND s.[TenantId] = {{0}}
+            WHERE (NULLIF(TRIM(c.[Summary]), N'') IS NOT NULL OR NULLIF(TRIM(c.[Conclusion]), N'') IS NOT NULL)
+                AND NOT EXISTS (
+                    SELECT 1 FROM {schema}.[Investigations] AS i
+                    WHERE i.[ScopeId] = c.[ScopeId] AND i.[CaseId] = c.[Id]
+                );
+            """;
+
+        return db.Database.ExecuteSqlRawAsync(sql, tenantId);
     }
 
     private static async Task ApplyWorkflowSchemaAsync(TenantDbContext db, string schema)
