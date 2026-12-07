@@ -1,4 +1,5 @@
 using System.Buffers.Text;
+using System.Diagnostics.CodeAnalysis;
 using System.Security.Cryptography;
 using System.Text;
 
@@ -10,6 +11,7 @@ public static class ApiKeys
     private const int KeyLength = 47;
     private const int VisiblePrefixLength = 12;
     private const string KeyPrefix = "soc_";
+
     public static string Generate()
     {
         byte[] randomBytes = RandomNumberGenerator.GetBytes(RandomByteCount);
@@ -27,12 +29,12 @@ public static class ApiKeys
 
         return Convert.ToHexString(hashBytes);
     }
+
     public static string GetPrefix(string apiKey)
     {
         ArgumentNullException.ThrowIfNull(apiKey);
 
-        if (apiKey.Length != KeyLength ||
-            !apiKey.StartsWith(KeyPrefix, StringComparison.Ordinal))
+        if (!HasExpectedPrefixAndLength(apiKey))
         {
             throw new ArgumentException(
                 "Invalid API key format.",
@@ -40,5 +42,33 @@ public static class ApiKeys
         }
 
         return apiKey[..VisiblePrefixLength];
+    }
+
+    public static bool IsValidFormat(
+        [NotNullWhen(true)] string? apiKey)
+    {
+        if (apiKey is null || !HasExpectedPrefixAndLength(apiKey))
+        {
+            return false;
+        }
+
+        foreach (char character in apiKey.AsSpan(KeyPrefix.Length))
+        {
+            if (!char.IsAsciiLetterOrDigit(character) &&
+                character != '-' &&
+                character != '_')
+            {
+                return false;
+            }
+        }
+
+        // Bij 32 bytes Base64Url-data zijn de laatste twee bits opvulbits.
+        return "AEIMQUYcgkosw048".Contains(apiKey[^1]);
+    }
+
+    private static bool HasExpectedPrefixAndLength(string apiKey)
+    {
+        return apiKey.Length == KeyLength &&
+            apiKey.StartsWith(KeyPrefix, StringComparison.Ordinal);
     }
 }
