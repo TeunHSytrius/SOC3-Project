@@ -4,6 +4,7 @@ using System.Text.Json;
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using Soc.Business.DTOs;
+using Soc.Business.Security;
 using Soc.Business.Services;
 using Soc.Data.Context;
 using Soc.Data.Entities;
@@ -34,6 +35,10 @@ public sealed class ApiKeyValidatorTests
     [InlineData("soc_AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh+")]
     [InlineData("soc_AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh9")]
     [InlineData("soc_AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHhé")]
+    [InlineData("soc_AAECAwQFBgcICQoLDA0OD+AREhMUFRYXGBkaGxwdHh8")]
+    [InlineData("soc_AAECAwQFBgcICQoLDA0OD/AREhMUFRYXGBkaGxwdHh8")]
+    [InlineData("soc_AAECAwQFBgcICQoLDA0ODéAREhMUFRYXGBkaGxwdHh8")]
+    [InlineData("soc_AAECAwQFBgcICQoLDA0OD AREhMUFRYXGBkaGxwdHh8")]
     public async Task ValidateAsync_MalformedKey_ReturnsNullWithoutDatabase(
         string? apiKey)
     {
@@ -59,7 +64,7 @@ public sealed class ApiKeyValidatorTests
     }
 
     [Fact]
-    public async Task ValidateAsync_DatabaseUnavailable_DoesNotHideFailure()
+    public async Task ValidateAsync_MissingDatabaseConfiguration_DoesNotHideFailure()
     {
         await using var db = OpenUnconfiguredDatabase();
 
@@ -123,6 +128,30 @@ public sealed class ApiKeyValidatorTests
 
             Assert.DoesNotContain(ValidKey, json.GetRawText());
             Assert.DoesNotContain(HashForFixture(ValidKey), json.GetRawText());
+        });
+    }
+
+    [SqlServerFact]
+    public async Task ValidateAsync_GeneratedKey_ReturnsVerifiedIdentity()
+    {
+        await WithDatabaseAsync(async db =>
+        {
+            // Controleer of generatie en validatie hetzelfde sleutelcontract volgen.
+            string apiKey = ApiKeys.Generate();
+
+            var seeded = await SeedSourceAsync(db, apiKey);
+
+            var validator = new ApiKeyValidator(db);
+
+            ApiKeyValidationResult? result =
+                await validator.ValidateAsync(apiKey);
+
+            Assert.Equal(
+                new ApiKeyValidationResult(
+                    seeded.Tenant.Id,
+                    seeded.Scope.Id,
+                    seeded.Source.Id),
+                result);
         });
     }
 
