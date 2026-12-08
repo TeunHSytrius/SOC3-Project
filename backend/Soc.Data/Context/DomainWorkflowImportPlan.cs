@@ -18,6 +18,10 @@ public static class DomainWorkflowImportPlan
         SocDbContext database, IEnumerable<DomainCustomerBinding> bindings)
     {
         var byCustomer = bindings.ToLookup(binding => binding.CustomerId);
+        var multiOrganizationCustomers = (await database.CustomerOrganizations.AsNoTracking()
+            .GroupBy(link => link.CustomerId)
+            .Where(group => group.Count() > 1)
+            .Select(group => group.Key).ToListAsync()).ToHashSet();
         var scopes = await database.Scopes.AsNoTracking().ToDictionaryAsync(scope => scope.Id);
         var tenants = await database.Tenants.AsNoTracking().ToDictionaryAsync(tenant => tenant.Id);
         var alerts = await database.Alerts.AsNoTracking()
@@ -39,7 +43,11 @@ public static class DomainWorkflowImportPlan
             var research = ticket is null ? null : researchByTicket[ticket.TicketId].SingleOrDefault();
             DomainCustomerBinding? target = null;
 
-            if (customerBindings.Length != 1)
+            if (multiOrganizationCustomers.Contains(alert.CustomerId))
+            {
+                findings.Add("MultiOrganizationCustomerRequiresRecordReview");
+            }
+            else if (customerBindings.Length != 1)
             {
                 findings.Add(customerBindings.Length == 0 ? "MissingCustomerScope" : "AmbiguousCustomerScope");
             }

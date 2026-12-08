@@ -7,7 +7,7 @@ public sealed partial class TenantDbFactory
 {
     private const string WorkflowMigration = "001_TenantWorkflow";
 
-    public async Task UpgradeSchemaAsync(Tenant tenant)
+    public async Task<IReadOnlyList<Guid>> UpgradeSchemaAsync(Tenant tenant)
     {
         await using var db = Open(tenant);
         await using var transaction = await db.Database.BeginTransactionAsync();
@@ -36,6 +36,11 @@ public sealed partial class TenantDbFactory
         {
             await ApplyLegacySchemaUpgradesAsync(db);
             await ApplyWorkflowSchemaAsync(db, schema);
+        }
+
+        await ValidateInvestigationSchemaAsync(db);
+        if (!applied.Contains(WorkflowMigration, StringComparer.Ordinal))
+        {
             await db.Database.ExecuteSqlRawAsync($"INSERT INTO {history} ([MigrationId]) VALUES ({{0}});", WorkflowMigration);
         }
 
@@ -47,8 +52,71 @@ public sealed partial class TenantDbFactory
                 $"INSERT INTO {history} ([MigrationId]) VALUES ({{0}});", investigationMigration);
         }
 
+        var unresolvedSql = $$"""
+            SELECT c.[Id] AS [Value] FROM {{schema}}.[Cases] AS c
+            WHERE (NULLIF(TRIM(c.[Summary]), N'') IS NOT NULL OR NULLIF(TRIM(c.[Conclusion]), N'') IS NOT NULL)
+                AND NOT EXISTS (
+                    SELECT 1 FROM [platform].[Scopes] s WHERE s.[Id] = c.[ScopeId] AND s.[TenantId] = {0}
+                )
+            """;
+        var unresolved = await db.Database.SqlQueryRaw<Guid>(unresolvedSql, tenant.Id).ToListAsync();
         await transaction.CommitAsync();
+        return unresolved;
     }
+
+    private static Task ValidateInvestigationSchemaAsync(TenantDbContext db) =>
+        db.Database.ExecuteSqlInterpolatedAsync($"""
+            DECLARE @table int = OBJECT_ID(QUOTENAME({db.Schema}) + N'.[Investigations]', N'U');
+            DECLARE @cases int = OBJECT_ID(QUOTENAME({db.Schema}) + N'.[Cases]', N'U');
+            IF NOT EXISTS (SELECT 1 FROM sys.tables WHERE object_id = @table)
+                THROW 50001, 'Investigations table is missing.', 1;
+
+            IF EXISTS (
+                SELECT expected.column_name, expected.type_name, expected.nullable
+                FROM (VALUES
+                    (N'Id', N'uniqueidentifier', 0), (N'ScopeId', N'uniqueidentifier', 0),
+                    (N'CaseId', N'uniqueidentifier', 0), (N'OwnerId', N'uniqueidentifier', 1),
+                    (N'RowVersion', N'timestamp', 0), (N'Status', N'nvarchar', 0),
+                    (N'CreatedAt', N'datetimeoffset', 0), (N'CompletedAt', N'datetimeoffset', 1),
+                    (N'Summary', N'nvarchar', 1), (N'Conclusion', N'nvarchar', 1)
+                ) expected(column_name, type_name, nullable)
+                EXCEPT
+                SELECT c.name, TYPE_NAME(c.user_type_id), CONVERT(int, c.is_nullable)
+                FROM sys.columns c WHERE c.object_id = @table
+                    AND (TYPE_NAME(c.user_type_id) <> N'nvarchar' OR c.max_length = -1)
+            ) OR (SELECT COUNT(*) FROM sys.columns WHERE object_id = @table) <> 10
+                THROW 50002, 'Investigations has unexpected columns or types.', 1;
+
+            IF NOT EXISTS (
+                SELECT 1 FROM sys.indexes i JOIN sys.index_columns ic
+                    ON ic.object_id = i.object_id AND ic.index_id = i.index_id
+                WHERE i.object_id = @table AND i.is_primary_key = 1 AND i.is_disabled = 0
+                GROUP BY i.index_id
+                HAVING COUNT(*) = 1
+                    AND MAX(CASE WHEN COL_NAME(ic.object_id, ic.column_id) = N'Id' AND ic.key_ordinal = 1 THEN 1 ELSE 0 END) = 1
+            ) OR NOT EXISTS (
+                SELECT 1 FROM sys.indexes i JOIN sys.index_columns ic
+                    ON ic.object_id = i.object_id AND ic.index_id = i.index_id
+                WHERE i.object_id = @table AND i.is_unique = 1 AND i.is_disabled = 0 AND i.has_filter = 0
+                    AND ic.key_ordinal > 0
+                GROUP BY i.index_id
+                HAVING COUNT(*) = 2 AND SUM(CASE
+                    WHEN COL_NAME(ic.object_id, ic.column_id) = N'ScopeId' AND ic.key_ordinal = 1 THEN 1
+                    WHEN COL_NAME(ic.object_id, ic.column_id) = N'CaseId' AND ic.key_ordinal = 2 THEN 1 ELSE 0 END) = 2
+            ) OR NOT EXISTS (
+                SELECT 1 FROM sys.foreign_keys fk JOIN sys.foreign_key_columns fkc ON fkc.constraint_object_id = fk.object_id
+                WHERE fk.parent_object_id = @table AND fk.referenced_object_id = @cases
+                    AND fk.is_disabled = 0 AND fk.is_not_trusted = 0
+                    AND fk.delete_referential_action = 0 AND fk.update_referential_action = 0
+                GROUP BY fk.object_id
+                HAVING COUNT(*) = 2 AND SUM(CASE
+                    WHEN COL_NAME(@table, fkc.parent_column_id) = N'ScopeId'
+                        AND COL_NAME(@cases, fkc.referenced_column_id) = N'ScopeId' THEN 1
+                    WHEN COL_NAME(@table, fkc.parent_column_id) = N'CaseId'
+                        AND COL_NAME(@cases, fkc.referenced_column_id) = N'Id' THEN 1 ELSE 0 END) = 2
+            )
+                THROW 50003, 'Investigations has unexpected keys or constraints.', 1;
+            """);
 
     private static Task BackfillInvestigationDetailsAsync(TenantDbContext db, string schema, Guid tenantId)
     {

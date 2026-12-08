@@ -8,6 +8,44 @@ namespace Soc.Tests;
 public class TenantUpgradeTests
 {
     [SqlServerFact]
+    public async Task InvalidInvestigationSchemaRollsBackEarlierSchemaChanges()
+    {
+        var connection = SqlServerTestDatabase.CreateConnectionString();
+        await using var platform = new SocDbContext(
+            new DbContextOptionsBuilder<SocDbContext>().UseSqlServer(connection).Options);
+        try
+        {
+            await platform.Database.MigrateAsync();
+            var tenant = new Tenant();
+            tenant.SchemaName = $"tenant_{tenant.Id:N}";
+            var factory = new TenantDbFactory(connection);
+            await factory.ProvisionAsync(tenant);
+            await using var tenantDb = factory.Open(tenant);
+            var schema = $"[{tenantDb.Schema}]";
+            var ddl = $"""
+                ALTER TABLE {schema}.[Investigations] DROP COLUMN [Summary];
+                ALTER TABLE {schema}.[Cases] DROP CONSTRAINT [CK_Case_Deadline];
+                ALTER TABLE {schema}.[Cases] DROP COLUMN [Deadline];
+                """;
+            await tenantDb.Database.ExecuteSqlRawAsync(ddl);
+
+            var exception = await Assert.ThrowsAsync<Microsoft.Data.SqlClient.SqlException>(
+                () => factory.UpgradeSchemaAsync(tenant));
+            Assert.Equal(50002, exception.Number);
+            Assert.Empty(await platform.Database.SqlQuery<string>(
+                $"SELECT name AS [Value] FROM sys.tables WHERE object_id = OBJECT_ID({schema + ".[__SocTenantMigrations]"})")
+                .ToListAsync());
+            Assert.Empty(await platform.Database.SqlQuery<string>(
+                $"SELECT name AS [Value] FROM sys.columns WHERE object_id = OBJECT_ID({schema + ".[Cases]"}) AND name = N'Deadline'")
+                .ToListAsync());
+        }
+        finally
+        {
+            await platform.Database.EnsureDeletedAsync();
+        }
+    }
+
+    [SqlServerFact]
     public async Task UpgradeRetainsExistingRecordsAndEnablesNewWorkflow()
     {
         var connection = SqlServerTestDatabase.CreateConnectionString();
@@ -36,6 +74,11 @@ public class TenantUpgradeTests
                 ScopeId = scope.Id, OwnerId = user.Id, Owner = user.UserName, Priority = PriorityLevel.High,
                 Summary = "Saved summary", Conclusion = "Saved conclusion", ClosedAt = DateTimeOffset.UtcNow
             };
+            var unresolvedTicket = new ResearchCase
+            {
+                ScopeId = Guid.NewGuid(), OwnerId = user.Id, Owner = user.UserName, Priority = PriorityLevel.High,
+                Summary = "An unresolved legacy scope"
+            };
             var deadline = DateTimeOffset.UtcNow.AddDays(1);
             var alert = new Alert { ScopeId = scope.Id, Case = ticket, Priority = PriorityLevel.High, Deadline = deadline };
             var entry = new CaseEvent { ScopeId = scope.Id, CaseId = ticket.Id, Text = "Existing timeline" };
@@ -43,7 +86,7 @@ public class TenantUpgradeTests
 
             await using (var tenantDb = factory.Open(tenant))
             {
-                tenantDb.AddRange(ticket, alert, entry, audit);
+                tenantDb.AddRange(ticket, unresolvedTicket, alert, entry, audit);
                 await tenantDb.SaveChangesAsync();
 
                 // Recreate the pre-US-46B columns in this disposable database.
@@ -62,8 +105,8 @@ public class TenantUpgradeTests
                     """);
             }
 
-            await factory.UpgradeSchemaAsync(tenant);
-            await factory.UpgradeSchemaAsync(tenant);
+            Assert.Equal(unresolvedTicket.Id, Assert.Single(await factory.UpgradeSchemaAsync(tenant)));
+            Assert.Equal(unresolvedTicket.Id, Assert.Single(await factory.UpgradeSchemaAsync(tenant)));
 
             platform.ChangeTracker.Clear();
             Assert.Equal(user.Id, (await platform.Users.SingleAsync()).Id);
@@ -72,7 +115,7 @@ public class TenantUpgradeTests
 
             await using var upgraded = factory.Open(tenant);
             var loaded = await upgraded.Cases.Include(item => item.Alerts).Include(item => item.Entries)
-                .Include(item => item.Investigation).SingleAsync();
+                .Include(item => item.Investigation).SingleAsync(item => item.Id == ticket.Id);
             Assert.Equal((ticket.Id, ticket.OwnerId, ticket.Priority, ticket.Summary, ticket.Conclusion),
                 (loaded.Id, loaded.OwnerId, loaded.Priority, loaded.Summary, loaded.Conclusion));
             var retainedAlert = Assert.Single(loaded.Alerts);

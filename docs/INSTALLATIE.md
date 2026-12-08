@@ -414,8 +414,8 @@ bekende datum. Alleen bij een afsluitdatum én een conclusie wordt het
 onderzoek als afgerond overgenomen. De bronwaarden blijven bewaard.
 De wijzigingen en registratie in
 `__SocTenantMigrations` zitten in één transactie per klant. Bij een fout kun je
-de oorzaak oplossen en het commando opnieuw uitvoeren. Afgeronde
-klantschema’s worden overgeslagen. Herstel de back-up als de complete
+de oorzaak oplossen en het commando opnieuw uitvoeren. Afgeronde migratiestappen worden overgeslagen. De structuur van `Investigations` wordt opnieuw gevalideerd. Afwijkingen veroorzaken een rollback.
+De uitvoer meldt oude cases met een ontbrekende of ongeldige scope als `HeldForReview InvalidLegacyCaseScope`. Herstel de back-up als de complete
 deployment moet worden teruggedraaid. De lokale demo gebruikt hetzelfde
 upgradepad bij het openen van een bestaande demodatabase.
 

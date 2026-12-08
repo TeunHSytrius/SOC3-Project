@@ -44,7 +44,7 @@ public static class DomainWorkflowImporter
         {
             var recorded = await database.Database.SqlQuery<Receipt>(
                 $"""
-                SELECT [TenantId], [ScopeId], [NewAlertId], [NewTicketId], [NewInvestigationId],
+                SELECT [TicketId], [ResearchId], [TenantId], [ScopeId], [NewAlertId], [NewTicketId], [NewInvestigationId],
                     [AlertEmployeeId], [ResolvedByEmployeeId], [InvestigationEmployeeId]
                 FROM [platform].[__SocDomainWorkflowImports] WHERE [AlertId] = {item.AlertId}
                 """).SingleOrDefaultAsync();
@@ -107,7 +107,7 @@ public static class DomainWorkflowImporter
             target.Alerts.Add(newAlert);
             await target.SaveChangesAsync();
 
-            var receipt = new Receipt(tenant.Id, scopeId, newAlert.Id, newTicket?.Id, newInvestigation?.Id,
+            var receipt = new Receipt(item.TicketId, item.ResearchId, tenant.Id, scopeId, newAlert.Id, newTicket?.Id, newInvestigation?.Id,
                 alert.EmployeeId, ticket?.ResolvedById, research?.EmployeeId);
             await database.Database.ExecuteSqlInterpolatedAsync(
                 $"""
@@ -126,14 +126,29 @@ public static class DomainWorkflowImporter
         return results;
     }
 
-    private sealed record Receipt(Guid TenantId, Guid ScopeId, Guid NewAlertId, Guid? NewTicketId,
-        Guid? NewInvestigationId, int? AlertEmployeeId, int? ResolvedByEmployeeId, int? InvestigationEmployeeId)
+    private sealed record Receipt(int? TicketId, int? ResearchId, Guid TenantId, Guid ScopeId, Guid NewAlertId,
+        Guid? NewTicketId, Guid? NewInvestigationId, int? AlertEmployeeId, int? ResolvedByEmployeeId,
+        int? InvestigationEmployeeId)
     {
-        public DomainWorkflowImportResult Result(int alertId, string outcome, string[] findings) =>
-            new(alertId, outcome, NewAlertId, NewTicketId, NewInvestigationId,
-                AlertEmployeeId, ResolvedByEmployeeId, InvestigationEmployeeId,
-                AlertEmployeeId.HasValue || ResolvedByEmployeeId.HasValue || InvestigationEmployeeId.HasValue
-                    ? [.. findings, "LegacyEmployeeReferencesRetained"]
-                    : findings);
+        public DomainWorkflowImportResult Result(int alertId, string outcome, string[] findings)
+        {
+            var retained = new List<string>(findings);
+            if (TicketId.HasValue)
+            {
+                retained.Add("TicketDetailsAndNotesRetainedInSource");
+            }
+            if (ResearchId.HasValue)
+            {
+                retained.Add("InvestigationPriorityAndEvidenceRetainedInSource");
+            }
+            if (AlertEmployeeId.HasValue || ResolvedByEmployeeId.HasValue || InvestigationEmployeeId.HasValue)
+            {
+                retained.Add("LegacyEmployeeReferencesRetained");
+            }
+
+            return new(alertId, retained.Count == 0 ? outcome : $"{outcome}WithFindings",
+                NewAlertId, NewTicketId, NewInvestigationId,
+                AlertEmployeeId, ResolvedByEmployeeId, InvestigationEmployeeId, retained.ToArray());
+        }
     }
 }

@@ -56,8 +56,12 @@ if (upgradeTenantSchemas)
     var factory = new TenantDbFactory(connection);
     foreach (var tenant in await database.Tenants.AsNoTracking().OrderBy(item => item.Id).ToListAsync())
     {
-        await factory.UpgradeSchemaAsync(tenant);
+        var unresolved = await factory.UpgradeSchemaAsync(tenant);
         Console.WriteLine($"Klantschema {tenant.SchemaName} is bijgewerkt.");
+        foreach (var caseId in unresolved)
+        {
+            Console.WriteLine($"HeldForReview InvalidLegacyCaseScope {tenant.SchemaName} {caseId}");
+        }
     }
 
     return;

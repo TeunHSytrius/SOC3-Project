@@ -115,3 +115,29 @@ US-46B levert de EF-mapping voor nieuw ingerichte klantschema’s. De gezamenlij
 ## Testen
 
 `TenantWorkflowModelTests` controleert de EF-mapping en test op echte SQL Server een verse database met twee klantschema’s. De test bewaart een ongeclassificeerde alert en een ticket zonder alert, eigenaar, prioriteit of deadline. Daarna koppelt de test twee alerts en één onderzoek aan hetzelfde ticket en controleert afwijzing van scope- en klantoverschrijdende koppelingen, een tweede onderzoek en ongeldige deadlines. Twee databasecontexten tonen aan dat een verouderde onderzoeksupdate wordt geweigerd.
+
+## Importbeslissingen en bronvelden
+
+Een klantbinding is alleen bruikbaar voor een bronklant met maximaal één
+organisatie. Bij meerdere organisaties vereist elk bronrecord handmatige
+beoordeling. De import kan in dat geval geen organisatie afleiden uit
+`CustomerId`. Een latere, expliciete binding per record vereist bewijs
+van de bronorganisatie én de doelscope.
+
+| Bron | Overgenomen | Blijft in de bron voor beoordeling |
+| --- | --- | --- |
+| Alert | Titel, omschrijving, brontype, aanmaaktijd, bevestigde scope | Medewerker-ID staat in het register en wordt pas gekoppeld na bevestiging van de Identity-gebruiker en diens scopetoegang. |
+| Ticket | Alertrelatie, aanmaaktijd, deadline. Een bestaande oplostijd levert status `Resolved` op. | Beschrijving, oorspronkelijke `ResolvedAt` en SLA-waarde, notities en het medewerker-ID van de oplosser. `ClosedAt` blijft gereserveerd voor een echte afsluitdatum. |
+| Onderzoek | Ticketrelatie, aanmaaktijd en onderzoekstekst als samenvatting | Onderzoeksprioriteit, bewijsstukken en medewerker-ID. De onderzoeksprioriteit wordt niet als ticketprioriteit geïnterpreteerd. |
+
+`ImportedWithFindings` en `AlreadyImportedWithFindings` betekenen dat de
+operationele records zijn aangemaakt, met broninformatie die nog moet worden
+beoordeeld. Gebruik de oude ticket- en onderzoeks-ID’s in het importregister
+om die gegevens terug te vinden. Leg voor een vervolgimport eerst vast waar
+de historische velden thuishoren en valideer de rechten op bewijsstukken.
+
+Na de platformbaseline volgen de tenantmigraties 001 (workflowtabellen) en
+002 (historische onderzoekstekst). US-03 kan daarna bronregistraties aan
+gevalideerde scopes koppelen. US-45 gebruikt de behouden platformrollen voor
+toewijzing. US-48 kan auditkoppelingen op de bewaarde scope-ID’s controleren.
+US-39 kan daarna onderzoeksmutaties op `Investigation` en `RowVersion` baseren.
