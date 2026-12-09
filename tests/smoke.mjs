@@ -1153,6 +1153,146 @@ await verifyAuditAuthorization(admin, analyst, customer, guest);
 console.log("PASS: US-48A platform audit integrity.");
 
 // ============================================================
+// US-04 Werkvoorraad
+// ============================================================
+
+{
+  const queue = (client, query = "") => client.request(`workqueue${query}`);
+  const ok = async (client, query = "") => {
+    const { status, data } = await queue(client, query);
+    assert.equal(status, 200, `workqueue${query}: ${JSON.stringify(data)}`);
+    return data;
+  };
+  const closed = ["Dismissed", "Resolved"];
+
+  // Rollen zonder werkvoorraad krijgen geen toegang.
+  assert.equal((await queue(admin)).status, 403, "Beheerder");
+  assert.equal((await queue(customer)).status, 403, "Klant");
+
+  // Een analist ziet alleen eigen toegewezen werk.
+  const analystMe = await analyst.ok("auth/me");
+  const own = await ok(analyst, "?pageSize=100");
+  assert(own.totalCount > 0, "Analist heeft geen eigen werk in de demo");
+  for (const item of own.items) {
+    assert(
+      item.ownerId === analystMe.id || item.ticketId !== null,
+      `Analist ziet werk van een ander: ${item.number}`,
+    );
+  }
+
+  const senior = new Client();
+  await senior.login("senior");
+  const all = await ok(senior, "?pageSize=100");
+  assert(
+    all.totalCount > own.totalCount,
+    "Senior analist ziet niet meer dan de analist",
+  );
+  assert(
+    all.items.every((item) => !closed.includes(item.status)),
+    "Standaard alleen open alerts",
+  );
+  assert(
+    all.items.some((item) => item.priority === null),
+    "Ontbrekende prioriteit moet null blijven",
+  );
+  assert(
+    all.items.every((item) => item.slaStatus === null),
+    "SLA-status volgt uit US-08",
+  );
+
+  // Sortering en paginering op ontvangsttijd.
+  const received = all.items.map((item) => Date.parse(item.receivedAt));
+  assert.deepEqual(
+    received,
+    [...received].sort((a, b) => b - a),
+    "Niet nieuwste eerst",
+  );
+  const page1 = await ok(senior, "?pageSize=5&page=1");
+  const page2 = await ok(senior, "?pageSize=5&page=2");
+  assert.equal(page1.items.length, 5);
+  assert.equal(page1.totalCount, all.totalCount);
+  assert.deepEqual(
+    [...page1.items, ...page2.items].map((item) => item.id),
+    all.items.slice(0, 10).map((item) => item.id),
+    "Pagina's sluiten niet op elkaar aan",
+  );
+  const oldest = await ok(senior, "?sort=oldest&pageSize=100");
+  assert.deepEqual(
+    oldest.items.map((item) => item.id),
+    [...all.items].reverse().map((item) => item.id),
+  );
+
+  // Filters, ook gecombineerd en met lege uitkomst.
+  const resolved = await ok(senior, "?status=Resolved&pageSize=100");
+  assert(
+    resolved.totalCount > 0 &&
+      resolved.items.every((item) => item.status === "Resolved"),
+  );
+  const high = await ok(senior, `?priority=High&organizationId=${north.id}`);
+  assert(high.totalCount > 0);
+  assert(
+    high.items.every(
+      (item) => item.priority === "High" && item.organizationId === north.id,
+    ),
+  );
+  const combined = await ok(senior, "?status=New&priority=High");
+  assert(
+    combined.items.every(
+      (item) => item.status === "New" && item.priority === "High",
+    ),
+  );
+  const empty = await ok(senior, "?status=Escalated&priority=Low");
+  assert.deepEqual([empty.items.length, empty.totalCount], [0, 0]);
+  const future = await ok(senior, "?from=2099-01-01T00:00:00Z");
+  assert.equal(future.totalCount, 0);
+
+  // Ongeldige invoer.
+  for (const query of [
+    "?status=Open",
+    "?priority=3",
+    "?sort=priority",
+    "?pageSize=101",
+    "?page=0",
+    "?from=2026-12-02T00:00:00Z&to=2026-12-01T00:00:00Z",
+  ]) {
+    assert.equal((await queue(senior, query)).status, 400, query);
+  }
+
+  // Klantisolatie: een teamleider met alleen Northstar ziet geen andere klant.
+  const leadEmail = `werkvoorraad-${unique}@soc.demo`;
+  await admin.post("users", {
+    name: "Werkvoorraad teamleider",
+    email: leadEmail,
+    password: "TestAccount2026!",
+    role: "SOC-teamleider",
+    organizationIds: [north.id],
+  });
+  const lead = new Client();
+  await lead.post("auth/login", {
+    username: leadEmail,
+    password: "TestAccount2026!",
+  });
+  const leadQueue = await ok(lead, "?pageSize=100");
+  assert(leadQueue.totalCount > 0);
+  assert(
+    leadQueue.items.every((item) => item.organizationId === north.id),
+    "Andere klant zichtbaar",
+  );
+  assert.equal((await queue(lead, `?organizationId=${delta.id}`)).status, 403);
+
+  // Raadplegen wordt geaudit zonder klantinhoud.
+  const leadMe = await lead.ok("auth/me");
+  const queueAudit = (await admin.ok("audit")).filter(
+    (row) =>
+      row.action === "Werkvoorraad geraadpleegd" && row.actor === leadMe.id,
+  );
+  assert(queueAudit.length > 0, "Werkvoorraad-audit ontbreekt");
+  assert(queueAudit.every((row) => row.target.startsWith("status=")));
+
+  console.log("PASS: US-04 werkvoorraad.");
+}
+
+// ============================================================
 // Regressietests
 // ============================================================
 
@@ -1177,5 +1317,5 @@ await customer.post("auth/logout");
 assert.equal((await customer.request("auth/me")).status, 401);
 
 console.log(
-  "PASS: Sprint 1 regression tests, US-03A API key management, US-45A SOC process roles and US-48A platform audit integrity.",
+  "PASS: Sprint 1 regression tests, US-03A API key management, US-45A SOC process roles, US-48A platform audit integrity and US-04 work queue.",
 );
