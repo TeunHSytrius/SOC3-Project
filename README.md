@@ -432,14 +432,16 @@ flowchart TD
 | Laag         | Verantwoordelijkheid                                               |
 | ------------ | ------------------------------------------------------------------ |
 | Frontend     | Schermen, interactie, navigatie en API-verzoeken                   |
-| Soc.Api      | Controllers, HTTP-contracten, middleware en applicatieconfiguratie |
-| Soc.Business | Bedrijfslogica, services, DTO's, repositories en securityhelpers   |
-| Soc.Data     | EF Core-contexten, entiteiten, mappings en migraties               |
+| Soc.Api      | Authenticatie aan de HTTP-grens, controllers, HTTP-contracten, middleware en applicatieconfiguratie; controllers geven verzoeken door aan services |
+| Soc.Business | Bedrijfsregels, autorisatielogica, services, request- en responsemodellen, repositories en securityhelpers |
+| Soc.Data     | EF Core-contexten, entiteiten, mappings, SQL Server-datatoegang en migraties |
 | Soc.Tests    | Unit-, contract- en SQL-integratietests                            |
 
 De frontend communiceert uitsluitend via de API. Authenticatie, autorisatie en klantisolatie worden server-side gecontroleerd.
 
 ASP.NET Core Identity verzorgt gebruikersauthenticatie en sessies. Browsermutaties gebruiken CSRF-bescherming.
+
+Plaats geen bedrijfsregels in controllers of React-componenten. Gebruik bij klantgebonden acties de server-side toegangscontrole; vertrouw geen klant- of scope-ID's die alleen door de client zijn aangeleverd.
 
 Externe API-sleutelvalidatie is een afzonderlijke verantwoordelijkheid.
 
@@ -960,7 +962,7 @@ npm --prefix frontend run format
 Controleer de gewijzigde bestanden voordat je deze commit.
 
 Er bestaat momenteel geen npm-script voor linting. De frontend-unittests
-worden nog niet automatisch in CI uitgevoerd.
+worden uitgevoerd door dezelfde GitHub Actions-job na de formatteringscheck.
 
 De frontendformatteringscontrole wordt sinds US-44A automatisch uitgevoerd in GitHub Actions.
 
@@ -1168,11 +1170,11 @@ De workflow staat in:
 
 [.github/workflows/docker.yml](.github/workflows/docker.yml)
 
-| Job                                       | Controles                                                                                                         |
-| ----------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
-| Docker build and smoke test               | Backendtests, Compose-validatie, Docker-build, migratiecontrole, API-health, API-smoketest en SQL-auditcontrole   |
-| Native application startup and smoke test | Backendtests met SQL Server, native build, frontendbuild, API-health, API-smoketest via Vite en SQL-auditcontrole |
-| Frontend formatting check                 | Opmaak van `frontend/src` en `frontend/tests` met Prettier                                                        |
+| Job                                       | Controles                                                                                                                  |
+| ----------------------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
+| Docker build and smoke test               | Backendtests, Compose-validatie, Docker-build, migratiecontrole, API-health, API-smoketest en SQL-auditcontrole            |
+| Native application startup and smoke test | Backendtests met SQL Server, native build, frontendbuild, API-health, API-smoketest via Vite, SQL-auditcontrole en HTTPS-browsercheck |
+| Frontend formatting check                 | Prettier-opmaak van `frontend/src` en `frontend/tests`, daarna de frontend-unittests                                       |
 
 CI wordt uitgevoerd bij pull requests naar `main` of `develop` en bij pushes naar deze branches.
 
@@ -1201,29 +1203,38 @@ Deze job is toegevoegd binnen US-44A en gemerged via [PR #82](https://github.com
 
 Bekijk de actuele resultaten in [GitHub Actions](https://github.com/TeunHSytrius/SOC3-Project/actions).
 
-#### Verplichte statuschecks
+#### Mergechecks
 
-Voor `develop` en `main` zijn de volgende statuschecks afgesproken:
+De workflow rapporteert deze checks:
 
 - `docker`
 - `Native application startup and smoke test`
 - `Frontend formatting check`
 
-De repositorybeheerder maakt deze checks per branch verplicht zodra de
-nieuwe formatteringscheck daar beschikbaar is.
+Of GitHub deze checks voor `develop` of `main` daadwerkelijk verplicht stelt,
+is branch protection-instelling en volgt niet uit het workflowbestand.
+Controleer die instelling in GitHub; een workflowdefinitie of geslaagde
+lokale uitvoering bewijst niet dat GitHub een merge blokkeert.
 
 ### 7.11 Codeafspraken
 
 Volg de bestaande `.editorconfig` en frontend-Prettierconfiguratie.
 
-| Onderdeel                          | Conventie                 |
-| ---------------------------------- | ------------------------- |
-| C#-klassen, methoden en properties | PascalCase                |
-| C#-interfaces                      | I + PascalCase            |
-| Lokale variabelen en parameters    | camelCase                 |
-| Asynchrone methoden                | Async-suffix waar passend |
-| React-componenten en types         | PascalCase                |
-| TypeScript-functies en variabelen  | camelCase                 |
+| Onderdeel                               | Conventie                                  | Repositoryvoorbeeld                                      |
+| --------------------------------------- | ------------------------------------------ | -------------------------------------------------------- |
+| C#-typen, methoden, properties en enums | Engelse PascalCase-namen                  | `ApiKeyService`, `ValidateAsync`, `TenantId`             |
+| C#-interfaces                           | `I` + PascalCase                          | `IApiKeyValidator`                                       |
+| C#-lokale variabelen en parameters      | camelCase                                 | `tenantId`                                               |
+| Asynchrone C#-methoden                  | `Async`-suffix                            | `ValidateAsync`                                          |
+| API-JSON                                | camelCase                                 | `tenantId`                                               |
+| React-componenten en TypeScript-types   | PascalCase                                | `AuditPage`, `DemoAlert`                                 |
+| TypeScript-functies en variabelen       | camelCase                                 | `filterAndSortDemoAlerts`, `organizationId`              |
+
+Volg `.editorconfig`: LF-regelafbrekingen, vier spaties voor C# en twee voor
+frontend- en configuratiebestanden. Prettier is de bestaande frontendcheck
+voor `frontend/src` en `frontend/tests`; er is geen aparte formatteringsjob
+voor C# in CI. Gebruik `dotnet format SOC3.slnx --verify-no-changes` als
+lokale C#-controle.
 
 Gebruik beschrijvende namen en houd verantwoordelijkheden gescheiden.
 
@@ -1234,6 +1245,37 @@ Comments moeten een relevante ontwerpkeuze of reden uitleggen en niet uitsluiten
 Commit geen echte sleutels, wachtwoorden, databasebestanden, IDE-cache of build-output.
 
 Bestaande dependencykwetsbaarheden en nullabilitywaarschuwingen blijven projectbrede aandachtspunten.
+
+### 7.12 Testtraceerbaarheid en huidige scope
+
+| Beschikbare feature-/contractdekking | Testbewijs in deze repository | Reikwijdte |
+| ------------------------------------ | ----------------------------- | ---------- |
+| US-22 — rolvalidatie en US-25 — 2FA | `backend/Soc.Tests/RoleValidationTests.cs` en `backend/Soc.Tests/TwoFactorServiceTests.cs` | Rolcatalogus, interne/externe rollen, TOTP-setup, login, lockout en herstelcodes |
+| US-03A — API-sleutelbeheer | `tests/smoke.mjs` (US-03A-secties), `tests/audit-smoke.mjs`, `tests/audit.sql` | API-toegang, invoer, klant/scopekoppeling, intrekking en platformaudit |
+| US-03B — bronvalidatie | `backend/Soc.Tests/ApiKeyValidatorTests.cs`: onder andere `ValidateAsync_ValidKeys_ReturnOnlyVerifiedIdentity`, `ValidateAsync_ScopeBelongsToDifferentTenant_ReturnsNull`, `ValidateAsync_RevokedSource_RejectsNextRequest` | Unit- en SQL-bewijs voor de gevalideerde bron-, klant- en scope-identiteit; geen ingestendpoint |
+| US-46A — platform/domain-baseline | `backend/Soc.Tests/PlatformDomainMigrationTests.cs`: `MigrationsCreateCurrentModelInEmptyDatabase`, `AdoptionPreservesRecordsWithHistoricalResponseMinutesDefault`, `AdoptionRejectsSchemaDriftBeforeWritingHistory` | Migratie- en baselinegedrag; geen SLA-workflow |
+| US-46B — relaties in klantschema | `backend/Soc.Tests/TenantWorkflowModelTests.cs`: `FreshTenantSchemaEnforcesWorkflowRelationshipsAndOptionalFields` | SQL-constraints voor klant- en scopegebonden alert-, ticket- en onderzoeksrelaties; geen HTTP-workflow |
+| US-48A — platformaudit | `backend/Soc.Tests/PlatformAuditIntegrationTests.cs`, US-48A-secties in `tests/smoke.mjs`, `tests/audit-smoke.mjs` en `tests/audit.sql` | Bestaande beheeracties, autorisatie, append-only API, gevoelige waarden en rollback |
+| UI-demoalerts | `frontend/tests/demoAlertDetails.test.ts`, `frontend/tests/demoAlertFilters.test.ts`, `frontend/tests/navigation.test.ts` | Alleen fictieve frontendfixtures en navigatie; geen backend- of databasebewijs |
+
+De auditmatrix in paragraaf 6.6 dekt platformbeheer, API-sleutelacties,
+inloggen en 2FA. Zij bevat geen operationele ingest-, intake-,
+classificatie-, toewijzings-, uitvoerings-, onderzoeks- of afsluitacties.
+De exacte feature-acceptatiecriteria en eventuele uitgebreidere auditmatrix
+zijn niet in deze repository opgenomen; controle daarvan tegen Trello/FO/TO
+blijft open.
+
+De historische lokale resultaten en CI-links voor US-03B en US-48A staan in
+paragrafen 7.4 en 7.9. Ze horen bij de daar genoemde oudere commits en zijn
+geen bewijs voor deze branch. Een actuele CI-run en review moeten op de
+uiteindelijke PR-head worden gecontroleerd.
+
+De operationele alertpagina gebruikt demo-fixtures. Op deze branch bestaan
+geen alert-ingest- of workflowcontrollers, geen SLA-meet-/overgangsservice
+en geen operationele auditroute. Daarom is er geen bewijs voor de volledige
+ingest-tot-afsluitingketen. `tests/smoke.mjs` controleert voor ontbrekende
+operationele routes expliciet HTTP 404; dat is alleen bewijs voor de huidige
+afwezigheid, geen geslaagde workflowtest.
 
 ---
 

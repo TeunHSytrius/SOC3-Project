@@ -1,9 +1,13 @@
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using Microsoft.AspNetCore.Identity;
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
 using Soc.Business.DTOs;
+using Soc.Business.Models;
 using Soc.Business.Security;
 using Soc.Business.Services;
 using Soc.Data.Context;
@@ -151,6 +155,79 @@ public sealed class ApiKeyValidatorTests
                     seeded.Tenant.Id,
                     seeded.Scope.Id,
                     seeded.Source.Id),
+                result);
+        });
+    }
+
+    [SqlServerFact]
+    public async Task CreateApiKeyAsync_RegisteredKeyValidatesToTheSameTenantScopeAndSource()
+    {
+        await WithDatabaseAsync(async db =>
+        {
+            string connectionString = db.Database.GetConnectionString()!;
+            var tenant = new Tenant
+            {
+                Name = $"Registration tenant {Guid.NewGuid():N}"
+            };
+            tenant.SchemaName = $"tenant_{tenant.Id:N}";
+
+            var scope = new Scope
+            {
+                TenantId = tenant.Id,
+                Name = "Registration scope"
+            };
+
+            db.AddRange(tenant, scope);
+            await db.SaveChangesAsync();
+
+            var registrations = new ServiceCollection();
+            registrations.AddLogging();
+            registrations.AddDbContext<SocDbContext>(options =>
+                options.UseSqlServer(connectionString));
+            registrations.AddIdentityCore<AppUser>()
+                .AddRoles<IdentityRole<Guid>>()
+                .AddEntityFrameworkStores<SocDbContext>();
+
+            await using var services = registrations.BuildServiceProvider();
+            await using var serviceScope = services.CreateAsyncScope();
+
+            var serviceDatabase = serviceScope.ServiceProvider
+                .GetRequiredService<SocDbContext>();
+            var platform = new SocService(
+                serviceDatabase,
+                new TenantDbFactory(connectionString),
+                serviceScope.ServiceProvider.GetRequiredService<UserManager<AppUser>>(),
+                new ConfigurationBuilder().Build());
+            var apiKeys = new ApiKeyService(serviceDatabase, platform);
+            var administrator = new AppUser
+            {
+                Id = Guid.NewGuid(),
+                Role = SocRoles.Beheerder,
+                IsActive = true
+            };
+
+            var registration = await apiKeys.CreateApiKeyAsync(
+                administrator,
+                new CreateApiKeyRequest
+                {
+                    TenantId = tenant.Id,
+                    ScopeId = scope.Id,
+                    Name = "Integration test source"
+                });
+
+            var validationOptions = new DbContextOptionsBuilder<SocDbContext>()
+                .UseSqlServer(connectionString)
+                .Options;
+            await using var validationDatabase = new SocDbContext(validationOptions);
+
+            var result = await new ApiKeyValidator(validationDatabase)
+                .ValidateAsync(registration.ApiKey);
+
+            Assert.Equal(
+                new ApiKeyValidationResult(
+                    tenant.Id,
+                    scope.Id,
+                    registration.Id),
                 result);
         });
     }

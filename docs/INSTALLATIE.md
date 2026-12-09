@@ -395,33 +395,87 @@ de lokale demo uit.
 
 [ASP.NET Core achter een proxy](https://learn.microsoft.com/en-us/aspnet/core/host-and-deploy/proxy-load-balancer?view=aspnetcore-10.0)
 
-### 2.6 Testen zonder Docker
+### 2.6 Testen op een lokale testomgeving
 
-Voer de backendtests uit vanuit de hoofdmap:
+Benodigd: Git, .NET 10 SDK, Node.js 24 met npm, Docker Compose v2 en SQL
+Server 2022. Installeer voor de SQL-auditcontrole ook `sqlcmd`. Gebruik alleen
+fictieve demo- en testgegevens en een eigen, niet-productie testomgeving.
 
-```bash
+#### Backend en SQL Server-integratietests
+
+Start een bereikbare SQL Server. Voor de meegeleverde lokale Docker-instantie:
+
+```powershell
+docker compose up -d --wait sqlserver
+$env:SOC_SQL_TEST_CONNECTION = 'Server=127.0.0.1,14333;User Id=sa;Password=SocDemo!2026Local;Encrypt=True;TrustServerCertificate=True'
+dotnet restore SOC3.slnx
+dotnet build SOC3.slnx --no-restore
 dotnet test backend/Soc.Tests/Soc.Tests.csproj
-cd frontend
-npm run build
-cd ..
 ```
 
-De migratietests gebruiken een aparte SQL Server-testinstantie. Stel
-`SOC_SQL_TEST_CONNECTION` in met de verbinding naar die instantie en een
-account dat tijdelijke databases mag aanmaken en verwijderen. De tests maken
-zelf databases met een willekeurige naam die begint met `SocMigrationTest_`
-en ruimen die na afloop op. GitHub Actions voert deze tests uit op de SQL
-Server van de CI-run. Zonder deze variabele worden de tests die een SQL Server
-nodig hebben overgeslagen.
+De getoonde inloggegevens zijn uitsluitend de fictieve lokale Compose-
+testconfiguratie. Vervang ze niet door productiegegevens. Het SQL-account moet
+tijdelijke databases kunnen aanmaken en verwijderen. De tests gebruiken
+geïsoleerde databases met willekeurige namen (onder andere
+`SocMigrationTest_` en `SocAuditTest_`) en ruimen deze na afloop op; de
+ontwikkel- of demodatabase wordt niet als SQL-testdatabase gebruikt.
 
-```bash
-dotnet test backend/Soc.Tests/Soc.Tests.csproj --filter FullyQualifiedName~PlatformDomainMigrationTests
+Verwacht: backendbuild en tests slagen zonder mislukte of overgeslagen tests.
+Zonder `SOC_SQL_TEST_CONNECTION` worden SQL Server-tests expliciet overgeslagen;
+zo'n uitvoering is geen volledige verificatie van databasetests. Filter
+desgewenst op één bestaande SQL-suite:
+
+```powershell
+dotnet test backend/Soc.Tests/Soc.Tests.csproj --filter "FullyQualifiedName~PlatformDomainMigrationTests"
+dotnet test backend/Soc.Tests/Soc.Tests.csproj --filter "FullyQualifiedName~ApiKeyValidatorTests"
+dotnet test backend/Soc.Tests/Soc.Tests.csproj --filter "FullyQualifiedName~PlatformAuditIntegrationTests"
+dotnet test backend/Soc.Tests/Soc.Tests.csproj --filter "FullyQualifiedName~TenantWorkflowModelTests"
 ```
 
-Start de backend met het ontwikkelprofiel en voer vervolgens vanuit de hoofdmap uit:
+#### Frontend en formattering
 
-```bash
-node tests/smoke.mjs
+Voer vanuit de repositoryhoofdmap uit:
+
+```powershell
+npm --prefix frontend ci
+npm --prefix frontend run build
+npm --prefix frontend test
+npm --prefix frontend run format:check
 ```
 
-De smoketest gebruikt standaard http://localhost:8081 en maakt fictieve records aan. Gebruik een aparte demodatabase. Activeer geen 2FA op de generieke smoke-testaccounts. De native en Docker-demo gebruiken dezelfde EF Core-migraties voor `platform` en `domain`.
+Verwacht: TypeScript/Vite-build en alle Node.js-unittests slagen; Prettier
+rapporteert geen afwijkingen in `frontend/src` en `frontend/tests`. De
+formatteringscontrole wijzigt geen bestanden. Gebruik niet automatisch
+`npm --prefix frontend run format` voor een repositorybrede afwijking:
+beoordeel eerst de gerapporteerde bestanden en houd de wijziging binnen de
+afgesproken scope.
+
+#### API-smoke en opgeslagen platformaudit
+
+De API-smoketest maakt fictieve records aan en vereist een draaiende demo-app
+met een eigen demodatabase. Gebruik nooit een bestaande of productieomgeving.
+De uitvoerings-ID moet voor zowel de API- als de SQL-controle gelijk blijven:
+
+```powershell
+$env:SOC_AUDIT_RUN_ID = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds().ToString()
+docker compose --profile test run --rm smoke
+sqlcmd -S "127.0.0.1,14333" -U sa -C -b -d "Soc3Demo" -v "AuditRunId=$env:SOC_AUDIT_RUN_ID" -i ".\tests\audit.sql"
+```
+
+Pas server, poort en databasenaam aan de daadwerkelijk gebruikte demo-
+instantie aan. Voer de SQL-controle alleen uit als de smoketest slaagde en
+tegen dezelfde database. Verwacht de `PASS`-regels die staan beschreven in
+[de SQL-auditinstructies in de README](../README.md#78-sql-auditcontrole-uitvoeren).
+De API-smoke controleert authenticatie, beheerautorisatie, klantisolatie,
+CSRF, API-sleutelbeheer en bestaande platformaudit; hij bewijst geen
+operationele alertworkflow.
+
+Voor de HTTPS-browsercheck met Playwright/Chromium, het tijdelijke test-
+certificaat en de productieconfiguratie: volg de bestaande job
+**Verify the production build over HTTPS in Chromium** in
+[`docker.yml`](../.github/workflows/docker.yml). Deze CI-check is geen
+onderdeel van `npm test` en vereist een eigen geïsoleerde testdatabase.
+
+`dotnet format SOC3.slnx --verify-no-changes` kan aanvullend lokaal worden
+uitgevoerd voor C#. Het is geen afzonderlijke verplichte formatteringsjob in
+de bestaande workflow.
