@@ -1248,6 +1248,15 @@ Bestaande dependencykwetsbaarheden en nullabilitywaarschuwingen blijven projectb
 
 ### 7.12 Testtraceerbaarheid en huidige scope
 
+| US-44-test | Bewijs en open punten |
+| ---------- | --------------------- |
+| T01 / AC01 | [Codeafspraken](#711-codeafspraken), [reviewafspraken](#84-pull-requests-en-code-review), de goedgekeurde [formatterings-PR #82](https://github.com/TeunHSytrius/SOC3-Project/pull/82) en de geslaagde Prettier-check in een schone Windows-checkout met LF. |
+| T02 / AC02 | Onderstaande tests dekken bestaande platformonderdelen. `CreateApiKeyAsync_RegisteredKeyValidatesToTheSameTenantScopeAndSource` bevestigt dat sleutelregistratie en bronvalidatie samenwerken via SQL Server. Dekking voor de operationele workflow staat open. |
+| T03 / AC03 | [Mergechecks](#mergechecks) beschrijft de bestaande CI-jobs. PR #82 bevat een [rode formatteringsrun](https://github.com/TeunHSytrius/SOC3-Project/actions/runs/47838367160) en een [groene run na herstel](https://github.com/TeunHSytrius/SOC3-Project/actions/runs/47839224011). Bewijs dat een mislukte verplichte check de merge blokkeert staat open. |
+| T04 / AC04 | De tabel hieronder koppelt bestaande onderdelen aan tests. De geslaagde lokale smoke- en SQL-auditrun `1796854658150` dekt de bestaande platformacties in de [auditdekkingsmatrix](#66-auditdekkingsmatrix). De volledige koppeling per feature-acceptatiecriterium staat open. |
+| T05 / AC05 | De volledige ketentest wacht op alertontvangst, intake en de vervolgstappen tot en met afsluiting. |
+| T06 / AC06 | [Lokale testinstructies](docs/INSTALLATIE.md#26-testen-op-een-lokale-testomgeving) herhaald in een schone Windows-checkout van `97c1657`. Beide builds, 64 frontendtests, Prettier, API-smoke en SQL-audit slaagden. Backend met SQL Server Express: 142 geslaagd, 1 gefaald en 0 overgeslagen. `DirectTls12SetsHeadersAndSecureCookies` faalde tijdens de TLS-handshake. |
+
 | Beschikbare feature-/contractdekking | Testbewijs in deze repository | Reikwijdte |
 | ------------------------------------ | ----------------------------- | ---------- |
 | US-22 — rolvalidatie en US-25 — 2FA | `backend/Soc.Tests/RoleValidationTests.cs` en `backend/Soc.Tests/TwoFactorServiceTests.cs` | Rolcatalogus, interne/externe rollen, TOTP-setup, login, lockout en herstelcodes |

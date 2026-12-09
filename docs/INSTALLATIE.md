@@ -401,6 +401,14 @@ Benodigd: Git, .NET 10 SDK, Node.js 24 met npm, Docker Compose v2 en SQL
 Server 2022. Installeer voor de SQL-auditcontrole ook `sqlcmd`. Gebruik alleen
 fictieve demo- en testgegevens en een eigen, niet-productie testomgeving.
 
+Gebruik voor een controle vanuit een schone checkout een aparte map. Geef bij
+een nieuwe Windows-checkout `git -c core.autocrlf=false clone <bron> <testmap>`
+op en kies in de testmap de te controleren branch of commit. De repository
+schrijft LF-regeleinden voor de frontend voor. Controleer bij onverwachte
+Prettier-meldingen de checkout met
+`git ls-files --eol frontend/src frontend/tests`. Als daar `w/crlf` staat,
+herhaal de controle in de schone checkout met LF.
+
 #### Backend en SQL Server-integratietests
 
 Start een bereikbare SQL Server. Voor de meegeleverde lokale Docker-instantie:
@@ -411,6 +419,14 @@ $env:SOC_SQL_TEST_CONNECTION = 'Server=127.0.0.1,14333;User Id=sa;Password=SocDe
 dotnet restore SOC3.slnx
 dotnet build SOC3.slnx --no-restore
 dotnet test backend/Soc.Tests/Soc.Tests.csproj
+```
+
+Als SQL Server Express lokaal op Windows draait, kun je ook Windows-authenticatie
+gebruiken. Voer de build- en testcommando's hierboven uit nadat je deze variabele
+in dezelfde terminal hebt ingesteld:
+
+```powershell
+$env:SOC_SQL_TEST_CONNECTION = 'Server=lpc:.\SQLEXPRESS;Integrated Security=True;Encrypt=Optional;Connect Timeout=8'
 ```
 
 De getoonde inloggegevens zijn uitsluitend de fictieve lokale Compose-
@@ -432,9 +448,16 @@ dotnet test backend/Soc.Tests/Soc.Tests.csproj --filter "FullyQualifiedName~Plat
 dotnet test backend/Soc.Tests/Soc.Tests.csproj --filter "FullyQualifiedName~TenantWorkflowModelTests"
 ```
 
+Als `DirectTls12SetsHeadersAndSecureCookies` lokaal faalt tijdens de
+TLS-handshake, leg de fout apart vast. Herhaal de test desgewenst met
+`dotnet test backend/Soc.Tests/Soc.Tests.csproj --filter "FullyQualifiedName~DirectTls12SetsHeadersAndSecureCookies"`.
+Rapporteer deze uitkomst als een mislukte backendtest.
+
 #### Frontend en formattering
 
-Voer vanuit de repositoryhoofdmap uit:
+Voer vanuit de repositoryhoofdmap uit. Gebruik op Windows in PowerShell
+`npm.cmd` waar hieronder `npm` staat als PowerShell het script `npm.ps1`
+blokkeert.
 
 ```powershell
 npm --prefix frontend ci
@@ -453,22 +476,31 @@ afgesproken scope.
 #### API-smoke en opgeslagen platformaudit
 
 De API-smoketest maakt fictieve records aan en vereist een draaiende demo-app
-met een eigen demodatabase. Gebruik nooit een bestaande of productieomgeving.
-De uitvoerings-ID moet voor zowel de API- als de SQL-controle gelijk blijven:
+met een eigen demodatabase. Kies voor elke schone run een nieuwe lokale
+Compose-projectnaam en vrije poorten. Gebruik dezelfde terminal voor de
+API- en SQL-controle zodat de uitvoerings-ID gelijk blijft.
 
 ```powershell
+$project = "soc44-test-$([Guid]::NewGuid().ToString('N').Substring(0, 8))"
+$env:SOC_APP_PORT = '48081'
+$env:SOC_SQL_PORT = '44333'
+$env:SOC_SQL_PASSWORD = "SocTest!$([Guid]::NewGuid().ToString('N'))"
+$env:SQLCMDPASSWORD = $env:SOC_SQL_PASSWORD
 $env:SOC_AUDIT_RUN_ID = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds().ToString()
-docker compose --profile test run --rm smoke
-sqlcmd -S "127.0.0.1,14333" -U sa -C -b -d "Soc3Demo" -v "AuditRunId=$env:SOC_AUDIT_RUN_ID" -i ".\tests\audit.sql"
+docker compose -p $project up -d --build --wait --wait-timeout 180 app
+docker compose -p $project --profile test run --rm smoke
+sqlcmd -S "127.0.0.1,$env:SOC_SQL_PORT" -U sa -C -b -d "Soc3Demo" -v "AuditRunId=$env:SOC_AUDIT_RUN_ID" -i ".\tests\audit.sql"
 ```
 
-Pas server, poort en databasenaam aan de daadwerkelijk gebruikte demo-
-instantie aan. Voer de SQL-controle alleen uit als de smoketest slaagde en
-tegen dezelfde database. Verwacht de `PASS`-regels die staan beschreven in
+Voer elk commando uit nadat de vorige stap is geslaagd. Verwacht de
+`PASS`-regels die staan beschreven in
 [de SQL-auditinstructies in de README](../README.md#78-sql-auditcontrole-uitvoeren).
 De API-smoke controleert authenticatie, beheerautorisatie, klantisolatie,
 CSRF, API-sleutelbeheer en bestaande platformaudit; hij bewijst geen
 operationele alertworkflow.
+
+Stop de demo na afloop met `docker compose -p $project down`. Sluit de
+testterminal om de tijdelijke omgevingsvariabelen te verwijderen.
 
 Voor de HTTPS-browsercheck met Playwright/Chromium, het tijdelijke test-
 certificaat en de productieconfiguratie: volg de bestaande job
