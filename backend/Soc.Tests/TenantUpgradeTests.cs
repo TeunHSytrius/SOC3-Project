@@ -8,6 +8,41 @@ namespace Soc.Tests;
 public class TenantUpgradeTests
 {
     [SqlServerFact]
+    public async Task UpgradeRejectsUnexpectedWorkflowColumnAndDeadlineConstraint()
+    {
+        var connection = SqlServerTestDatabase.CreateConnectionString();
+        await using var platform = new SocDbContext(
+            new DbContextOptionsBuilder<SocDbContext>().UseSqlServer(connection).Options);
+        try
+        {
+            await platform.Database.MigrateAsync();
+            var tenant = new Tenant();
+            tenant.SchemaName = $"tenant_{tenant.Id:N}";
+            var factory = new TenantDbFactory(connection);
+            await factory.ProvisionAsync(tenant);
+            await using var target = factory.Open(tenant);
+            var schema = $"[{target.Schema}]";
+            var badColumn = $"ALTER TABLE {schema}.[Cases] ALTER COLUMN [Owner] nvarchar(200) NULL;";
+            await target.Database.ExecuteSqlRawAsync(badColumn);
+            var columnError = await Assert.ThrowsAsync<Microsoft.Data.SqlClient.SqlException>(() => factory.UpgradeSchemaAsync(tenant));
+            Assert.Equal(50004, columnError.Number);
+
+            var badConstraint = $"""
+                ALTER TABLE {schema}.[Cases] ALTER COLUMN [Owner] nvarchar(max) NULL;
+                ALTER TABLE {schema}.[Alerts] DROP CONSTRAINT [CK_Alert_Deadline];
+                ALTER TABLE {schema}.[Alerts] ADD CONSTRAINT [CK_Alert_Deadline] CHECK ([Deadline] <= [CreatedAt]);
+                """;
+            await target.Database.ExecuteSqlRawAsync(badConstraint);
+            var constraintError = await Assert.ThrowsAsync<Microsoft.Data.SqlClient.SqlException>(() => factory.UpgradeSchemaAsync(tenant));
+            Assert.Equal(50005, constraintError.Number);
+        }
+        finally
+        {
+            await platform.Database.EnsureDeletedAsync();
+        }
+    }
+
+    [SqlServerFact]
     public async Task InvalidInvestigationSchemaRollsBackEarlierSchemaChanges()
     {
         var connection = SqlServerTestDatabase.CreateConnectionString();
@@ -161,6 +196,18 @@ public class TenantUpgradeTests
             var versionCount = await upgraded.Database.SqlQueryRaw<int>(
                 $"SELECT COUNT(*) AS [Value] FROM [{upgraded.Schema}].[__SocTenantMigrations]").SingleAsync();
             Assert.Equal(2, versionCount);
+
+            await Assert.ThrowsAsync<InvalidOperationException>(() => factory.UpgradeSchemaAsync(tenant, unresolvedTicket.Id));
+            platform.Scopes.Add(new Scope { Id = unresolvedTicket.ScopeId, TenantId = tenant.Id, Name = "Confirmed scope" });
+            await platform.SaveChangesAsync();
+            Assert.Empty(await factory.UpgradeSchemaAsync(tenant, unresolvedTicket.Id));
+            var recovered = await upgraded.Investigations.AsNoTracking().SingleAsync(item => item.CaseId == unresolvedTicket.Id);
+            Assert.Equal(unresolvedTicket.Summary, recovered.Summary);
+            Assert.Empty(await factory.UpgradeSchemaAsync(tenant, unresolvedTicket.Id));
+            Assert.Equal(recovered.Id, (await upgraded.Investigations.AsNoTracking()
+                .SingleAsync(item => item.CaseId == unresolvedTicket.Id)).Id);
+            Assert.Equal(investigation.Id, (await upgraded.Investigations.AsNoTracking()
+                .SingleAsync(item => item.CaseId == ticket.Id)).Id);
         }
         finally
         {

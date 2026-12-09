@@ -91,6 +91,59 @@ public class DomainWorkflowImportPlanTests
             Assert.Equal(deadline, importedAlert.Case!.Deadline);
             Assert.Equal(research.ResearchDescription, importedAlert.Case.Investigation!.Summary);
             Assert.Null(importedAlert.Case.Investigation.OwnerId);
+
+            target.Investigations.Remove(importedAlert.Case.Investigation);
+            await target.SaveChangesAsync();
+
+            var mismatch = Assert.Single(await DomainWorkflowImporter.ImportAsync(database, factory, bindings),
+                item => item.AlertId == confirmed.AlertId);
+            Assert.Equal("ImportRegistrationMismatch", mismatch.Outcome);
+            Assert.Contains("RegisteredInvestigationMissingOrChanged", mismatch.Findings);
+            Assert.Empty(await target.Investigations.ToListAsync());
+        }
+        finally
+        {
+            await database.Database.EnsureDeletedAsync();
+        }
+    }
+
+    [SqlServerFact]
+    public async Task FailureOnSecondRecordRollsBackTargetsAndReceipts()
+    {
+        var connection = SqlServerTestDatabase.CreateConnectionString();
+        await using var database = new SocDbContext(
+            new DbContextOptionsBuilder<SocDbContext>().UseSqlServer(connection).Options);
+        try
+        {
+            await database.Database.MigrateAsync();
+            var tenant = new Tenant { Name = "Rollback tenant" };
+            tenant.SchemaName = $"tenant_{tenant.Id:N}";
+            var scope = new Scope { TenantId = tenant.Id };
+            var first = NewAlert("first");
+            var second = NewAlert("blocked");
+            database.AddRange(tenant, scope, first);
+            await database.SaveChangesAsync();
+            database.Alerts.Add(second);
+            await database.SaveChangesAsync();
+
+            var factory = new TenantDbFactory(connection);
+            await factory.ProvisionAsync(tenant);
+            await DomainWorkflowImporter.ImportAsync(database, factory, []);
+            await using var target = factory.Open(tenant);
+            var ddl = $"ALTER TABLE [{target.Schema}].[Alerts] ADD CONSTRAINT [CK_TestImport] CHECK ([Title] <> N'blocked');";
+            await target.Database.ExecuteSqlRawAsync(ddl);
+
+            var exception = await Assert.ThrowsAsync<DbUpdateException>(() =>
+                DomainWorkflowImporter.ImportAsync(database, factory,
+                [
+                    new(first.CustomerId, tenant.Id, scope.Id),
+                    new(second.CustomerId, tenant.Id, scope.Id)
+                ]));
+            Assert.Equal(547, Assert.IsType<Microsoft.Data.SqlClient.SqlException>(exception.InnerException).Number);
+            Assert.Empty(await target.Alerts.ToListAsync());
+            Assert.Equal(0, await database.Database.SqlQueryRaw<int>(
+                "SELECT COUNT(*) AS [Value] FROM [platform].[__SocDomainWorkflowImports]").SingleAsync());
+            Assert.Equal(2, await database.Alerts.CountAsync());
         }
         finally
         {

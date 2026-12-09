@@ -14,9 +14,10 @@ using Soc.Business.Security;
 
 var adoptBaseline = args is ["adopt-baseline"];
 var upgradeTenantSchemas = args is ["upgrade-tenant-schemas"];
+var recoverInvestigation = args is ["recover-tenant-investigation", _, _];
 var importDomain = args is ["import-domain", _];
 var bindingFile = args is ["plan-domain-import" or "import-domain", var path] ? path : null;
-var builder = WebApplication.CreateBuilder(adoptBaseline || upgradeTenantSchemas || bindingFile is not null ? [] : args);
+var builder = WebApplication.CreateBuilder(adoptBaseline || upgradeTenantSchemas || recoverInvestigation || bindingFile is not null ? [] : args);
 var connection = builder.Configuration.GetConnectionString("Soc") ?? throw new InvalidOperationException("ConnectionStrings:Soc ontbreekt.");
 if (adoptBaseline)
 {
@@ -43,7 +44,7 @@ if (bindingFile is not null)
     return;
 }
 
-if (upgradeTenantSchemas)
+if (upgradeTenantSchemas || recoverInvestigation)
 {
     var options = new DbContextOptionsBuilder<SocDbContext>().UseSqlServer(connection).Options;
     await using var database = new SocDbContext(options);
@@ -54,6 +55,19 @@ if (upgradeTenantSchemas)
     }
 
     var factory = new TenantDbFactory(connection);
+    if (recoverInvestigation)
+    {
+        if (!Guid.TryParse(args[1], out var tenantId) || !Guid.TryParse(args[2], out var caseId) || caseId == Guid.Empty)
+        {
+            throw new InvalidOperationException("Gebruik recover-tenant-investigation <tenant-guid> <case-guid>.");
+        }
+
+        var tenant = await database.Tenants.AsNoTracking().SingleAsync(item => item.Id == tenantId);
+        await factory.UpgradeSchemaAsync(tenant, caseId);
+        Console.WriteLine($"Onderzoek aanwezig voor case {caseId} in {tenant.SchemaName}.");
+        return;
+    }
+
     foreach (var tenant in await database.Tenants.AsNoTracking().OrderBy(item => item.Id).ToListAsync())
     {
         var unresolved = await factory.UpgradeSchemaAsync(tenant);

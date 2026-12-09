@@ -7,7 +7,7 @@ public sealed partial class TenantDbFactory
 {
     private const string WorkflowMigration = "001_TenantWorkflow";
 
-    public async Task<IReadOnlyList<Guid>> UpgradeSchemaAsync(Tenant tenant)
+    public async Task<IReadOnlyList<Guid>> UpgradeSchemaAsync(Tenant tenant, Guid? recoverCaseId = null)
     {
         await using var db = Open(tenant);
         await using var transaction = await db.Database.BeginTransactionAsync();
@@ -32,24 +32,46 @@ public sealed partial class TenantDbFactory
             """);
 
         var applied = await db.Database.SqlQueryRaw<string>($"SELECT [MigrationId] AS [Value] FROM {history}").ToListAsync();
+        const string investigationMigration = "002_RetainCaseInvestigationDetails";
+        if (recoverCaseId.HasValue && (recoverCaseId == Guid.Empty ||
+            !applied.Contains(investigationMigration, StringComparer.Ordinal)))
+        {
+            throw new InvalidOperationException("Run the tenant upgrade before recovering a specific investigation.");
+        }
+
         if (!applied.Contains(WorkflowMigration, StringComparer.Ordinal))
         {
             await ApplyLegacySchemaUpgradesAsync(db);
             await ApplyWorkflowSchemaAsync(db, schema);
         }
 
+        await ValidateWorkflowColumnsAsync(db);
         await ValidateInvestigationSchemaAsync(db);
         if (!applied.Contains(WorkflowMigration, StringComparer.Ordinal))
         {
             await db.Database.ExecuteSqlRawAsync($"INSERT INTO {history} ([MigrationId]) VALUES ({{0}});", WorkflowMigration);
         }
 
-        const string investigationMigration = "002_RetainCaseInvestigationDetails";
         if (!applied.Contains(investigationMigration, StringComparer.Ordinal))
         {
             await BackfillInvestigationDetailsAsync(db, schema, tenant.Id);
             await db.Database.ExecuteSqlRawAsync(
                 $"INSERT INTO {history} ([MigrationId]) VALUES ({{0}});", investigationMigration);
+        }
+
+        if (recoverCaseId is Guid caseId)
+        {
+            await BackfillInvestigationDetailsAsync(db, schema, tenant.Id, caseId);
+            var recoverySql = $$"""
+                SELECT COUNT(*) AS [Value] FROM {{schema}}.[Investigations] i
+                JOIN [platform].[Scopes] s ON s.[Id] = i.[ScopeId] AND s.[TenantId] = {0}
+                WHERE i.[CaseId] = {1}
+                """;
+            var recovered = await db.Database.SqlQueryRaw<int>(recoverySql, tenant.Id, caseId).SingleAsync() == 1;
+            if (!recovered)
+            {
+                throw new InvalidOperationException("No investigation could be recovered for this case. Check its legacy details and tenant scope.");
+            }
         }
 
         var unresolvedSql = $$"""
@@ -63,6 +85,45 @@ public sealed partial class TenantDbFactory
         await transaction.CommitAsync();
         return unresolved;
     }
+
+    private static Task ValidateWorkflowColumnsAsync(TenantDbContext db) =>
+        db.Database.ExecuteSqlInterpolatedAsync($"""
+            DECLARE @schema nvarchar(258) = QUOTENAME({db.Schema});
+            DECLARE @alerts int = OBJECT_ID(@schema + N'.[Alerts]', N'U');
+            DECLARE @cases int = OBJECT_ID(@schema + N'.[Cases]', N'U');
+
+            IF EXISTS (
+                SELECT e.table_id, e.column_name, e.type_name, e.max_length, e.scale, e.nullable
+                FROM (VALUES
+                    (@alerts, N'Priority', N'nvarchar', -1, 0, 1),
+                    (@alerts, N'Deadline', N'datetimeoffset', 10, 7, 1),
+                    (@alerts, N'CreatedAt', N'datetimeoffset', 10, 7, 0),
+                    (@cases, N'Priority', N'nvarchar', -1, 0, 1),
+                    (@cases, N'Owner', N'nvarchar', -1, 0, 1),
+                    (@cases, N'OwnerId', N'uniqueidentifier', 16, 0, 1),
+                    (@cases, N'Deadline', N'datetimeoffset', 10, 7, 1),
+                    (@cases, N'CreatedAt', N'datetimeoffset', 10, 7, 0)
+                ) e(table_id, column_name, type_name, max_length, scale, nullable)
+                EXCEPT
+                SELECT c.object_id, c.name, TYPE_NAME(c.user_type_id), c.max_length, c.scale, c.is_nullable
+                FROM sys.columns c WHERE c.object_id IN (@alerts, @cases) AND c.is_computed = 0
+            )
+                THROW 50004, 'Alerts or Cases has unexpected workflow columns.', 1;
+
+            IF EXISTS (
+                SELECT e.table_id, e.constraint_name
+                FROM (VALUES (@alerts, N'CK_Alert_Deadline'), (@cases, N'CK_Case_Deadline'))
+                    e(table_id, constraint_name)
+                EXCEPT
+                SELECT c.parent_object_id, c.name FROM sys.check_constraints c
+                WHERE c.parent_object_id IN (@alerts, @cases) AND c.is_disabled = 0 AND c.is_not_trusted = 0
+                    AND c.is_not_for_replication = 0
+                    AND LOWER(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(
+                        c.definition, N'[', N''), N']', N''), N'(', N''), N')', N''), N' ', N''))
+                        = N'deadline>=createdat'
+            )
+                THROW 50005, 'Alerts or Cases has an unexpected deadline constraint.', 1;
+            """);
 
     private static Task ValidateInvestigationSchemaAsync(TenantDbContext db) =>
         db.Database.ExecuteSqlInterpolatedAsync($"""
@@ -118,7 +179,7 @@ public sealed partial class TenantDbFactory
                 THROW 50003, 'Investigations has unexpected keys or constraints.', 1;
             """);
 
-    private static Task BackfillInvestigationDetailsAsync(TenantDbContext db, string schema, Guid tenantId)
+    private static Task BackfillInvestigationDetailsAsync(TenantDbContext db, string schema, Guid tenantId, Guid? caseId = null)
     {
         var sql = $$"""
             INSERT INTO {{schema}}.[Investigations]
@@ -132,13 +193,14 @@ public sealed partial class TenantDbFactory
             FROM {{schema}}.[Cases] AS c
             INNER JOIN [platform].[Scopes] AS s ON s.[Id] = c.[ScopeId] AND s.[TenantId] = {0}
             WHERE (NULLIF(TRIM(c.[Summary]), N'') IS NOT NULL OR NULLIF(TRIM(c.[Conclusion]), N'') IS NOT NULL)
+                AND ({1} = {2} OR c.[Id] = {1})
                 AND NOT EXISTS (
                     SELECT 1 FROM {{schema}}.[Investigations] AS i
                     WHERE i.[ScopeId] = c.[ScopeId] AND i.[CaseId] = c.[Id]
                 );
             """;
 
-        return db.Database.ExecuteSqlRawAsync(sql, tenantId);
+        return db.Database.ExecuteSqlRawAsync(sql, tenantId, caseId ?? Guid.Empty, Guid.Empty);
     }
 
     private static async Task ApplyWorkflowSchemaAsync(TenantDbContext db, string schema)

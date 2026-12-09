@@ -51,8 +51,14 @@ public static class DomainWorkflowImporter
             if (recorded is not null)
             {
                 var sameTarget = item.CanImport && item.TenantId == recorded.TenantId && item.ScopeId == recorded.ScopeId;
-                results.Add(recorded.Result(item.AlertId, "AlreadyImported",
-                    sameTarget ? [] : ["PreviouslyImportedToAnotherOrUnconfirmedTarget"]));
+                var findings = await VerifyReceiptAsync(database, factory, transaction, recorded);
+                if (!sameTarget)
+                {
+                    findings.Add("PreviouslyImportedToAnotherOrUnconfirmedTarget");
+                }
+
+                results.Add(recorded.Result(item.AlertId, findings.Count == 0 ? "AlreadyImported" : "ImportRegistrationMismatch",
+                    findings.ToArray()));
                 continue;
             }
 
@@ -126,6 +132,50 @@ public static class DomainWorkflowImporter
         return results;
     }
 
+    private static async Task<List<string>> VerifyReceiptAsync(
+        SocDbContext database, TenantDbFactory factory, IDbContextTransaction transaction, Receipt receipt)
+    {
+        var tenant = await database.Tenants.AsNoTracking().SingleOrDefaultAsync(item => item.Id == receipt.TenantId);
+        if (tenant is null || tenant.SchemaName != $"tenant_{tenant.Id:N}" ||
+            !await database.Scopes.AnyAsync(scope => scope.Id == receipt.ScopeId && scope.TenantId == receipt.TenantId))
+        {
+            return ["RegisteredTenantScopeMissing"];
+        }
+
+        var tables = await database.Database.SqlQuery<string>(
+            $"SELECT t.name AS [Value] FROM sys.tables t JOIN sys.schemas s ON s.schema_id = t.schema_id WHERE s.name = {tenant.SchemaName}")
+            .ToListAsync();
+        if (!tables.Contains("Alerts") || (receipt.NewTicketId.HasValue && !tables.Contains("Cases")) ||
+            (receipt.NewInvestigationId.HasValue && !tables.Contains("Investigations")))
+        {
+            return ["RegisteredTargetTablesMissing"];
+        }
+
+        await using var target = factory.Open(tenant);
+        target.Database.SetDbConnection(database.Database.GetDbConnection());
+        await target.Database.UseTransactionAsync(transaction.GetDbTransaction());
+
+        var findings = new List<string>();
+        if (!await target.Alerts.AnyAsync(alert => alert.Id == receipt.NewAlertId &&
+            alert.ScopeId == receipt.ScopeId && alert.CaseId == receipt.NewTicketId))
+        {
+            findings.Add("RegisteredAlertMissingOrChanged");
+        }
+        if (receipt.NewTicketId is Guid ticketId && !await target.Cases.AnyAsync(ticket =>
+            ticket.Id == ticketId && ticket.ScopeId == receipt.ScopeId))
+        {
+            findings.Add("RegisteredTicketMissingOrChanged");
+        }
+        if (receipt.NewInvestigationId is Guid investigationId && !await target.Investigations.AnyAsync(investigation =>
+            investigation.Id == investigationId && investigation.ScopeId == receipt.ScopeId &&
+            investigation.CaseId == receipt.NewTicketId))
+        {
+            findings.Add("RegisteredInvestigationMissingOrChanged");
+        }
+
+        return findings;
+    }
+
     private sealed record Receipt(int? TicketId, int? ResearchId, Guid TenantId, Guid ScopeId, Guid NewAlertId,
         Guid? NewTicketId, Guid? NewInvestigationId, int? AlertEmployeeId, int? ResolvedByEmployeeId,
         int? InvestigationEmployeeId)
@@ -146,7 +196,7 @@ public static class DomainWorkflowImporter
                 retained.Add("LegacyEmployeeReferencesRetained");
             }
 
-            return new(alertId, retained.Count == 0 ? outcome : $"{outcome}WithFindings",
+            return new(alertId, retained.Count == 0 || outcome == "ImportRegistrationMismatch" ? outcome : $"{outcome}WithFindings",
                 NewAlertId, NewTicketId, NewInvestigationId,
                 AlertEmployeeId, ResolvedByEmployeeId, InvestigationEmployeeId, retained.ToArray());
         }
