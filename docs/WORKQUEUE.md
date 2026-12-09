@@ -84,7 +84,20 @@ Iedere geslaagde raadpleging schrijft een platformauditregel:
 
 De auditregel bevat geen titels, namen of andere klantinhoud.
 
-## 5. Tests
+## 5. Frontend
+
+| Bestand | Rol |
+| --- | --- |
+| `features/workqueue/workQueue.ts` | Types, labels, badgekleuren en `workQueuePath()` (filters naar querystring) |
+| `services/workQueueService.ts` | `loadWorkQueue()` |
+| `features/workqueue/useWorkQueue.ts` | Laadt een pagina en negeert verouderde antwoorden. Toestanden: laden, fout (met opnieuw proberen) en klaar. |
+| `features/workqueue/WorkQueuePage.tsx` | Pagina `/alerts` met filters, tabel, paginering, en lege, fout- en laadtoestand |
+| `features/workqueue/WorkQueueDashboard.tsx` | De 5 nieuwste openstaande records op het dashboard |
+| `features/workqueue/WorkQueueDetails.tsx` | Detailweergave van een record uit de lijst. Volledige details en geschiedenis volgen uit US-05. |
+
+Het klantfilter is de klantkeuze in de kop van de app (`state.org`). De navigatie toont Werkvoorraad alleen voor de rollen uit §2.
+
+## 6. Tests
 
 `backend/Soc.Tests/WorkQueueTests.cs`:
 

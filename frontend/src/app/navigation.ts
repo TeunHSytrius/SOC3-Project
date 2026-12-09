@@ -12,7 +12,7 @@ export type NavigationKey =
 
 export const navigationItems: Readonly<Record<NavigationKey, NavigationItem>> = {
   dashboard: { label: 'Dashboard', href: '/' },
-  alerts: { label: 'Alerts', href: '/alerts' },
+  alerts: { label: 'Werkvoorraad', href: '/alerts' },
   customers: { label: 'Klanten', href: '/customers' },
   users: { label: 'Gebruikers & rollen', href: '/users' },
   audit: { label: 'Auditlog', href: '/audit' },
@@ -21,20 +21,21 @@ export const navigationItems: Readonly<Record<NavigationKey, NavigationItem>> = 
 };
 
 const basic: readonly NavigationKey[] = ['dashboard', 'account'];
-const analyst: readonly NavigationKey[] = ['dashboard', 'alerts', 'account'];
+// Werkvoorraad volgt WorkQueueService.ViewFor in de backend (docs/WORKQUEUE.md).
+const workQueue: readonly NavigationKey[] = ['dashboard', 'alerts', 'account'];
 
 // Alleen links naar schermen die al bestaan. Procesrollen krijgen pas meer
 // links zodra hun schermen en rechten bestaan (zie docs/ROLES.md).
 export const roleNavigation: Readonly<Record<Role, readonly NavigationKey[]>> = {
-  Beheerder: ['dashboard', 'alerts', 'customers', 'users', 'audit', 'errors', 'account'],
-  Analist: analyst,
-  'Senior analist': analyst,
+  Beheerder: ['dashboard', 'customers', 'users', 'audit', 'errors', 'account'],
+  Analist: workQueue,
+  'Senior analist': workQueue,
   Klant: basic,
   Accountmanager: basic,
   'Ticket Intake Officer': basic,
-  'Security Coordinator': basic,
+  'Security Coordinator': workQueue,
   'System Owner': basic,
-  'SOC-teamleider': basic,
+  'SOC-teamleider': workQueue,
 };
 
 export function allowedPages(user: User): readonly NavigationKey[] {
