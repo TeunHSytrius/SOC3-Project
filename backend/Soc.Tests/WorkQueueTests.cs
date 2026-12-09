@@ -1,0 +1,438 @@
+using Microsoft.AspNetCore.DataProtection;
+using Microsoft.AspNetCore.Identity;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using Soc.Api.Security;
+using Soc.Business.DTOs;
+using Soc.Business.Models;
+using Soc.Business.Services;
+using Soc.Data.Context;
+using Soc.Data.Entities;
+using Soc.Data.Entities.Enums;
+
+namespace Soc.Tests;
+
+public sealed class WorkQueueTests
+{
+    private static readonly DateTimeOffset T0 = new(2026, 12, 1, 8, 0, 0, TimeSpan.Zero);
+
+    [Theory]
+    [InlineData(SocRoles.Analist, WorkQueueView.Own)]
+    [InlineData(SocRoles.SeniorAnalist, WorkQueueView.Scope)]
+    [InlineData(SocRoles.SecurityCoordinator, WorkQueueView.Scope)]
+    [InlineData(SocRoles.SocTeamleider, WorkQueueView.Scope)]
+    [InlineData(SocRoles.Beheerder, WorkQueueView.None)]
+    [InlineData(SocRoles.Klant, WorkQueueView.None)]
+    [InlineData(SocRoles.Accountmanager, WorkQueueView.None)]
+    [InlineData(SocRoles.TicketIntakeOfficer, WorkQueueView.None)]
+    [InlineData(SocRoles.SystemOwner, WorkQueueView.None)]
+    [InlineData("Onbekend", WorkQueueView.None)]
+    public void ViewFor_MapsEveryRole(string role, WorkQueueView expected)
+    {
+        Assert.Equal(expected, WorkQueueService.ViewFor(role));
+    }
+
+    [Fact]
+    public void ViewFor_CoversTheWholeRoleCatalog()
+    {
+        var scopeOrOwn = SocRoles.All.Where(role => WorkQueueService.ViewFor(role) != WorkQueueView.None);
+        Assert.Equal(
+            new[] { SocRoles.Analist, SocRoles.SeniorAnalist, SocRoles.SecurityCoordinator, SocRoles.SocTeamleider }.Order(),
+            scopeOrOwn.Order());
+    }
+
+    [Theory]
+    [InlineData(SocRoles.Beheerder)]
+    [InlineData(SocRoles.Klant)]
+    [InlineData(SocRoles.Accountmanager)]
+    [InlineData(SocRoles.TicketIntakeOfficer)]
+    [InlineData(SocRoles.SystemOwner)]
+    public async Task Query_RolesWithoutWorkQueue_AreForbiddenBeforeAnyDataAccess(string role)
+    {
+        var service = new WorkQueueService(null!, null!, null!);
+
+        var exception = await Assert.ThrowsAsync<SocException>(
+            () => service.Query(new AppUser { Role = role }, new WorkQueueQuery()));
+
+        Assert.Equal(403, exception.Status);
+    }
+
+    [Fact]
+    public void Validate_UsesOpenNewestFirstPageByDefault()
+    {
+        var filter = WorkQueueService.Validate(new WorkQueueQuery());
+
+        Assert.Null(filter.Status);
+        Assert.Null(filter.Priority);
+        Assert.False(filter.Oldest);
+        Assert.Equal(1, filter.Page);
+        Assert.Equal(WorkQueueLimits.DefaultPageSize, filter.PageSize);
+    }
+
+    [Fact]
+    public void Validate_ParsesKnownValues()
+    {
+        var filter = WorkQueueService.Validate(new WorkQueueQuery
+        {
+            Status = "UnderReview",
+            Priority = "High",
+            Sort = "oldest",
+            From = T0,
+            To = T0,
+            Page = 2,
+            PageSize = WorkQueueLimits.MaxPageSize
+        });
+
+        Assert.Equal(AlertStatus.UnderReview, filter.Status);
+        Assert.Equal(PriorityLevel.High, filter.Priority);
+        Assert.True(filter.Oldest);
+        Assert.Equal(2, filter.Page);
+    }
+
+    public static TheoryData<WorkQueueQuery> InvalidQueries => new()
+    {
+        new WorkQueueQuery { Status = "Open" },
+        new WorkQueueQuery { Status = "new" },
+        new WorkQueueQuery { Status = "1" },
+        new WorkQueueQuery { Priority = "Critical" },
+        new WorkQueueQuery { Priority = "3" },
+        new WorkQueueQuery { Sort = "priority" },
+        new WorkQueueQuery { From = T0.AddDays(1), To = T0 },
+        new WorkQueueQuery { Page = 0 },
+        new WorkQueueQuery { Page = WorkQueueLimits.MaxPage + 1 },
+        new WorkQueueQuery { PageSize = 0 },
+        new WorkQueueQuery { PageSize = WorkQueueLimits.MaxPageSize + 1 }
+    };
+
+    [Theory]
+    [MemberData(nameof(InvalidQueries))]
+    public void Validate_RejectsInvalidInputWith400(WorkQueueQuery query)
+    {
+        var exception = Assert.Throws<SocException>(() => WorkQueueService.Validate(query));
+        Assert.Equal(400, exception.Status);
+    }
+
+    [SqlServerFact]
+    public async Task Analyst_SeesOnlyOwnAssignedWork()
+    {
+        await RunAsync(async fixture =>
+        {
+            var north = await fixture.Tenant("Noord");
+            var analyst = await fixture.User(SocRoles.Analist, north);
+            var colleague = await fixture.User(SocRoles.Analist, north);
+
+            await fixture.Seed(north, db =>
+            {
+                var ownCase = NewCase(north, analyst.Id, null);
+                var investigatedCase = NewCase(north, colleague.Id, analyst.Id);
+                db.Cases.AddRange(ownCase, investigatedCase);
+                db.Investigations.Add(investigatedCase.Investigation!);
+                db.Alerts.AddRange(
+                    NewAlert(north, "A-OWN", T0, owner: analyst.Id),
+                    NewAlert(north, "A-CASE", T0.AddMinutes(1), ticket: ownCase),
+                    NewAlert(north, "A-INV", T0.AddMinutes(2), ticket: investigatedCase),
+                    NewAlert(north, "A-OTHER", T0.AddMinutes(3), owner: colleague.Id),
+                    NewAlert(north, "A-FREE", T0.AddMinutes(4)));
+            });
+
+            var result = await fixture.Service.Query(analyst, new WorkQueueQuery());
+
+            Assert.Equal(["A-INV", "A-CASE", "A-OWN"], result.Items.Select(item => item.Number));
+            Assert.Equal(3, result.TotalCount);
+        });
+    }
+
+    [SqlServerFact]
+    public async Task ScopeRoles_SeeOnlyAssignedCustomers_AndForeignCustomerIsForbidden()
+    {
+        await RunAsync(async fixture =>
+        {
+            var north = await fixture.Tenant("Noord");
+            var south = await fixture.Tenant("Zuid");
+            var coordinator = await fixture.User(SocRoles.SecurityCoordinator, north);
+
+            await fixture.Seed(north, db => db.Alerts.Add(NewAlert(north, "N-1", T0)));
+            await fixture.Seed(south, db => db.Alerts.Add(NewAlert(south, "S-1", T0)));
+
+            var all = await fixture.Service.Query(coordinator, new WorkQueueQuery());
+            var filtered = await fixture.Service.Query(coordinator, new WorkQueueQuery { OrganizationId = north.Tenant.Id });
+
+            Assert.Equal(["N-1"], all.Items.Select(item => item.Number));
+            Assert.Equal("Noord", Assert.Single(filtered.Items).OrganizationName);
+
+            var exception = await Assert.ThrowsAsync<SocException>(() =>
+                fixture.Service.Query(coordinator, new WorkQueueQuery { OrganizationId = south.Tenant.Id }));
+            Assert.Equal(403, exception.Status);
+        });
+    }
+
+    [SqlServerFact]
+    public async Task Filters_CombineAndCanReturnAnEmptyResult()
+    {
+        await RunAsync(async fixture =>
+        {
+            var north = await fixture.Tenant("Noord");
+            var lead = await fixture.User(SocRoles.SocTeamleider, north);
+
+            await fixture.Seed(north, db => db.Alerts.AddRange(
+                NewAlert(north, "NEW-HIGH", T0, AlertStatus.New, PriorityLevel.High),
+                NewAlert(north, "NEW-LOW", T0.AddDays(1), AlertStatus.New, PriorityLevel.Low),
+                NewAlert(north, "REVIEW-HIGH", T0.AddDays(2), AlertStatus.UnderReview, PriorityLevel.High),
+                NewAlert(north, "RESOLVED", T0.AddDays(3), AlertStatus.Resolved, PriorityLevel.High),
+                NewAlert(north, "DISMISSED", T0.AddDays(4), AlertStatus.Dismissed)));
+
+            async Task<string[]> Numbers(WorkQueueQuery query) =>
+                (await fixture.Service.Query(lead, query)).Items.Select(item => item.Number).ToArray();
+
+            Assert.Equal(["REVIEW-HIGH", "NEW-LOW", "NEW-HIGH"], await Numbers(new WorkQueueQuery()));
+            Assert.Equal(["RESOLVED"], await Numbers(new WorkQueueQuery { Status = "Resolved" }));
+            Assert.Equal(["REVIEW-HIGH", "NEW-HIGH"], await Numbers(new WorkQueueQuery { Priority = "High" }));
+            Assert.Equal(["NEW-HIGH"], await Numbers(new WorkQueueQuery { Status = "New", Priority = "High" }));
+            Assert.Equal(["REVIEW-HIGH", "NEW-LOW"],
+                await Numbers(new WorkQueueQuery { From = T0.AddDays(1), To = T0.AddDays(2) }));
+            Assert.Equal(["NEW-LOW"], await Numbers(new WorkQueueQuery
+            {
+                OrganizationId = north.Tenant.Id,
+                Status = "New",
+                Priority = "Low",
+                From = T0.AddDays(1),
+                To = T0.AddDays(1)
+            }));
+
+            var empty = await fixture.Service.Query(lead, new WorkQueueQuery { Status = "Escalated" });
+            Assert.Empty(empty.Items);
+            Assert.Equal(0, empty.TotalCount);
+        });
+    }
+
+    [SqlServerFact]
+    public async Task SortAndPagination_MergeCustomersByReceivedTime()
+    {
+        await RunAsync(async fixture =>
+        {
+            var north = await fixture.Tenant("Noord");
+            var south = await fixture.Tenant("Zuid");
+            var senior = await fixture.User(SocRoles.SeniorAnalist, north, south);
+
+            await fixture.Seed(north, db => db.Alerts.AddRange(
+                NewAlert(north, "1", T0), NewAlert(north, "3", T0.AddHours(2)), NewAlert(north, "5", T0.AddHours(4))));
+            await fixture.Seed(south, db => db.Alerts.AddRange(
+                NewAlert(south, "2", T0.AddHours(1)), NewAlert(south, "4", T0.AddHours(3))));
+
+            async Task<string[]> Page(string sort, int page) =>
+                (await fixture.Service.Query(senior, new WorkQueueQuery { Sort = sort, Page = page, PageSize = 2 }))
+                .Items.Select(item => item.Number).ToArray();
+
+            Assert.Equal(["5", "4"], await Page("newest", 1));
+            Assert.Equal(["3", "2"], await Page("newest", 2));
+            Assert.Equal(["1"], await Page("newest", 3));
+            Assert.Empty(await Page("newest", 4));
+            Assert.Equal(["1", "2"], await Page("oldest", 1));
+            Assert.Equal(["5"], await Page("oldest", 3));
+
+            var first = await fixture.Service.Query(senior, new WorkQueueQuery { PageSize = 2 });
+            Assert.Equal(5, first.TotalCount);
+            Assert.Equal(2, first.PageSize);
+        });
+    }
+
+    [SqlServerFact]
+    public async Task MissingValues_AreNotInvented_AndOwnerNameIsResolved()
+    {
+        await RunAsync(async fixture =>
+        {
+            var north = await fixture.Tenant("Noord");
+            var senior = await fixture.User(SocRoles.SeniorAnalist, north);
+            var analyst = await fixture.User(SocRoles.Analist, north);
+
+            await fixture.Seed(north, db => db.Alerts.AddRange(
+                NewAlert(north, "BARE", T0, source: ""),
+                NewAlert(north, "OWNED", T0.AddMinutes(1), priority: PriorityLevel.Urgent, owner: analyst.Id)));
+
+            var items = (await fixture.Service.Query(senior, new WorkQueueQuery { Sort = "oldest" })).Items;
+
+            var bare = items[0];
+            Assert.Equal("BARE", bare.Number);
+            Assert.Null(bare.Priority);
+            Assert.Null(bare.Source);
+            Assert.Null(bare.OwnerId);
+            Assert.Null(bare.OwnerName);
+            Assert.Null(bare.Deadline);
+            Assert.Null(bare.SlaStatus);
+            Assert.Null(bare.TicketId);
+            Assert.Equal("New", bare.Status);
+            Assert.Equal(T0, bare.ReceivedAt);
+
+            var owned = items[1];
+            Assert.Equal("Urgent", owned.Priority);
+            Assert.Equal(analyst.Id, owned.OwnerId);
+            Assert.Equal(analyst.Name, owned.OwnerName);
+        });
+    }
+
+    [SqlServerFact]
+    public async Task Query_IsAuditedWithoutChangingOwners()
+    {
+        await RunAsync(async fixture =>
+        {
+            var north = await fixture.Tenant("Noord");
+            var lead = await fixture.User(SocRoles.SocTeamleider, north);
+            var alert = NewAlert(north, "A-1", T0);
+
+            await fixture.Seed(north, db => db.Alerts.Add(alert));
+            await fixture.Service.Query(lead, new WorkQueueQuery { OrganizationId = north.Tenant.Id, Status = "New" });
+
+            var audit = await fixture.Platform.Audit.AsNoTracking()
+                .SingleAsync(row => row.Action == "Werkvoorraad geraadpleegd");
+            Assert.Equal(lead.Id.ToString(), audit.Actor);
+            Assert.Equal(north.Tenant.Id, audit.TenantId);
+            Assert.Equal("status=New;priority=*;sort=newest;page=1;results=1", audit.Target);
+
+            await using var tenantDb = fixture.Factory.Open(north.Tenant);
+            var stored = await tenantDb.Alerts.AsNoTracking().SingleAsync();
+            Assert.Null(stored.OwnerId);
+            Assert.Equal(AlertStatus.New, stored.Status);
+        });
+    }
+
+    private static Alert NewAlert(
+        TenantFixture tenant,
+        string number,
+        DateTimeOffset receivedAt,
+        AlertStatus status = AlertStatus.New,
+        PriorityLevel? priority = null,
+        Guid? owner = null,
+        ResearchCase? ticket = null,
+        string source = "Microsoft Sentinel") => new()
+    {
+        ScopeId = tenant.ScopeId,
+        Number = number,
+        Title = $"Melding {number}",
+        Description = "Testmelding",
+        Source = source,
+        Status = status,
+        Priority = priority,
+        OwnerId = owner,
+        CreatedAt = receivedAt,
+        CaseId = ticket?.Id
+    };
+
+    private static ResearchCase NewCase(TenantFixture tenant, Guid? owner, Guid? investigator)
+    {
+        var ticket = new ResearchCase
+        {
+            ScopeId = tenant.ScopeId,
+            Number = $"T-{Guid.NewGuid():N}"[..10],
+            Title = "Testticket",
+            OwnerId = owner
+        };
+
+        if (investigator.HasValue)
+        {
+            ticket.Investigation = new Investigation
+            {
+                ScopeId = tenant.ScopeId,
+                CaseId = ticket.Id,
+                OwnerId = investigator
+            };
+        }
+
+        return ticket;
+    }
+
+    private sealed record TenantFixture(Tenant Tenant, Guid ScopeId);
+
+    private sealed class Fixture(IServiceProvider services, AppUser administrator)
+    {
+        public SocDbContext Platform { get; } = services.GetRequiredService<SocDbContext>();
+        public TenantDbFactory Factory { get; } = services.GetRequiredService<TenantDbFactory>();
+        public WorkQueueService Service { get; } = services.GetRequiredService<WorkQueueService>();
+
+        public async Task<TenantFixture> Tenant(string name)
+        {
+            var tenant = await services.GetRequiredService<OrganizationService>()
+                .CreateOrganization(administrator, new CreateOrganizationRequest { Name = name });
+            var scope = await Platform.Scopes.SingleAsync(scope => scope.TenantId == tenant.Id);
+            return new TenantFixture(tenant, scope.Id);
+        }
+
+        public async Task<AppUser> User(string role, params TenantFixture[] tenants)
+        {
+            var user = new AppUser
+            {
+                Id = Guid.NewGuid(),
+                Name = $"{role} {Guid.NewGuid():N}"[..30],
+                UserName = $"{Guid.NewGuid():N}@example.test",
+                Email = $"{Guid.NewGuid():N}@example.test",
+                EmailConfirmed = true,
+                Role = role,
+                IsActive = true
+            };
+            var result = await services.GetRequiredService<UserManager<AppUser>>().CreateAsync(user);
+            Assert.True(result.Succeeded, string.Join(" ", result.Errors.Select(error => error.Description)));
+
+            Platform.Assignments.AddRange(tenants.Select(tenant => new RoleAssignment
+            {
+                UserId = user.Id,
+                TenantId = tenant.Tenant.Id,
+                ScopeId = tenant.ScopeId
+            }));
+            await Platform.SaveChangesAsync();
+            return user;
+        }
+
+        public async Task Seed(TenantFixture tenant, Action<TenantDbContext> seed)
+        {
+            await using var db = Factory.Open(tenant.Tenant);
+            seed(db);
+            await db.SaveChangesAsync();
+        }
+    }
+
+    private static async Task RunAsync(Func<Fixture, Task> test)
+    {
+        var connectionString = SqlServerTestDatabase.CreateConnectionString();
+        var registrations = new ServiceCollection();
+
+        registrations.AddLogging();
+        registrations.AddSingleton<IConfiguration>(new ConfigurationBuilder().Build());
+        registrations.AddDataProtection().UseEphemeralDataProtectionProvider();
+        registrations.AddDbContext<SocDbContext>(options => options.UseSqlServer(connectionString));
+        registrations.AddSingleton(new TenantDbFactory(connectionString));
+        registrations.AddIdentityCore<AppUser>(options => options.User.RequireUniqueEmail = true)
+            .AddRoles<IdentityRole<Guid>>()
+            .AddEntityFrameworkStores<SocDbContext>();
+        registrations.AddScoped<IUserStore<AppUser>, ProtectedUserStore>();
+        registrations.AddScoped<SocService>();
+        registrations.AddScoped<OrganizationService>();
+        registrations.AddScoped<WorkQueueService>();
+
+        await using var services = registrations.BuildServiceProvider();
+        await using var scope = services.CreateAsyncScope();
+        var database = scope.ServiceProvider.GetRequiredService<SocDbContext>();
+
+        try
+        {
+            await PlatformDomainBaseline.MigrateForStartupAsync(database);
+
+            var administrator = new AppUser
+            {
+                Id = Guid.NewGuid(),
+                Name = "Werkvoorraad beheerder",
+                UserName = "workqueue-admin@example.test",
+                Email = "workqueue-admin@example.test",
+                EmailConfirmed = true,
+                Role = SocRoles.Beheerder,
+                IsActive = true
+            };
+            await scope.ServiceProvider.GetRequiredService<UserManager<AppUser>>().CreateAsync(administrator);
+
+            await test(new Fixture(scope.ServiceProvider, administrator));
+        }
+        finally
+        {
+            await database.Database.EnsureDeletedAsync();
+        }
+    }
+}
