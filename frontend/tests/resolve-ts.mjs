@@ -1,5 +1,5 @@
 // Lets Node's test runner load the app's extensionless TypeScript imports
-// (e.g. './demoAlerts') the same way Vite resolves them.
+// (e.g. './workQueue') the same way Vite resolves them.
 import { registerHooks } from 'node:module';
 
 registerHooks({
