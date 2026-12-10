@@ -105,6 +105,39 @@ met het actuele TO voordat vervolgstories de overgangen afdwingen.
 
 US-46B levert de EF-mapping voor nieuw ingerichte klantschema’s. De gezamenlijke upgrade van gevulde installaties en het overzetten van domeinrecords vallen onder de resterende US-46-integratie. US-46A blijft de baseline voor `platform` en `domain`.
 
+### Integratievolgorde US-46
+
+1. Pas de platform- en domeinmigraties toe. Behoud bestaande Identity-records, tenant- en scope-ID’s en de platformregistraties voor API-bronnen (US-03), roltoewijzingen (US-45) en audit (US-48).
+2. Upgrade de klantschema’s met de genummerde tenantmigratie. Controleer bestaande scopekoppelingen, auditregels en de werking van de nieuwe workflowtabellen vóór een gegevensimport.
+3. Beoordeel het rapport van `plan-domain-import`. Breng bevestigde bron-ID’s in kaart en houd records met een onzekere klant of scope achter voor beoordeling. Verifieer na een latere import de koppelingen, aantallen en zichtbaarheid per klant.
+4. Integreer vervolgwijzigingen van US-03, US-45, US-48 en US-39 vanuit de bijgewerkte schema’s. Link API-bronnen en gebruikers pas nadat hun scope is bevestigd. Behoud oude auditregels en onderzoekshistorie. Feature-eigen kolommen en gedrag blijven bij de betreffende kaarten.
+
 ## Testen
 
 `TenantWorkflowModelTests` controleert de EF-mapping en test op echte SQL Server een verse database met twee klantschema’s. De test bewaart een ongeclassificeerde alert en een ticket zonder alert, eigenaar, prioriteit of deadline. Daarna koppelt de test twee alerts en één onderzoek aan hetzelfde ticket en controleert afwijzing van scope- en klantoverschrijdende koppelingen, een tweede onderzoek en ongeldige deadlines. Twee databasecontexten tonen aan dat een verouderde onderzoeksupdate wordt geweigerd.
+
+## Importbeslissingen en bronvelden
+
+Een klantbinding is alleen bruikbaar voor een bronklant met maximaal één
+organisatie. Bij meerdere organisaties vereist elk bronrecord handmatige
+beoordeling. De import kan in dat geval geen organisatie afleiden uit
+`CustomerId`. Een latere, expliciete binding per record vereist bewijs
+van de bronorganisatie én de doelscope.
+
+| Bron | Overgenomen | Blijft in de bron voor beoordeling |
+| --- | --- | --- |
+| Alert | Titel, omschrijving, brontype, aanmaaktijd, bevestigde scope | Medewerker-ID staat in het register en wordt pas gekoppeld na bevestiging van de Identity-gebruiker en diens scopetoegang. |
+| Ticket | Alertrelatie, aanmaaktijd, deadline. Een bestaande oplostijd levert status `Resolved` op. | Beschrijving, oorspronkelijke `ResolvedAt` en SLA-waarde, notities en het medewerker-ID van de oplosser. `ClosedAt` blijft gereserveerd voor een echte afsluitdatum. |
+| Onderzoek | Ticketrelatie, aanmaaktijd en onderzoekstekst als samenvatting | Onderzoeksprioriteit, bewijsstukken en medewerker-ID. De onderzoeksprioriteit wordt niet als ticketprioriteit geïnterpreteerd. |
+
+`ImportedWithFindings` en `AlreadyImportedWithFindings` betekenen dat de
+operationele records zijn aangemaakt, met broninformatie die nog moet worden
+beoordeeld. Gebruik de oude ticket- en onderzoeks-ID’s in het importregister
+om die gegevens terug te vinden. Leg voor een vervolgimport eerst vast waar
+de historische velden thuishoren en valideer de rechten op bewijsstukken.
+
+Na de platformbaseline volgen de tenantmigraties 001 (workflowtabellen) en
+002 (historische onderzoekstekst). US-03 kan daarna bronregistraties aan
+gevalideerde scopes koppelen. US-45 gebruikt de behouden platformrollen voor
+toewijzing. US-48 kan auditkoppelingen op de bewaarde scope-ID’s controleren.
+US-39 kan daarna onderzoeksmutaties op `Investigation` en `RowVersion` baseren.

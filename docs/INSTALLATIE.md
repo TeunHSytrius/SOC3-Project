@@ -395,6 +395,74 @@ de lokale demo uit.
 
 [ASP.NET Core achter een proxy](https://learn.microsoft.com/en-us/aspnet/core/host-and-deploy/proxy-load-balancer?view=aspnetcore-10.0)
 
+### Bestaande klantschema’s upgraden
+
+Maak een herstelbare back-up, stop schrijvende processen en oefen de upgrade
+op een kopie. Registreer zo nodig eerst de US-46A-baseline en pas alle
+`SocDbContext`-migraties toe. Upgrade daarna de bestaande klantschema’s vanuit de
+hoofdmap met dezelfde databaseverbinding:
+
+```bash
+dotnet run --project backend/Soc.Api --no-launch-profile -- upgrade-tenant-schemas
+```
+
+Per klantschema worden de bestaande kolommen aangepast en wordt zo nodig
+`Investigations` aangemaakt. Historische onderzoekstekst uit `Cases` wordt
+ook naar `Investigations` gekopieerd als de scope bij de tenant hoort en het
+ticket nog geen onderzoek heeft. De aanmaaktijd van het ticket is de vroegst
+bekende datum. Alleen bij een afsluitdatum én een conclusie wordt het
+onderzoek als afgerond overgenomen. De bronwaarden blijven bewaard.
+De wijzigingen en registratie in
+`__SocTenantMigrations` zitten in één transactie per klant. Bij een fout kun je
+de oorzaak oplossen en het commando opnieuw uitvoeren. Afgeronde migratiestappen worden overgeslagen. De gewijzigde workflowkolommen en deadlineconstraints van `Alerts` en `Cases` en de structuur van `Investigations` worden opnieuw gevalideerd. Afwijkingen veroorzaken een rollback.
+De uitvoer meldt oude cases met een ontbrekende of ongeldige scope als `HeldForReview InvalidLegacyCaseScope`.
+
+Controleer bij die melding eerst de tenant en corrigeer de scope op basis
+van de brongegevens. Herstel daarna het onderzoek van de gemelde case:
+
+```bash
+dotnet run --project backend/Soc.Api --no-launch-profile -- recover-tenant-investigation TENANT_GUID CASE_GUID
+```
+
+Dit commando vereist een geldige scope en laat een bestaand onderzoek staan.
+Gebruik bij `ImportRegistrationMismatch` het importregister en de gemelde
+doel-ID’s om de afwijking te onderzoeken. De import maakt geregistreerde
+records ook bij een afwijking niet opnieuw aan. Herstel de back-up als de complete
+deployment moet worden teruggedraaid. De lokale demo gebruikt hetzelfde
+upgradepad bij het openen van een bestaande demodatabase.
+
+Voor de voorbereiding van de domeinimport gebruik je een lokaal JSON-bestand
+met gecontroleerde koppelingen. Iedere entry bevat `customerId` (int),
+`tenantId` (GUID) en `scopeId` (GUID). Geef alleen bevestigde koppelingen op.
+
+```bash
+dotnet run --project backend/Soc.Api --no-launch-profile -- plan-domain-import koppelingen.json
+```
+
+Deze voorcontrole schrijft een JSON-rapport met bron-ID’s, beoogde klant en
+scope en gevonden afwijkingen. Records met ontbrekende, dubbelzinnige of
+ongeldige koppelingen blijven staan voor handmatige beoordeling. Het commando
+voert geen data-import uit. Bewaar echte koppelbestanden en rapporten buiten Git.
+
+Voer na beoordeling van het rapport op dezelfde installatie uit:
+
+```bash
+dotnet run --project backend/Soc.Api --no-launch-profile -- import-domain koppelingen.json
+```
+
+De import maakt alerts, bijbehorende tickets en onderzoeken aan als de scope
+en klant zijn bevestigd en de bronrelaties overeenkomen. Het register
+`platform.__SocDomainWorkflowImports` koppelt de bron-ID’s aan de nieuwe
+GUID’s, zodat opnieuw uitvoeren geen dubbele records aanmaakt. De oude
+tabellen blijven beschikbaar. Onzekere eigenaar- en behandelaarsverwijzingen
+worden met hun oude ID gerapporteerd. De nieuwe eigenaar blijft leeg.
+
+De import houdt records met een vertrouwelijkheidsniveau hoger dan
+`Public` of met conflicterende relaties in de bron. Het doelmodel kan de
+oude vertrouwelijkheidsniveaus nog niet afdwingen. Notities, bewijsstukken en
+bronvelden waarvoor geen gelijkwaardige doelkolom bestaat, blijven beschikbaar
+in de oude tabellen voor een afzonderlijk beoordeelde omzetting.
+
 ### 2.6 Testen zonder Docker
 
 Voer de backendtests uit vanuit de hoofdmap:
