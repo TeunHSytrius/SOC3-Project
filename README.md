@@ -46,7 +46,7 @@ De huidige applicatie is een sprintincrement en geen productieklare SOC-oplossin
 | [US-31](https://trello.com/c/xTqfEn7L) | Applicatiestructuur, navigatie en klantcontext      |
 | [US-36](https://trello.com/c/bdHC7c1e) | Geïntegreerde SQL Server-databasebasis              |
 
-Het dashboard en de pagina Werkvoorraad tonen echte alerts uit `GET /api/v1/workqueue`, met filters, paginering en detailweergave (US-04). Zie [WORKQUEUE.md](docs/WORKQUEUE.md).
+Het dashboard en de pagina Werkvoorraad tonen echte alerts uit `GET /api/v1/workqueue`, met filters, paginering en detailweergave (US-04). Zie [WORKQUEUE.md](docs/WORKQUEUE.md) en, voor de detailvelden uit US-05A, [ALERT_DETAILS.md](docs/ALERT_DETAILS.md).
 
 De tabel beschrijft de opgeleverde basisscope. Raadpleeg Trello voor de volledige acceptatiecriteria en vervolgwerkzaamheden.
 

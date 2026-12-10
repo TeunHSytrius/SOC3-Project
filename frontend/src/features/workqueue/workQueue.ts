@@ -32,12 +32,36 @@ export interface WorkQueueItem {
   source: string | null;
   status: WorkQueueStatus;
   priority: WorkQueuePriority | null;
+  /** Current responsible; see responsibleFor for the leading entity. */
   ownerId: string | null;
   ownerName: string | null;
+  responsibleFor: WorkQueueResponsibleFor;
   receivedAt: string;
   deadline: string | null;
   slaStatus: string | null;
   ticketId: string | null;
+  ticketNumber: string | null;
+  ticketStatus: string | null;
+  ticketOwnerId: string | null;
+  investigationStatus: string | null;
+}
+
+export type WorkQueueResponsibleFor = 'Alert' | 'Ticket' | 'Investigation';
+
+// Same shape as the backend AlertEvent (At, Actor, Text); prepared in US-05A.
+export interface WorkQueueHistoryEvent {
+  at: string;
+  actor: string;
+  text: string;
+}
+
+export interface WorkQueueDetail {
+  item: WorkQueueItem;
+  description: string | null;
+  classification: string | null;
+  occurredAt: string | null;
+  firstHandledAt: string | null;
+  history: WorkQueueHistoryEvent[];
 }
 
 export interface WorkQueuePage {
@@ -66,6 +90,9 @@ export const DEFAULT_WORK_QUEUE_FILTERS: Readonly<WorkQueueFilterValues> = Objec
 });
 
 export const WORK_QUEUE_PAGE_SIZE = 25;
+
+// Backend limit on page * pageSize (WorkQueueLimits.MaxResultWindow).
+export const WORK_QUEUE_MAX_RESULT_WINDOW = 10_000;
 
 const statusLabels: Record<WorkQueueStatus, string> = {
   New: 'Nieuw',
@@ -153,6 +180,67 @@ export function workQueuePath(
   return 'workqueue?' + params.toString();
 }
 
+// Never offers a page the backend would reject.
 export function pageCount({ totalCount, pageSize }: WorkQueuePage): number {
-  return Math.max(1, Math.ceil(totalCount / pageSize));
+  const reachable = Math.floor(WORK_QUEUE_MAX_RESULT_WINDOW / pageSize);
+  return Math.max(1, Math.min(Math.ceil(totalCount / pageSize), reachable));
+}
+
+export function isBeyondResultWindow({ totalCount }: WorkQueuePage): boolean {
+  return totalCount > WORK_QUEUE_MAX_RESULT_WINDOW;
+}
+
+const responsibleLabels: Record<WorkQueueResponsibleFor, string> = {
+  Alert: 'melding',
+  Ticket: 'ticket',
+  Investigation: 'onderzoek',
+};
+
+export function responsibleLabel(responsibleFor: WorkQueueResponsibleFor): string {
+  return responsibleLabels[responsibleFor] ?? responsibleFor;
+}
+
+// The selection in the URL state carries the customer, so a detail opens without the list.
+export function selectionKey(item: Pick<WorkQueueItem, 'organizationId' | 'id'>): string {
+  return `${item.organizationId}/${item.id}`;
+}
+
+const guid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+export function parseSelection(
+  selected: string | null,
+): { organizationId: string; alertId: string } | null {
+  const [organizationId, alertId, ...rest] = (selected ?? '').split('/');
+  return rest.length === 0 && guid.test(organizationId ?? '') && guid.test(alertId ?? '')
+    ? { organizationId, alertId }
+    : null;
+}
+
+export function sortHistoryOldestFirst(
+  history: WorkQueueHistoryEvent[] = [],
+): WorkQueueHistoryEvent[] {
+  return [...history].sort((a, b) => new Date(a.at).getTime() - new Date(b.at).getTime());
+}
+
+const ticketStatusLabels: Record<string, string> = {
+  Open: 'Open',
+  UnderInvestigation: 'In onderzoek',
+  WaitingForCustomer: 'Wacht op klant',
+  UnderReview: 'In beoordeling',
+  Resolved: 'Opgelost',
+  Closed: 'Gesloten',
+};
+
+const investigationStatusLabels: Record<string, string> = {
+  Open: 'Open',
+  InProgress: 'Bezig',
+  Completed: 'Afgerond',
+};
+
+export function ticketStatusLabel(status: string | null): string | null {
+  return status === null ? null : (ticketStatusLabels[status] ?? status);
+}
+
+export function investigationStatusLabel(status: string | null): string | null {
+  return status === null ? null : (investigationStatusLabels[status] ?? status);
 }

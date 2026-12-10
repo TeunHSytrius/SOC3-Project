@@ -29,7 +29,9 @@ public static class WorkQueueLimits
 {
     public const int DefaultPageSize = 25;
     public const int MaxPageSize = 100;
-    public const int MaxPage = 500;
+
+    /// <summary>Deepest record a page may reach (page * pageSize). See docs/WORKQUEUE.md §3.</summary>
+    public const int MaxResultWindow = 10_000;
 }
 
 /// <summary>One work queue row. Missing values stay null and are never filled in.</summary>
@@ -44,8 +46,13 @@ public sealed record WorkQueueItem
     public string? Source { get; init; }
     public string Status { get; init; } = "";
     public string? Priority { get; init; }
+
+    /// <summary>Current responsible: the alert owner, or once linked the investigation or ticket owner.</summary>
     public Guid? OwnerId { get; init; }
     public string? OwnerName { get; init; }
+
+    /// <summary>"Alert", "Ticket" or "Investigation": the entity that leads responsibility.</summary>
+    public string ResponsibleFor { get; init; } = "Alert";
     public DateTimeOffset ReceivedAt { get; init; }
     public DateTimeOffset? Deadline { get; init; }
 
@@ -53,7 +60,24 @@ public sealed record WorkQueueItem
     public string? SlaStatus { get; init; }
 
     public Guid? TicketId { get; init; }
+    public string? TicketNumber { get; init; }
+    public string? TicketStatus { get; init; }
+    public Guid? TicketOwnerId { get; init; }
+    public string? InvestigationStatus { get; init; }
 }
+
+/// <summary>One work queue record with the details US-05A prepared for (description, triage, history).</summary>
+public sealed record WorkQueueDetail
+{
+    public WorkQueueItem Item { get; init; } = new();
+    public string? Description { get; init; }
+    public string? Classification { get; init; }
+    public DateTimeOffset? OccurredAt { get; init; }
+    public DateTimeOffset? FirstHandledAt { get; init; }
+    public IReadOnlyList<WorkQueueHistoryEvent> History { get; init; } = [];
+}
+
+public sealed record WorkQueueHistoryEvent(DateTimeOffset At, string Actor, string Text);
 
 public sealed record WorkQueuePage
 {

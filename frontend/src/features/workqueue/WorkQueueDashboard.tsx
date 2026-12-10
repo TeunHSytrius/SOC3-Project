@@ -4,7 +4,7 @@ import type { State } from '../../types/soc';
 import type { Navigate } from '../../types/workspace';
 import WorkQueueTable from './WorkQueueTable';
 import { useWorkQueue } from './useWorkQueue';
-import { DEFAULT_WORK_QUEUE_FILTERS } from './workQueue';
+import { DEFAULT_WORK_QUEUE_FILTERS, selectionKey } from './workQueue';
 import './WorkQueue.css';
 
 interface WorkQueueDashboardProps {
@@ -35,7 +35,10 @@ export default function WorkQueueDashboard({ state, navigate }: WorkQueueDashboa
         ) : queue.status !== 'ready' ? (
           <LoadingState label="Werkvoorraad laden..." />
         ) : (
-          <WorkQueueTable items={queue.data.items} onOpen={(id) => navigate('alerts', id)} />
+          <WorkQueueTable
+            items={queue.data.items}
+            onOpen={(item) => navigate('alerts', selectionKey(item))}
+          />
         )}
       </Panel>
     </section>

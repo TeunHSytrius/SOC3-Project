@@ -100,7 +100,8 @@ public sealed class WorkQueueTests
         new WorkQueueQuery { Sort = "priority" },
         new WorkQueueQuery { From = T0.AddDays(1), To = T0 },
         new WorkQueueQuery { Page = 0 },
-        new WorkQueueQuery { Page = WorkQueueLimits.MaxPage + 1 },
+        new WorkQueueQuery { Page = 401, PageSize = 25 },
+        new WorkQueueQuery { Page = 101, PageSize = 100 },
         new WorkQueueQuery { PageSize = 0 },
         new WorkQueueQuery { PageSize = WorkQueueLimits.MaxPageSize + 1 }
     };
@@ -111,6 +112,28 @@ public sealed class WorkQueueTests
     {
         var exception = Assert.Throws<SocException>(() => WorkQueueService.Validate(query));
         Assert.Equal(400, exception.Status);
+    }
+
+    [Theory]
+    [InlineData(400, 25)]
+    [InlineData(100, 100)]
+    [InlineData(10_000, 1)]
+    public void Validate_AcceptsPagesUpToTheResultWindow(int page, int pageSize)
+    {
+        var filter = WorkQueueService.Validate(new WorkQueueQuery { Page = page, PageSize = pageSize });
+        Assert.Equal(page, filter.Page);
+    }
+
+    [Fact]
+    public void Responsible_FollowsTheLeadingEntity()
+    {
+        Guid alertOwner = Guid.NewGuid(), ticketOwner = Guid.NewGuid(), investigator = Guid.NewGuid(), ticket = Guid.NewGuid();
+
+        Assert.Equal((alertOwner, "Alert"), WorkQueueService.Responsible(alertOwner, null, null, null));
+        Assert.Equal(((Guid?)null, "Alert"), WorkQueueService.Responsible(null, null, null, null));
+        Assert.Equal((ticketOwner, "Ticket"), WorkQueueService.Responsible(alertOwner, ticket, ticketOwner, null));
+        Assert.Equal(((Guid?)null, "Ticket"), WorkQueueService.Responsible(alertOwner, ticket, null, null));
+        Assert.Equal((investigator, "Investigation"), WorkQueueService.Responsible(alertOwner, ticket, ticketOwner, investigator));
     }
 
     [SqlServerFact]
@@ -296,6 +319,182 @@ public sealed class WorkQueueTests
         });
     }
 
+    [SqlServerFact]
+    public async Task Transfer_FormerResponsiblesLoseAccess_AndResponsibleFollowsLeadingEntity()
+    {
+        await RunAsync(async fixture =>
+        {
+            var north = await fixture.Tenant("Noord");
+            var first = await fixture.User(SocRoles.Analist, north);
+            var second = await fixture.User(SocRoles.Analist, north);
+            var third = await fixture.User(SocRoles.Analist, north);
+            var investigator = await fixture.User(SocRoles.Analist, north);
+            var alert = NewAlert(north, "A-1", T0, owner: first.Id);
+            var ticket = NewCase(north, second.Id, null);
+
+            await fixture.Seed(north, db => db.Alerts.Add(alert));
+
+            async Task<string[]> Sees(AppUser user) =>
+                (await fixture.Service.Query(user, new WorkQueueQuery())).Items.Select(item => item.Number).ToArray();
+
+            Assert.Equal(["A-1"], await Sees(first));
+            Assert.Empty(await Sees(second));
+
+            // Linking to a ticket hands responsibility to the ticket owner.
+            await fixture.Seed(north, db =>
+            {
+                db.Cases.Add(ticket);
+                db.Alerts.Single().CaseId = ticket.Id;
+            });
+            Assert.Empty(await Sees(first));
+            var linked = Assert.Single((await fixture.Service.Query(second, new WorkQueueQuery())).Items);
+            Assert.Equal((second.Id, "Ticket", ticket.Number), (linked.OwnerId!.Value, linked.ResponsibleFor, linked.TicketNumber));
+            Assert.Equal("Open", linked.TicketStatus);
+
+            // Transferring the ticket removes the former owner's access, also to the detail.
+            await fixture.Seed(north, db => db.Cases.Single().OwnerId = third.Id);
+            Assert.Empty(await Sees(second));
+            Assert.Equal(["A-1"], await Sees(third));
+            var denied = await Assert.ThrowsAsync<SocException>(() => fixture.Service.Detail(second, north.Tenant.Id, alert.Id));
+            Assert.Equal(404, denied.Status);
+
+            // An investigation owner leads; the ticket owner keeps access as ticket responsible.
+            await fixture.Seed(north, db => db.Investigations.Add(new Investigation
+            {
+                ScopeId = north.ScopeId,
+                CaseId = ticket.Id,
+                OwnerId = investigator.Id
+            }));
+            var investigated = Assert.Single((await fixture.Service.Query(investigator, new WorkQueueQuery())).Items);
+            Assert.Equal((investigator.Id, "Investigation", "Open"),
+                (investigated.OwnerId!.Value, investigated.ResponsibleFor, investigated.InvestigationStatus));
+            Assert.Equal(investigator.Name, investigated.OwnerName);
+            Assert.Equal(["A-1"], await Sees(third));
+            Assert.Empty(await Sees(first));
+        });
+    }
+
+    [SqlServerFact]
+    public async Task ScopesWithinOneCustomer_AreIsolatedInListAndDetail()
+    {
+        await RunAsync(async fixture =>
+        {
+            var north = await fixture.Tenant("Noord");
+            var south = await fixture.Tenant("Zuid");
+            var northOther = await fixture.AddScope(north, "Productie");
+            var lead = await fixture.User(SocRoles.SocTeamleider, north);
+            var visible = NewAlert(north, "N-ALG", T0);
+            var otherScope = NewAlert(northOther, "N-PROD", T0);
+            var otherCustomer = NewAlert(south, "S-1", T0);
+
+            await fixture.Seed(north, db => db.Alerts.AddRange(visible, otherScope));
+            await fixture.Seed(south, db => db.Alerts.Add(otherCustomer));
+
+            Assert.Equal(["N-ALG"], (await fixture.Service.Query(lead, new WorkQueueQuery())).Items.Select(item => item.Number));
+            Assert.Equal("N-ALG", (await fixture.Service.Detail(lead, north.Tenant.Id, visible.Id)).Item.Number);
+
+            foreach (var (organization, alert) in new[]
+            {
+                (north.Tenant.Id, otherScope.Id),
+                (south.Tenant.Id, otherCustomer.Id),
+                (north.Tenant.Id, otherCustomer.Id),
+                (north.Tenant.Id, Guid.NewGuid())
+            })
+            {
+                var exception = await Assert.ThrowsAsync<SocException>(() => fixture.Service.Detail(lead, organization, alert));
+                Assert.Equal(404, exception.Status);
+            }
+        });
+    }
+
+    [SqlServerFact]
+    public async Task TicketsWithoutAlert_StayInIntakeAndAreNotListed()
+    {
+        await RunAsync(async fixture =>
+        {
+            var north = await fixture.Tenant("Noord");
+            var analyst = await fixture.User(SocRoles.Analist, north);
+            var senior = await fixture.User(SocRoles.SeniorAnalist, north);
+
+            await fixture.Seed(north, db =>
+            {
+                db.Cases.Add(NewCase(north, analyst.Id, analyst.Id));
+                db.Alerts.Add(NewAlert(north, "A-1", T0));
+            });
+
+            Assert.Equal(0, (await fixture.Service.Query(analyst, new WorkQueueQuery())).TotalCount);
+            var all = await fixture.Service.Query(senior, new WorkQueueQuery());
+            Assert.Equal(["A-1"], all.Items.Select(item => item.Number));
+        });
+    }
+
+    [SqlServerFact]
+    public async Task Detail_ReturnsDescriptionClassificationAndHistoryOldestFirst_AndIsAudited()
+    {
+        await RunAsync(async fixture =>
+        {
+            var north = await fixture.Tenant("Noord");
+            var analyst = await fixture.User(SocRoles.Analist, north);
+            var alert = NewAlert(north, "A-1", T0, AlertStatus.Resolved, PriorityLevel.High, owner: analyst.Id);
+            alert.Description = "Verdachte aanmelding vanaf onbekend IP.";
+            alert.Triage = "Investigate";
+            alert.History =
+            [
+                new AlertEvent { AlertId = alert.Id, At = T0.AddMinutes(30), Actor = "Analist", Text = "In beoordeling genomen" },
+                new AlertEvent { AlertId = alert.Id, At = T0, Actor = "Systeem", Text = "Melding ontvangen" }
+            ];
+            await fixture.Seed(north, db => db.Alerts.Add(alert));
+
+            // A resolved alert is outside the default list but stays reachable as detail.
+            var detail = await fixture.Service.Detail(analyst, north.Tenant.Id, alert.Id);
+
+            Assert.Equal("Verdachte aanmelding vanaf onbekend IP.", detail.Description);
+            Assert.Equal("Investigate", detail.Classification);
+            Assert.Equal(["Melding ontvangen", "In beoordeling genomen"], detail.History.Select(entry => entry.Text));
+            Assert.Equal((analyst.Name, "Alert", "Resolved"), (detail.Item.OwnerName, detail.Item.ResponsibleFor, detail.Item.Status));
+            Assert.Null(detail.OccurredAt);
+            Assert.Null(detail.Item.SlaStatus);
+
+            var platformAudit = await fixture.Platform.Audit.AsNoTracking()
+                .SingleAsync(row => row.Action == "Werkvoorraaditem geraadpleegd");
+            Assert.Equal((north.Tenant.Id, alert.Id.ToString()), (platformAudit.TenantId!.Value, platformAudit.Target));
+
+            await using var tenantDb = fixture.Factory.Open(north.Tenant);
+            var tenantAudit = await tenantDb.Audit.AsNoTracking()
+                .SingleAsync(row => row.Action == "Werkvoorraaditem geraadpleegd");
+            Assert.Equal((north.ScopeId, analyst.Id.ToString()), (tenantAudit.ScopeId, tenantAudit.Actor));
+        });
+    }
+
+    [SqlServerFact]
+    public async Task QueryOverAllCustomers_IsAuditedPerCustomerAndScope()
+    {
+        await RunAsync(async fixture =>
+        {
+            var north = await fixture.Tenant("Noord");
+            var south = await fixture.Tenant("Zuid");
+            var lead = await fixture.User(SocRoles.SocTeamleider, north, south);
+
+            await fixture.Seed(north, db => db.Alerts.Add(NewAlert(north, "N-1", T0)));
+            await fixture.Service.Query(lead, new WorkQueueQuery());
+
+            var rows = await fixture.Platform.Audit.AsNoTracking()
+                .Where(row => row.Action == "Werkvoorraad geraadpleegd")
+                .ToListAsync();
+            Assert.Equal(
+                new[] { north.Tenant.Id, south.Tenant.Id }.Order(),
+                rows.Select(row => row.TenantId!.Value).Order());
+
+            await using var northDb = fixture.Factory.Open(north.Tenant);
+            var northAudit = await northDb.Audit.AsNoTracking().SingleAsync();
+            Assert.Equal(north.ScopeId, northAudit.ScopeId);
+            Assert.EndsWith("results=1", northAudit.Target);
+
+            await using var southDb = fixture.Factory.Open(south.Tenant);
+            Assert.EndsWith("results=0", (await southDb.Audit.AsNoTracking().SingleAsync()).Target);
+        });
+    }
+
     private static Alert NewAlert(
         TenantFixture tenant,
         string number,
@@ -355,6 +554,14 @@ public sealed class WorkQueueTests
                 .CreateOrganization(administrator, new CreateOrganizationRequest { Name = name });
             var scope = await Platform.Scopes.SingleAsync(scope => scope.TenantId == tenant.Id);
             return new TenantFixture(tenant, scope.Id);
+        }
+
+        public async Task<TenantFixture> AddScope(TenantFixture tenant, string name)
+        {
+            var scope = new Scope { TenantId = tenant.Tenant.Id, Name = name };
+            Platform.Scopes.Add(scope);
+            await Platform.SaveChangesAsync();
+            return new TenantFixture(tenant.Tenant, scope.Id);
         }
 
         public async Task<AppUser> User(string role, params TenantFixture[] tenants)

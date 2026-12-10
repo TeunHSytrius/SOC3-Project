@@ -3,6 +3,7 @@ import { fmt } from '../../types/domain';
 import {
   priorityKind,
   priorityLabel,
+  responsibleLabel,
   statusKind,
   statusLabel,
   type WorkQueueItem,
@@ -10,7 +11,7 @@ import {
 
 interface WorkQueueTableProps {
   items: WorkQueueItem[];
-  onOpen: (id: string) => void;
+  onOpen: (item: WorkQueueItem) => void;
 }
 
 function Missing({ children = 'Niet beschikbaar' }: { children?: string }) {
@@ -35,7 +36,7 @@ export default function WorkQueueTable({ items, onOpen }: WorkQueueTableProps) {
       {items.map((item) => (
         <tr key={item.id}>
           <td>
-            <button type="button" className="rowlink" onClick={() => onOpen(item.id)}>
+            <button type="button" className="rowlink" onClick={() => onOpen(item)}>
               {item.title ?? item.number}
             </button>
             <small>{item.number}</small>
@@ -48,7 +49,12 @@ export default function WorkQueueTable({ items, onOpen }: WorkQueueTableProps) {
           <td>
             <Badge value={statusLabel(item.status)} kind={statusKind(item.status)} />
           </td>
-          <td>{item.ownerName ?? <Missing>Niet toegewezen</Missing>}</td>
+          <td>
+            {item.ownerName ?? <Missing>Niet toegewezen</Missing>}
+            {item.responsibleFor !== 'Alert' && (
+              <small>via {responsibleLabel(item.responsibleFor)}</small>
+            )}
+          </td>
           <td>{item.slaStatus ?? <Missing />}</td>
           <td>{fmt(item.receivedAt)}</td>
         </tr>

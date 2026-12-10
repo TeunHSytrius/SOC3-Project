@@ -1,24 +1,30 @@
 import { Badge, Button, PageHeader, Panel } from '../../components/Ui';
 import { fmt } from '../../types/domain';
+import AlertTimeline from './AlertTimeline';
 import {
+  investigationStatusLabel,
   priorityKind,
   priorityLabel,
+  responsibleLabel,
   statusKind,
   statusLabel,
-  type WorkQueueItem,
+  ticketStatusLabel,
+  type WorkQueueDetail,
 } from './workQueue';
 
 interface WorkQueueDetailsProps {
-  item: WorkQueueItem;
+  detail: WorkQueueDetail;
   onBack: () => void;
 }
 
-function Value({ value }: { value: string | null }) {
+// Missing values are shown as missing, never filled in (US-05A).
+function Value({ value }: { value: string | null | undefined }) {
   return value ? <>{value}</> : <span className="workqueue-missing">Nog niet beschikbaar</span>;
 }
 
-// Shows the list record. Full details and history follow from US-05.
-export default function WorkQueueDetails({ item, onBack }: WorkQueueDetailsProps) {
+export default function WorkQueueDetails({ detail, onBack }: WorkQueueDetailsProps) {
+  const { item } = detail;
+
   return (
     <div className="fragment">
       <PageHeader
@@ -32,18 +38,36 @@ export default function WorkQueueDetails({ item, onBack }: WorkQueueDetailsProps
             <Badge value={priorityLabel(item.priority)} kind={priorityKind(item.priority)} />
             <Badge value={statusLabel(item.status)} kind={statusKind(item.status)} />
           </div>
+          <p>
+            <Value value={detail.description} />
+          </p>
           <dl>
-            <dt>Nummer</dt>
-            <dd>{item.number}</dd>
             <dt>Bron</dt>
             <dd>
               <Value value={item.source} />
             </dd>
             <dt>Ontvangen</dt>
             <dd>{fmt(item.receivedAt)}</dd>
+            <dt>Opgetreden bij de bron</dt>
+            <dd>
+              <Value value={detail.occurredAt && fmt(detail.occurredAt)} />
+            </dd>
+            <dt>Bron-IP</dt>
+            <dd>
+              {/* Comes from the normalized payload (US-02); no column of its own. */}
+              <Value value={null} />
+            </dd>
+            <dt>Classificatie</dt>
+            <dd>
+              <Value value={detail.classification} />
+            </dd>
             <dt>Verantwoordelijke</dt>
             <dd>
-              <Value value={item.ownerName} />
+              <Value
+                value={
+                  item.ownerName && `${item.ownerName} (${responsibleLabel(item.responsibleFor)})`
+                }
+              />
             </dd>
             <dt>Deadline</dt>
             <dd>
@@ -55,10 +79,24 @@ export default function WorkQueueDetails({ item, onBack }: WorkQueueDetailsProps
             </dd>
             <dt>Ticket</dt>
             <dd>
-              <Value value={item.ticketId ? 'Gekoppeld' : null} />
+              <Value
+                value={
+                  item.ticketNumber &&
+                  [item.ticketNumber, ticketStatusLabel(item.ticketStatus)]
+                    .filter(Boolean)
+                    .join(' · ')
+                }
+              />
+            </dd>
+            <dt>Onderzoek</dt>
+            <dd>
+              <Value value={investigationStatusLabel(item.investigationStatus)} />
             </dd>
           </dl>
         </div>
+      </Panel>
+      <Panel title="Statusgeschiedenis">
+        <AlertTimeline history={detail.history} />
       </Panel>
     </div>
   );

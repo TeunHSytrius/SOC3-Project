@@ -14,4 +14,11 @@ public sealed class WorkQueueController(SocService service, WorkQueueService wor
         var currentUser = await service.UserAsync(User);
         return Ok(await workQueue.Query(currentUser, query));
     }
+
+    [HttpGet("{organizationId:guid}/{alertId:guid}")]
+    public async Task<ActionResult<WorkQueueDetail>> GetDetail(Guid organizationId, Guid alertId)
+    {
+        var currentUser = await service.UserAsync(User);
+        return Ok(await workQueue.Detail(currentUser, organizationId, alertId));
+    }
 }

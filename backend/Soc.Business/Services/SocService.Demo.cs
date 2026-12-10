@@ -109,9 +109,12 @@ public sealed partial class SocService
             return;
         }
         var owners = new List<Guid?>();
+        var ownerNames = new List<string>();
         foreach (var login in new[] { "analist@soc.demo", "sergio@soc.demo", "hamza@soc.demo" })
         {
-            owners.Add((await users.FindByNameAsync(login))?.Id);
+            var owner = await users.FindByNameAsync(login);
+            owners.Add(owner?.Id);
+            ownerNames.Add(owner?.Name ?? "SOC-analist");
         }
         // Fixed reference date keeps the demo reproducible; it is not the current date.
         var reference = new DateTimeOffset(2026, 11, 25, 9, 0, 0, TimeSpan.Zero);
@@ -165,6 +168,29 @@ public sealed partial class SocService
             {
                 var sample = samples[index];
                 var createdAt = reference.AddHours(-sample.HoursAgo);
+                var actor = sample.Owner is { } ownerIndex ? ownerNames[ownerIndex] : "SOC-team";
+                var history = new List<AlertEvent>
+                {
+                    new() { At = createdAt, Actor = "Systeem", Text = "Melding ontvangen via " + sample.Source }
+                };
+                if (sample.Status != AlertStatus.New)
+                {
+                    history.Add(new() { At = createdAt.AddMinutes(20), Actor = actor, Text = "Beoordeling gestart" });
+                }
+                if (sample.Status is AlertStatus.Escalated or AlertStatus.Resolved or AlertStatus.Dismissed)
+                {
+                    history.Add(new()
+                    {
+                        At = createdAt.AddHours(2),
+                        Actor = actor,
+                        Text = sample.Status switch
+                        {
+                            AlertStatus.Escalated => "Geëscaleerd naar onderzoek",
+                            AlertStatus.Resolved => "Afgehandeld",
+                            _ => "Afgewezen als fout-positief"
+                        }
+                    });
+                }
                 tenantDb.Alerts.Add(new Alert
                 {
                     ScopeId = scopeId,
@@ -177,7 +203,15 @@ public sealed partial class SocService
                     OwnerId = sample.Owner is { } owner ? owners[owner] : null,
                     CreatedAt = createdAt,
                     Deadline = sample.Priority is null ? null : createdAt.AddMinutes(tenant.ResponseMinutes),
-                    CaseId = sample.Ticket ? ticket.Id : null
+                    CaseId = sample.Ticket ? ticket.Id : null,
+                    Triage = sample.Status switch
+                    {
+                        AlertStatus.Escalated => "Investigate",
+                        AlertStatus.Dismissed => "FalsePositive",
+                        AlertStatus.Resolved => "ExpectedActivity",
+                        _ => null
+                    },
+                    History = history
                 });
             }
             await tenantDb.SaveChangesAsync();

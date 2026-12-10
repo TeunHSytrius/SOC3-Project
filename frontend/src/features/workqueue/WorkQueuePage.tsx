@@ -4,15 +4,17 @@ import { EmptyState, ErrorState, LoadingState } from '../../components/PageState
 import Pagination from '../../components/Pagination';
 import type { State } from '../../types/soc';
 import type { Navigate } from '../../types/workspace';
-import WorkQueueDetails from './WorkQueueDetails';
+import WorkQueueDetailView from './WorkQueueDetailView';
 import WorkQueueFilters from './WorkQueueFilters';
 import WorkQueueTable from './WorkQueueTable';
 import { useWorkQueue } from './useWorkQueue';
 import {
   DEFAULT_WORK_QUEUE_FILTERS,
   WORK_QUEUE_PAGE_SIZE,
+  isBeyondResultWindow,
   isInvalidDateRange,
   pageCount,
+  selectionKey,
   type WorkQueueFilterValues,
 } from './workQueue';
 import './WorkQueue.css';
@@ -51,33 +53,7 @@ export default function WorkQueuePage({ state, navigate }: WorkQueuePageProps) {
   }
 
   if (state.selected) {
-    const backToList = () => navigate('alerts');
-    const item =
-      queue.status === 'ready'
-        ? queue.data.items.find((candidate) => candidate.id === state.selected)
-        : undefined;
-
-    if (item) {
-      return <WorkQueueDetails item={item} onBack={backToList} />;
-    }
-
-    return (
-      <div className="fragment">
-        <PageHeader title="Werkvoorraad" sub="Openstaande alerts en onderzoeken" />
-        <Panel title="Melding">
-          {queue.status === 'loading' ? (
-            <LoadingState label="Melding laden..." />
-          ) : (
-            <EmptyState
-              title="Melding niet gevonden"
-              description="Deze melding staat niet in de huidige werkvoorraad of hoort niet bij de gekozen klant."
-            >
-              <Button onClick={backToList}>Terug naar werkvoorraad</Button>
-            </EmptyState>
-          )}
-        </Panel>
-      </div>
-    );
+    return <WorkQueueDetailView selected={state.selected} onBack={() => navigate('alerts')} />;
   }
 
   const total = queue.status === 'ready' ? queue.data.totalCount : 0;
@@ -130,7 +106,10 @@ export default function WorkQueuePage({ state, navigate }: WorkQueuePageProps) {
           </EmptyState>
         ) : (
           <>
-            <WorkQueueTable items={queue.data.items} onOpen={(id) => navigate('alerts', id)} />
+            <WorkQueueTable
+              items={queue.data.items}
+              onOpen={(item) => navigate('alerts', selectionKey(item))}
+            />
             <Pagination
               label="Werkvoorraad paginering"
               page={page}
@@ -140,6 +119,12 @@ export default function WorkQueuePage({ state, navigate }: WorkQueuePageProps) {
               totalRecords={total}
               setPage={setPage}
             />
+            {isBeyondResultWindow(queue.data) && (
+              <p className="workqueue-missing">
+                Alleen de eerste 10.000 meldingen zijn te bladeren. Verfijn de filters om verder te
+                zoeken.
+              </p>
+            )}
           </>
         )}
       </Panel>

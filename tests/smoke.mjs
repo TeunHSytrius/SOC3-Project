@@ -1253,10 +1253,61 @@ console.log("PASS: US-48A platform audit integrity.");
     "?sort=priority",
     "?pageSize=101",
     "?page=0",
+    "?page=401&pageSize=25",
     "?from=2026-12-02T00:00:00Z&to=2026-12-01T00:00:00Z",
   ]) {
     assert.equal((await queue(senior, query)).status, 400, query);
   }
+
+  // Detail per melding, onafhankelijk van filters en paginering, met objectautorisatie.
+  const detailPath = (item) => `workqueue/${item.organizationId}/${item.id}`;
+  const notOwn = all.items.find(
+    (item) => !own.items.some((candidate) => candidate.id === item.id),
+  );
+  assert(notOwn, "Geen melding buiten het eigen werk van de analist");
+  const detail = await senior.ok(detailPath(notOwn));
+  assert.equal(detail.item.id, notOwn.id);
+  assert(
+    Array.isArray(detail.history) && detail.history.length > 0,
+    "Geschiedenis ontbreekt",
+  );
+  const times = detail.history.map((entry) => Date.parse(entry.at));
+  assert.deepEqual(
+    times,
+    [...times].sort((a, b) => a - b),
+    "Geschiedenis niet oud naar nieuw",
+  );
+  assert.equal(
+    (await analyst.request(detailPath(notOwn))).status,
+    404,
+    "Analist ziet andermans melding",
+  );
+  assert.equal(
+    (await analyst.ok(detailPath(own.items[0]))).item.id,
+    own.items[0].id,
+  );
+  assert.equal(
+    (
+      await senior.request(
+        `workqueue/${north.id}/00000000-0000-0000-0000-000000000000`,
+      )
+    ).status,
+    404,
+  );
+  assert.equal((await admin.request(detailPath(notOwn))).status, 403);
+  const resolvedDetail = await senior.ok(detailPath(resolved.items[0]));
+  assert.equal(
+    resolvedDetail.item.status,
+    "Resolved",
+    "Detail buiten de standaardlijst",
+  );
+
+  // Gekoppeld werk toont de leidende verantwoordelijke.
+  const linked = all.items.filter((item) => item.ticketId !== null);
+  assert(
+    linked.length > 0 &&
+      linked.every((item) => item.responsibleFor !== "Alert"),
+  );
 
   // Klantisolatie: een teamleider met alleen Northstar ziet geen andere klant.
   const leadEmail = `werkvoorraad-${unique}@soc.demo`;
@@ -1288,6 +1339,10 @@ console.log("PASS: US-48A platform audit integrity.");
   );
   assert(queueAudit.length > 0, "Werkvoorraad-audit ontbreekt");
   assert(queueAudit.every((row) => row.target.startsWith("status=")));
+  assert(
+    queueAudit.every((row) => row.organizationId === north.id),
+    "Werkvoorraad-audit niet herleidbaar naar de klant",
+  );
 
   console.log("PASS: US-04 werkvoorraad.");
 }

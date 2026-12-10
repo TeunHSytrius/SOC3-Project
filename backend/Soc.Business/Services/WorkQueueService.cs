@@ -25,13 +25,15 @@ public sealed record WorkQueueFilter(
     int Page,
     int PageSize);
 
-// US-04: one shared list query over the tenant schemas the user is assigned to.
+// US-04: one shared query over the tenant schemas the user is assigned to.
+// One row per alert; a linked ticket and investigation lead responsibility (docs/WORKQUEUE.md §2).
 public sealed class WorkQueueService(
     SocDbContext db,
     TenantDbFactory factory,
     SocService platform)
 {
     internal const string AuditAction = "Werkvoorraad geraadpleegd";
+    internal const string DetailAuditAction = "Werkvoorraaditem geraadpleegd";
 
     private static readonly AlertStatus[] ClosedStatuses = [AlertStatus.Dismissed, AlertStatus.Resolved];
 
@@ -42,6 +44,17 @@ public sealed class WorkQueueService(
         SocRoles.SeniorAnalist or SocRoles.SecurityCoordinator or SocRoles.SocTeamleider => WorkQueueView.Scope,
         _ => WorkQueueView.None
     };
+
+    // Without a ticket the alert owner is responsible. Once linked, the investigation owner leads,
+    // falling back to the ticket owner; the earlier alert owner no longer counts.
+    public static (Guid? OwnerId, string ResponsibleFor) Responsible(
+        Guid? alertOwner,
+        Guid? ticketId,
+        Guid? ticketOwner,
+        Guid? investigationOwner) =>
+        ticketId is null ? (alertOwner, "Alert")
+        : investigationOwner is not null ? (investigationOwner, "Investigation")
+        : (ticketOwner, "Ticket");
 
     public static WorkQueueFilter Validate(WorkQueueQuery query)
     {
@@ -64,8 +77,9 @@ public sealed class WorkQueueService(
         Require(sort is "newest" or "oldest", "Ongeldige sortering.", 400);
         Require(query.From is null || query.To is null || query.From <= query.To,
             "De begindatum ligt na de einddatum.", 400);
-        Require(query.Page is >= 1 and <= WorkQueueLimits.MaxPage, "Ongeldige pagina.", 400);
         Require(query.PageSize is >= 1 and <= WorkQueueLimits.MaxPageSize, "Ongeldige paginagrootte.", 400);
+        Require(query.Page >= 1 && (long)query.Page * query.PageSize <= WorkQueueLimits.MaxResultWindow,
+            "Ongeldige pagina. Verfijn de filters om verder te zoeken.", 400);
 
         return new WorkQueueFilter(query.OrganizationId, status, priority, query.From, query.To,
             sort == "oldest", query.Page, query.PageSize);
@@ -79,7 +93,7 @@ public sealed class WorkQueueService(
         var filter = Validate(query);
         var workspaces = await platform.Workspaces(user, filter.OrganizationId);
 
-        // Every tenant returns its first page*pageSize rows; the merged order then decides the page.
+        // Every tenant returns at most its first page*pageSize rows; the merged order decides the page.
         var window = filter.Page * filter.PageSize;
         var rows = new List<WorkQueueItem>();
         var total = 0;
@@ -87,7 +101,7 @@ public sealed class WorkQueueService(
         foreach (var (tenant, scopes) in workspaces)
         {
             await using var tenantDb = factory.Open(tenant);
-            var alerts = Filter(tenantDb.Alerts.AsNoTracking(), filter, view, user.Id, scopes);
+            var alerts = Filtered(Visible(tenantDb.Alerts.AsNoTracking(), view, user.Id, scopes), filter);
 
             total += await alerts.CountAsync();
 
@@ -95,40 +109,7 @@ public sealed class WorkQueueService(
                 ? alerts.OrderBy(alert => alert.CreatedAt).ThenBy(alert => alert.Id)
                 : alerts.OrderByDescending(alert => alert.CreatedAt).ThenByDescending(alert => alert.Id);
 
-            var tenantRows = await ordered
-                .Take(window)
-                .Select(alert => new
-                {
-                    alert.Id,
-                    alert.Number,
-                    alert.ScopeId,
-                    alert.Title,
-                    alert.Source,
-                    alert.Status,
-                    alert.Priority,
-                    alert.OwnerId,
-                    alert.CreatedAt,
-                    alert.Deadline,
-                    alert.CaseId
-                })
-                .ToListAsync();
-
-            rows.AddRange(tenantRows.Select(alert => new WorkQueueItem
-            {
-                Id = alert.Id,
-                Number = alert.Number,
-                OrganizationId = tenant.Id,
-                OrganizationName = tenant.Name,
-                ScopeId = alert.ScopeId,
-                Title = string.IsNullOrWhiteSpace(alert.Title) ? null : alert.Title,
-                Source = string.IsNullOrWhiteSpace(alert.Source) ? null : alert.Source,
-                Status = alert.Status.ToString(),
-                Priority = alert.Priority?.ToString(),
-                OwnerId = alert.OwnerId,
-                ReceivedAt = alert.CreatedAt,
-                Deadline = alert.Deadline,
-                TicketId = alert.CaseId
-            }));
+            rows.AddRange((await Project(ordered.Take(window)).ToListAsync()).Select(row => ToItem(row, tenant)));
         }
 
         var page = Order(rows, filter.Oldest)
@@ -138,7 +119,7 @@ public sealed class WorkQueueService(
 
         var items = await WithOwnerNames(page);
 
-        await platform.Log(user, AuditAction, filter.OrganizationId, AuditTarget(filter, items.Count));
+        await AuditQuery(user, workspaces, filter, items);
 
         return new WorkQueuePage
         {
@@ -149,24 +130,70 @@ public sealed class WorkQueueService(
         };
     }
 
-    private static IQueryable<Alert> Filter(
+    // Same visibility as the list, independent of filters and paging. Unknown and unauthorized give the same 404.
+    public async Task<WorkQueueDetail> Detail(AppUser user, Guid organizationId, Guid alertId)
+    {
+        var view = ViewFor(user.Role);
+        Require(view != WorkQueueView.None);
+
+        var workspace = (await platform.Workspaces(user))
+            .FirstOrDefault(candidate => candidate.Tenant.Id == organizationId);
+        Require(workspace.Tenant is not null, "Melding niet gevonden.", 404);
+
+        var (tenant, scopes) = workspace;
+        await using var tenantDb = factory.Open(tenant);
+        var alerts = Visible(tenantDb.Alerts.AsNoTracking(), view, user.Id, scopes)
+            .Where(alert => alert.Id == alertId);
+
+        var row = await Project(alerts).SingleOrDefaultAsync();
+        Require(row is not null, "Melding niet gevonden.", 404);
+
+        var extra = await alerts
+            .Select(alert => new { alert.Description, alert.Triage, alert.OccurredAt, alert.FirstHandledAt })
+            .SingleAsync();
+        var history = await alerts
+            .SelectMany(alert => alert.History)
+            .OrderBy(entry => entry.At)
+            .Select(entry => new WorkQueueHistoryEvent(entry.At, entry.Actor, entry.Text))
+            .ToListAsync();
+
+        var item = (await WithOwnerNames([ToItem(row!, tenant)])).Single();
+
+        LogTenant(tenantDb, item.ScopeId, user.Id.ToString(), DetailAuditAction, alertId.ToString());
+        await tenantDb.SaveChangesAsync();
+        await platform.Log(user, DetailAuditAction, tenant.Id, alertId.ToString());
+
+        return new WorkQueueDetail
+        {
+            Item = item,
+            Description = NullIfBlank(extra.Description),
+            Classification = NullIfBlank(extra.Triage),
+            OccurredAt = extra.OccurredAt,
+            FirstHandledAt = extra.FirstHandledAt,
+            History = history
+        };
+    }
+
+    private static IQueryable<Alert> Visible(
         IQueryable<Alert> alerts,
-        WorkQueueFilter filter,
         WorkQueueView view,
         Guid userId,
         List<Guid> scopes)
     {
         alerts = alerts.Where(alert => scopes.Contains(alert.ScopeId));
 
-        if (view == WorkQueueView.Own)
-        {
-            alerts = alerts.Where(alert =>
-                alert.OwnerId == userId ||
+        // Current responsibility only: after a transfer the former owner loses access.
+        return view == WorkQueueView.Own
+            ? alerts.Where(alert =>
+                (alert.CaseId == null && alert.OwnerId == userId) ||
                 (alert.Case != null &&
                     (alert.Case.OwnerId == userId ||
-                        (alert.Case.Investigation != null && alert.Case.Investigation.OwnerId == userId))));
-        }
+                        (alert.Case.Investigation != null && alert.Case.Investigation.OwnerId == userId))))
+            : alerts;
+    }
 
+    private static IQueryable<Alert> Filtered(IQueryable<Alert> alerts, WorkQueueFilter filter)
+    {
         alerts = filter.Status is { } status
             ? alerts.Where(alert => alert.Status == status)
             : alerts.Where(alert => !ClosedStatuses.Contains(alert.Status));
@@ -189,6 +216,72 @@ public sealed class WorkQueueService(
         return alerts;
     }
 
+    private sealed record Row(
+        Guid Id,
+        string Number,
+        Guid ScopeId,
+        string Title,
+        string Source,
+        AlertStatus Status,
+        PriorityLevel? Priority,
+        DateTimeOffset CreatedAt,
+        DateTimeOffset? Deadline,
+        Guid? AlertOwnerId,
+        Guid? TicketId,
+        string? TicketNumber,
+        TicketStatus? TicketStatus,
+        Guid? TicketOwnerId,
+        InvestigationStatus? InvestigationStatus,
+        Guid? InvestigationOwnerId);
+
+    private static IQueryable<Row> Project(IQueryable<Alert> alerts) => alerts.Select(alert => new Row(
+        alert.Id,
+        alert.Number,
+        alert.ScopeId,
+        alert.Title,
+        alert.Source,
+        alert.Status,
+        alert.Priority,
+        alert.CreatedAt,
+        alert.Deadline,
+        alert.OwnerId,
+        alert.CaseId,
+        alert.Case != null ? alert.Case.Number : null,
+        alert.Case != null ? (TicketStatus?)alert.Case.Status : null,
+        alert.Case != null ? alert.Case.OwnerId : null,
+        alert.Case != null && alert.Case.Investigation != null ? (InvestigationStatus?)alert.Case.Investigation.Status : null,
+        alert.Case != null && alert.Case.Investigation != null ? alert.Case.Investigation.OwnerId : null));
+
+    private static WorkQueueItem ToItem(Row row, Tenant tenant)
+    {
+        var (ownerId, responsibleFor) = Responsible(
+            row.AlertOwnerId, row.TicketId, row.TicketOwnerId, row.InvestigationOwnerId);
+
+        return new WorkQueueItem
+        {
+            Id = row.Id,
+            Number = row.Number,
+            OrganizationId = tenant.Id,
+            OrganizationName = tenant.Name,
+            ScopeId = row.ScopeId,
+            Title = NullIfBlank(row.Title),
+            Source = NullIfBlank(row.Source),
+            Status = row.Status.ToString(),
+            Priority = row.Priority?.ToString(),
+            OwnerId = ownerId,
+            ResponsibleFor = responsibleFor,
+            ReceivedAt = row.CreatedAt,
+            Deadline = row.Deadline,
+            TicketId = row.TicketId,
+            TicketNumber = row.TicketNumber,
+            TicketStatus = row.TicketStatus?.ToString(),
+            TicketOwnerId = row.TicketOwnerId,
+            InvestigationStatus = row.InvestigationStatus?.ToString()
+        };
+    }
+
+    private static string? NullIfBlank(string? value) => string.IsNullOrWhiteSpace(value) ? null : value;
+
     // Same order as SQL Server, including its uniqueidentifier ordering for ties.
     internal static IEnumerable<WorkQueueItem> Order(IEnumerable<WorkQueueItem> rows, bool oldest) => oldest
         ? rows.OrderBy(row => row.ReceivedAt).ThenBy(row => new SqlGuid(row.Id))
@@ -205,6 +298,31 @@ public sealed class WorkQueueService(
         {
             OwnerName = row.OwnerId is { } id && names.TryGetValue(id, out var name) ? name : null
         }).ToList();
+    }
+
+    // One platform row per queried customer and one tenant row per queried scope, without customer content.
+    private async Task AuditQuery(
+        AppUser user,
+        List<(Tenant Tenant, List<Guid> Scopes)> workspaces,
+        WorkQueueFilter filter,
+        List<WorkQueueItem> items)
+    {
+        foreach (var (tenant, scopes) in workspaces)
+        {
+            await using var tenantDb = factory.Open(tenant);
+            foreach (var scope in scopes)
+            {
+                var results = items.Count(item => item.OrganizationId == tenant.Id && item.ScopeId == scope);
+                LogTenant(tenantDb, scope, user.Id.ToString(), AuditAction, AuditTarget(filter, results));
+            }
+            await tenantDb.SaveChangesAsync();
+        }
+
+        await platform.LogForTenants(
+            user,
+            AuditAction,
+            workspaces.Select(workspace => workspace.Tenant.Id),
+            AuditTarget(filter, items.Count));
     }
 
     private static string AuditTarget(WorkQueueFilter filter, int count) =>

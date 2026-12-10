@@ -1,42 +1,44 @@
 import { useEffect, useState } from 'react';
-import { loadWorkQueue } from '../../services/workQueueService';
-import { workQueuePath, type WorkQueueFilterValues, type WorkQueuePage } from './workQueue';
+import { ApiError } from '../../services/api';
+import { loadWorkQueue, loadWorkQueueDetail } from '../../services/workQueueService';
+import {
+  workQueuePath,
+  type WorkQueueDetail,
+  type WorkQueueFilterValues,
+  type WorkQueuePage,
+} from './workQueue';
 
-export type WorkQueueState =
+export type LoadState<T> =
   | { status: 'idle' }
   | { status: 'loading' }
-  | { status: 'error'; message: string }
-  | { status: 'ready'; data: WorkQueuePage };
+  | { status: 'error'; message: string; httpStatus: number }
+  | { status: 'ready'; data: T };
 
-// Loads one page from the API. A response for an older query is ignored.
-export function useWorkQueue(
-  filters: WorkQueueFilterValues,
-  page: number,
-  pageSize: number,
-  enabled = true,
-) {
-  const [result, setResult] = useState<{ key: string; state: WorkQueueState }>({
+// Loads once per key. A response for an older key is ignored.
+function useLoad<T>(key: string, load: () => Promise<T>) {
+  const [result, setResult] = useState<{ key: string; state: LoadState<T> }>({
     key: '',
     state: { status: 'idle' },
   });
   const [attempt, setAttempt] = useState(0);
-  const key = enabled ? `${workQueuePath(filters, page, pageSize)}#${attempt}` : '';
+  const fullKey = key ? `${key}#${attempt}` : '';
 
   useEffect(() => {
-    if (!key) {
+    if (!fullKey) {
       return;
     }
 
     let current = true;
-    loadWorkQueue(filters, page, pageSize).then(
-      (data) => current && setResult({ key, state: { status: 'ready', data } }),
+    load().then(
+      (data) => current && setResult({ key: fullKey, state: { status: 'ready', data } }),
       (error: unknown) =>
         current &&
         setResult({
-          key,
+          key: fullKey,
           state: {
             status: 'error',
             message: error instanceof Error ? error.message : 'Onbekende fout.',
+            httpStatus: error instanceof ApiError ? error.status : 0,
           },
         }),
     );
@@ -45,13 +47,31 @@ export function useWorkQueue(
       current = false;
     };
     // The key captures every input of the request.
-  }, [key]);
+  }, [fullKey]);
 
-  const state: WorkQueueState = !key
+  const state: LoadState<T> = !fullKey
     ? { status: 'idle' }
-    : result.key === key
+    : result.key === fullKey
       ? result.state
       : { status: 'loading' };
 
   return { state, retry: () => setAttempt((value) => value + 1) };
+}
+
+export function useWorkQueue(
+  filters: WorkQueueFilterValues,
+  page: number,
+  pageSize: number,
+  enabled = true,
+) {
+  return useLoad<WorkQueuePage>(enabled ? workQueuePath(filters, page, pageSize) : '', () =>
+    loadWorkQueue(filters, page, pageSize),
+  );
+}
+
+export function useWorkQueueDetail(selection: { organizationId: string; alertId: string } | null) {
+  return useLoad<WorkQueueDetail>(
+    selection ? `detail/${selection.organizationId}/${selection.alertId}` : '',
+    () => loadWorkQueueDetail(selection!.organizationId, selection!.alertId),
+  );
 }
