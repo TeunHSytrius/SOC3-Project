@@ -53,3 +53,18 @@ public sealed class CreateApiKeyResponse : ApiKeyMetadataResponse
 {
     public string ApiKey { get; init; } = string.Empty;
 }
+
+public sealed class ApiKeyScopeResponse
+{
+    public Guid Id
+    {
+        get; init;
+    }
+
+    public Guid TenantId
+    {
+        get; init;
+    }
+
+    public string Name { get; init; } = string.Empty;
+}

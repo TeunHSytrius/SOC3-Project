@@ -3,16 +3,18 @@ import { getAuthErrorMessage } from '../features/auth/authErrors';
 export const sessionKey = 'soc3.activeUser';
 
 export class ApiError extends Error {
-  constructor(
-    message: string,
-    public status: number,
-    public traceId?: string,
-  ) {
+  public status: number;
+  public traceId?: string;
+
+  constructor(message: string, status: number, traceId?: string) {
     super(
       message +
         (status ? ' (HTTP ' + status + ')' : '') +
         (traceId ? ' · Foutreferentie: ' + traceId : ''),
     );
+
+    this.status = status;
+    this.traceId = traceId;
   }
 }
 
@@ -55,8 +57,10 @@ function throwResponseError(response: Response, data: ErrorResponse | null): nev
     data?.errors && typeof data.errors === 'object'
       ? Object.values(data.errors).flat().join(' ')
       : '';
+
   const message =
     data?.message || fields || data?.detail || data?.title || fallbackMessage(response.status);
+
   throw new ApiError(
     message,
     response.status,
@@ -69,14 +73,17 @@ async function getCsrfToken(): Promise<string> {
     credentials: 'same-origin',
     cache: 'no-store',
   });
+
   if (!response.ok) {
     throwResponseError(response, await response.json().catch(() => null));
   }
+
   return (await response.json()).token;
 }
 
 function resolveRoute(path: string, body?: Record<string, unknown>) {
   let method = body === undefined ? 'GET' : 'POST';
+
   if (body !== undefined && /^(users|organizations)\/[^/]+$/.test(path)) {
     method = 'PATCH';
   }
@@ -92,18 +99,23 @@ export async function api<T = unknown>(
   const route = resolveRoute(path, body);
   const headers: Record<string, string> = {};
 
-  // The cookie contains the authentication secret; the tab stores only the user ID.
+  // The cookie contains the authentication secret;
+  // the tab stores only the user ID.
   const activeUser = sessionStorage.getItem(sessionKey);
+
   if (activeUser && route.path !== 'auth/login' && route.path !== 'auth/2fa') {
     headers['X-SOC-User'] = activeUser;
   }
+
   if (body !== undefined) {
     headers['Content-Type'] = 'application/json';
     headers['X-CSRF-TOKEN'] = await getCsrfToken();
   }
+
   if (context?.workspaceId) {
     headers['X-Workspace-Id'] = context.workspaceId;
   }
+
   if (context?.scopeId) {
     headers['X-Scope-Id'] = context.scopeId;
   }
@@ -111,16 +123,26 @@ export async function api<T = unknown>(
   const payload = body
     ? Object.fromEntries(Object.entries(body).filter(([, value]) => value !== ''))
     : undefined;
+
   const response = await request('/api/v1/' + route.path, {
     method: route.method,
     headers,
     credentials: 'same-origin',
+    cache: 'no-store',
     body: payload === undefined ? undefined : JSON.stringify(payload),
   });
+
+  // Successful endpoints without a response body.
+  if (response.status === 204) {
+    return undefined as T;
+  }
+
   const data = await response.json().catch(() => null);
+
   if (!response.ok) {
     throwResponseError(response, data);
   }
+
   if (data === null) {
     throw new ApiError(
       'De server gaf geen geldig JSON-antwoord.',
@@ -128,5 +150,6 @@ export async function api<T = unknown>(
       response.headers.get('X-Trace-Id') || undefined,
     );
   }
+
   return data as T;
 }

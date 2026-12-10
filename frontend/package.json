@@ -12,17 +12,18 @@
     "test": "node --import ./tests/resolve-ts.mjs --test \"tests/**/*.test.ts\""
   },
   "dependencies": {
+    "qrcode.react": "^4.2.0",
     "react": "19.2.0",
-    "react-dom": "19.2.0",
-    "qrcode.react": "^4.2.0"
+    "react-dom": "19.2.0"
   },
   "devDependencies": {
+    "@types/node": "^22.20.8",
     "@types/react": "^19.2.0",
     "@types/react-dom": "^19.2.0",
     "@vitejs/plugin-react": "^5.1.0",
+    "prettier": "3.6.2",
     "typescript": "~5.9.3",
-    "vite": "^7.2.2",
-    "prettier": "3.6.2"
+    "vite": "^7.2.2"
   },
   "engines": {
     "node": ">=22.12.0"
