@@ -361,7 +361,7 @@ for (const [index, role] of processRoles.entries()) {
   assert.equal(me.id, account.id, `${role}: verkeerde gebruiker`);
   assert.equal(me.role, role, `${role}: verkeerde rol na login`);
 
-  for (const path of ["users", "audit", "errors", "keys"]) {
+  for (const path of ["users", "audit", "errors", "keys", "keys/scopes"]) {
     assert.equal(
       (await session.request(path)).status,
       403,
@@ -682,6 +682,96 @@ const northScope = access.workspaces.find(
 
 assert(northScope, "Northstar Finance scope ontbreekt");
 
+// ============================================================
+// US-03: Scope selection for API key management
+// ============================================================
+
+function hasNoStore(response) {
+  return (response.cacheControl ?? "")
+    .split(",")
+    .some((directive) => directive.trim().toLowerCase() === "no-store");
+}
+
+// Only authenticated administrators may retrieve scope metadata.
+assert.equal(
+  (await guest.request("keys/scopes")).status,
+  401,
+  "Unauthenticated scope request must return 401",
+);
+
+assert.equal(
+  (await removedSession.request("keys/scopes")).status,
+  401,
+  "Inactive user must not retrieve scopes",
+);
+
+for (const unauthorizedClient of [analyst, customer]) {
+  assert.equal(
+    (await unauthorizedClient.request("keys/scopes")).status,
+    403,
+    "Non-administrator must not retrieve scopes",
+  );
+}
+
+// An administrator can retrieve available scopes.
+const scopeResponse = await admin.request("keys/scopes");
+
+assert.equal(scopeResponse.status, 200);
+assert(hasNoStore(scopeResponse), "Scope metadata must not be cached");
+
+const availableKeyScopes = scopeResponse.data;
+
+assert(
+  Array.isArray(availableKeyScopes),
+  "Scope endpoint must return an array",
+);
+
+// Scopes must belong to the correct customer.
+assert(
+  availableKeyScopes.some(
+    (scope) => scope.id === northScope.scopeId && scope.tenantId === north.id,
+  ),
+  "Northstar Finance scope must be available",
+);
+
+assert(
+  availableKeyScopes.some(
+    (scope) => scope.id === deltaScope.scopeId && scope.tenantId === delta.id,
+  ),
+  "Delta Logistics scope must be available",
+);
+
+// Historical scope metadata remains available for administrators.
+assert(
+  availableKeyScopes.some(
+    (scope) =>
+      scope.id === temporaryScope.scopeId && scope.tenantId === temporaryOrg.id,
+  ),
+  "Inactive customer scope metadata must remain available",
+);
+
+// Only the expected metadata fields may be returned.
+for (const scope of availableKeyScopes) {
+  assert.deepEqual(
+    Object.keys(scope).sort(),
+    ["id", "name", "tenantId"],
+    "Scope response must contain only expected metadata",
+  );
+
+  assert(typeof scope.id === "string" && scope.id.length > 0);
+  assert(typeof scope.tenantId === "string" && scope.tenantId.length > 0);
+  assert(typeof scope.name === "string" && scope.name.trim().length > 0);
+}
+
+// No duplicate scope identifiers.
+assert.equal(
+  new Set(availableKeyScopes.map((scope) => scope.id)).size,
+  availableKeyScopes.length,
+  "Scope identifiers must be unique",
+);
+
+console.log("PASS: US-03 API key scope selection.");
+
 const keyRequest = {
   tenantId: north.id,
   scopeId: northScope.scopeId,
@@ -848,7 +938,10 @@ const revokePath = `${keyPath}/revoke`;
 try {
   // De aanmaakresponse bevat het volledige sleutelgeheim
   // en mag niet worden gecachet.
-  assert.equal(creationResponse.cacheControl, "no-store");
+  assert(
+    hasNoStore(creationResponse),
+    "API key creation response must not be cached",
+  );
 
   assert(
     creationResponse.location?.endsWith(`/api/v1/${keyPath}`),
@@ -905,7 +998,10 @@ try {
   const metadataResponse = await admin.request(keyPath);
 
   assert.equal(metadataResponse.status, 200);
-  assert.equal(metadataResponse.cacheControl, "no-store");
+  assert(
+    hasNoStore(metadataResponse),
+    "API key metadata response must not be cached",
+  );
 
   assert(
     metadataResponse.data &&
@@ -919,7 +1015,7 @@ try {
   const listResponse = await admin.request("keys");
 
   assert.equal(listResponse.status, 200);
-  assert.equal(listResponse.cacheControl, "no-store");
+  assert(hasNoStore(listResponse), "API key list response must not be cached");
   assert(Array.isArray(listResponse.data));
 
   assert(
@@ -1177,5 +1273,5 @@ await customer.post("auth/logout");
 assert.equal((await customer.request("auth/me")).status, 401);
 
 console.log(
-  "PASS: Sprint 1 regression tests, US-03A API key management, US-45A SOC process roles and US-48A platform audit integrity.",
+  "PASS: Sprint 1 regression tests, US-03A API key management, US-03 scope selection, US-45A SOC process roles and US-48A platform audit integrity.",
 );
