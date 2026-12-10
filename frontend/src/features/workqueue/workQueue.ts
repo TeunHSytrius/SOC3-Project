@@ -20,7 +20,7 @@ export const workQueuePriorities = Object.freeze([
 ] as const);
 export type WorkQueuePriority = (typeof workQueuePriorities)[number];
 
-export type WorkQueueSortOrder = 'newest' | 'oldest';
+export type WorkQueueSortOrder = 'oldest' | 'newest' | 'priority';
 
 export interface WorkQueueItem {
   id: string;
@@ -86,10 +86,11 @@ export const DEFAULT_WORK_QUEUE_FILTERS: Readonly<WorkQueueFilterValues> = Objec
   priority: '',
   startDate: '',
   endDate: '',
-  sortOrder: 'newest',
+  // FIFO is the default order (TO §4.2, §9.1; FO AC-02).
+  sortOrder: 'oldest',
 });
 
-export const WORK_QUEUE_PAGE_SIZE = 25;
+export const WORK_QUEUE_PAGE_SIZE = 50;
 
 // Backend limit on page * pageSize (WorkQueueLimits.MaxResultWindow).
 export const WORK_QUEUE_MAX_RESULT_WINDOW = 10_000;

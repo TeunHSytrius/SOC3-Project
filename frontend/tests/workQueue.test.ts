@@ -24,10 +24,10 @@ function params(path: string): URLSearchParams {
 }
 
 describe('werkvoorraad-querystring', () => {
-  test('standaard: nieuwste eerst, pagina 1, geen filters', () => {
+  test('standaard: oudste eerst (FIFO), pagina 1 van 50, geen filters', () => {
     const query = params(workQueuePath(filters()));
 
-    assert.deepEqual(Object.fromEntries(query), { sort: 'newest', page: '1', pageSize: '25' });
+    assert.deepEqual(Object.fromEntries(query), { sort: 'oldest', page: '1', pageSize: '50' });
   });
 
   test('alle filters worden gecombineerd meegestuurd', () => {

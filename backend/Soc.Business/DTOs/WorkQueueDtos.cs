@@ -17,7 +17,7 @@ public sealed record WorkQueueQuery
     /// <summary>Inclusive upper bound on the received time.</summary>
     public DateTimeOffset? To { get; init; }
 
-    /// <summary>"newest" (default) or "oldest", on received time.</summary>
+    /// <summary>"oldest" (default, FIFO), "newest" or "priority" (highest first, then FIFO).</summary>
     public string? Sort { get; init; }
 
     public int Page { get; init; } = 1;
@@ -27,7 +27,7 @@ public sealed record WorkQueueQuery
 
 public static class WorkQueueLimits
 {
-    public const int DefaultPageSize = 25;
+    public const int DefaultPageSize = 50;
     public const int MaxPageSize = 100;
 
     /// <summary>Deepest record a page may reach (page * pageSize). See docs/WORKQUEUE.md §3.</summary>
@@ -45,6 +45,7 @@ public sealed record WorkQueueItem
     public string? Title { get; init; }
     public string? Source { get; init; }
     public string Status { get; init; } = "";
+    /// <summary>Leading priority: the ticket priority once linked and set, otherwise the alert priority.</summary>
     public string? Priority { get; init; }
 
     /// <summary>Current responsible: the alert owner, or once linked the investigation or ticket owner.</summary>
@@ -54,6 +55,8 @@ public sealed record WorkQueueItem
     /// <summary>"Alert", "Ticket" or "Investigation": the entity that leads responsibility.</summary>
     public string ResponsibleFor { get; init; } = "Alert";
     public DateTimeOffset ReceivedAt { get; init; }
+
+    /// <summary>Leading deadline: the ticket deadline once linked and set, otherwise the alert deadline.</summary>
     public DateTimeOffset? Deadline { get; init; }
 
     /// <summary>Delivered by US-08. Null until the SLA indicator exists.</summary>

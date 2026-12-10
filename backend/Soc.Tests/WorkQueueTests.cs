@@ -65,7 +65,7 @@ public sealed class WorkQueueTests
 
         Assert.Null(filter.Status);
         Assert.Null(filter.Priority);
-        Assert.False(filter.Oldest);
+        Assert.Equal(WorkQueueSort.Oldest, filter.Sort);
         Assert.Equal(1, filter.Page);
         Assert.Equal(WorkQueueLimits.DefaultPageSize, filter.PageSize);
     }
@@ -77,7 +77,7 @@ public sealed class WorkQueueTests
         {
             Status = "UnderReview",
             Priority = "High",
-            Sort = "oldest",
+            Sort = "priority",
             From = T0,
             To = T0,
             Page = 2,
@@ -86,7 +86,7 @@ public sealed class WorkQueueTests
 
         Assert.Equal(AlertStatus.UnderReview, filter.Status);
         Assert.Equal(PriorityLevel.High, filter.Priority);
-        Assert.True(filter.Oldest);
+        Assert.Equal(WorkQueueSort.Priority, filter.Sort);
         Assert.Equal(2, filter.Page);
     }
 
@@ -97,7 +97,7 @@ public sealed class WorkQueueTests
         new WorkQueueQuery { Status = "1" },
         new WorkQueueQuery { Priority = "Critical" },
         new WorkQueueQuery { Priority = "3" },
-        new WorkQueueQuery { Sort = "priority" },
+        new WorkQueueQuery { Sort = "severity" },
         new WorkQueueQuery { From = T0.AddDays(1), To = T0 },
         new WorkQueueQuery { Page = 0 },
         new WorkQueueQuery { Page = 401, PageSize = 25 },
@@ -161,7 +161,7 @@ public sealed class WorkQueueTests
 
             var result = await fixture.Service.Query(analyst, new WorkQueueQuery());
 
-            Assert.Equal(["A-INV", "A-CASE", "A-OWN"], result.Items.Select(item => item.Number));
+            Assert.Equal(["A-OWN", "A-CASE", "A-INV"], result.Items.Select(item => item.Number));
             Assert.Equal(3, result.TotalCount);
         });
     }
@@ -208,12 +208,14 @@ public sealed class WorkQueueTests
             async Task<string[]> Numbers(WorkQueueQuery query) =>
                 (await fixture.Service.Query(lead, query)).Items.Select(item => item.Number).ToArray();
 
-            Assert.Equal(["REVIEW-HIGH", "NEW-LOW", "NEW-HIGH"], await Numbers(new WorkQueueQuery()));
+            Assert.Equal(["NEW-HIGH", "NEW-LOW", "REVIEW-HIGH"], await Numbers(new WorkQueueQuery()));
             Assert.Equal(["RESOLVED"], await Numbers(new WorkQueueQuery { Status = "Resolved" }));
-            Assert.Equal(["REVIEW-HIGH", "NEW-HIGH"], await Numbers(new WorkQueueQuery { Priority = "High" }));
+            Assert.Equal(["NEW-HIGH", "REVIEW-HIGH"], await Numbers(new WorkQueueQuery { Priority = "High" }));
             Assert.Equal(["NEW-HIGH"], await Numbers(new WorkQueueQuery { Status = "New", Priority = "High" }));
-            Assert.Equal(["REVIEW-HIGH", "NEW-LOW"],
+            Assert.Equal(["NEW-LOW", "REVIEW-HIGH"],
                 await Numbers(new WorkQueueQuery { From = T0.AddDays(1), To = T0.AddDays(2) }));
+            Assert.Equal(["NEW-HIGH", "REVIEW-HIGH", "NEW-LOW"],
+                await Numbers(new WorkQueueQuery { Sort = "priority" }));
             Assert.Equal(["NEW-LOW"], await Numbers(new WorkQueueQuery
             {
                 OrganizationId = north.Tenant.Id,
@@ -310,7 +312,7 @@ public sealed class WorkQueueTests
                 .SingleAsync(row => row.Action == "Werkvoorraad geraadpleegd");
             Assert.Equal(lead.Id.ToString(), audit.Actor);
             Assert.Equal(north.Tenant.Id, audit.TenantId);
-            Assert.Equal("status=New;priority=*;sort=newest;page=1;results=1", audit.Target);
+            Assert.Equal("status=New;priority=*;sort=oldest;page=1;results=1", audit.Target);
 
             await using var tenantDb = fixture.Factory.Open(north.Tenant);
             var stored = await tenantDb.Alerts.AsNoTracking().SingleAsync();
@@ -358,7 +360,7 @@ public sealed class WorkQueueTests
             var denied = await Assert.ThrowsAsync<SocException>(() => fixture.Service.Detail(second, north.Tenant.Id, alert.Id));
             Assert.Equal(404, denied.Status);
 
-            // An investigation owner leads; the ticket owner keeps access as ticket responsible.
+            // An investigation owner leads; the ticket owner no longer sees it (one rule for access and display).
             await fixture.Seed(north, db => db.Investigations.Add(new Investigation
             {
                 ScopeId = north.ScopeId,
@@ -369,8 +371,10 @@ public sealed class WorkQueueTests
             Assert.Equal((investigator.Id, "Investigation", "Open"),
                 (investigated.OwnerId!.Value, investigated.ResponsibleFor, investigated.InvestigationStatus));
             Assert.Equal(investigator.Name, investigated.OwnerName);
-            Assert.Equal(["A-1"], await Sees(third));
+            Assert.Empty(await Sees(third));
             Assert.Empty(await Sees(first));
+            var thirdDenied = await Assert.ThrowsAsync<SocException>(() => fixture.Service.Detail(third, north.Tenant.Id, alert.Id));
+            Assert.Equal(404, thirdDenied.Status);
         });
     }
 
@@ -481,9 +485,9 @@ public sealed class WorkQueueTests
             var rows = await fixture.Platform.Audit.AsNoTracking()
                 .Where(row => row.Action == "Werkvoorraad geraadpleegd")
                 .ToListAsync();
-            Assert.Equal(
-                new[] { north.Tenant.Id, south.Tenant.Id }.Order(),
-                rows.Select(row => row.TenantId!.Value).Order());
+            Assert.Equal(2, rows.Count);
+            Assert.EndsWith("results=1", rows.Single(row => row.TenantId == north.Tenant.Id).Target);
+            Assert.EndsWith("results=0", rows.Single(row => row.TenantId == south.Tenant.Id).Target);
 
             await using var northDb = fixture.Factory.Open(north.Tenant);
             var northAudit = await northDb.Audit.AsNoTracking().SingleAsync();
@@ -492,6 +496,51 @@ public sealed class WorkQueueTests
 
             await using var southDb = fixture.Factory.Open(south.Tenant);
             Assert.EndsWith("results=0", (await southDb.Audit.AsNoTracking().SingleAsync()).Target);
+        });
+    }
+
+    [SqlServerFact]
+    public async Task LinkedTicket_LeadsOpenWorkPriorityAndDeadline()
+    {
+        await RunAsync(async fixture =>
+        {
+            var north = await fixture.Tenant("Noord");
+            var senior = await fixture.User(SocRoles.SeniorAnalist, north);
+            var investigating = NewCase(north, null, null);
+            investigating.Status = TicketStatus.UnderInvestigation;
+            investigating.Priority = PriorityLevel.Urgent;
+            investigating.CreatedAt = T0;
+            investigating.Deadline = T0.AddHours(4);
+            var closed = NewCase(north, null, null);
+            closed.Status = TicketStatus.Closed;
+            closed.CreatedAt = T0;
+
+            await fixture.Seed(north, db =>
+            {
+                db.Cases.AddRange(investigating, closed);
+                db.Alerts.AddRange(
+                    // Alert itself resolved, but its ticket is still under investigation: open work.
+                    NewAlert(north, "LINKED-OPEN", T0, AlertStatus.Resolved, PriorityLevel.Low, ticket: investigating),
+                    // Alert still under review, but its ticket is closed: no longer open work.
+                    NewAlert(north, "LINKED-CLOSED", T0.AddMinutes(1), AlertStatus.UnderReview, PriorityLevel.High, ticket: closed),
+                    NewAlert(north, "FREE-HIGH", T0.AddMinutes(2), AlertStatus.New, PriorityLevel.High));
+            });
+
+            async Task<WorkQueueItem[]> Items(WorkQueueQuery query) =>
+                (await fixture.Service.Query(senior, query)).Items.ToArray();
+
+            var open = await Items(new WorkQueueQuery());
+            Assert.Equal(["LINKED-OPEN", "FREE-HIGH"], open.Select(item => item.Number));
+            var linked = open[0];
+            Assert.Equal(("Urgent", T0.AddHours(4), "UnderInvestigation", "Resolved"),
+                (linked.Priority, linked.Deadline, linked.TicketStatus, linked.Status));
+
+            Assert.Equal(["LINKED-OPEN"], (await Items(new WorkQueueQuery { Priority = "Urgent" })).Select(item => item.Number));
+            Assert.Empty(await Items(new WorkQueueQuery { Priority = "Low" }));
+            Assert.Equal(["LINKED-OPEN", "FREE-HIGH"],
+                (await Items(new WorkQueueQuery { Sort = "priority" })).Select(item => item.Number));
+            Assert.Equal(["LINKED-CLOSED"],
+                (await Items(new WorkQueueQuery { Status = "UnderReview" })).Select(item => item.Number));
         });
     }
 

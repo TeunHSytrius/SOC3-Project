@@ -23,7 +23,11 @@ export default function WorkQueueDashboard({ state, navigate }: WorkQueueDashboa
     <section className="workqueue-dashboard" aria-label="Werkvoorraad">
       <Panel
         title="Werkvoorraad"
-        sub={queue.status === 'ready' ? `${queue.data.totalCount} openstaand` : undefined}
+        sub={
+          queue.status === 'ready'
+            ? `${queue.data.totalCount} openstaand · eerstvolgende op volgorde van binnenkomst`
+            : undefined
+        }
         action={<Button onClick={() => navigate('alerts')}>Hele werkvoorraad</Button>}
       >
         {queue.status === 'error' ? (

@@ -1204,8 +1204,8 @@ console.log("PASS: US-48A platform audit integrity.");
   const received = all.items.map((item) => Date.parse(item.receivedAt));
   assert.deepEqual(
     received,
-    [...received].sort((a, b) => b - a),
-    "Niet nieuwste eerst",
+    [...received].sort((a, b) => a - b),
+    "Standaard niet FIFO (oudste eerst)",
   );
   const page1 = await ok(senior, "?pageSize=5&page=1");
   const page2 = await ok(senior, "?pageSize=5&page=2");
@@ -1216,10 +1216,19 @@ console.log("PASS: US-48A platform audit integrity.");
     all.items.slice(0, 10).map((item) => item.id),
     "Pagina's sluiten niet op elkaar aan",
   );
-  const oldest = await ok(senior, "?sort=oldest&pageSize=100");
+  const newest = await ok(senior, "?sort=newest&pageSize=100");
   assert.deepEqual(
-    oldest.items.map((item) => item.id),
+    newest.items.map((item) => item.id),
     [...all.items].reverse().map((item) => item.id),
+  );
+  const rank = { Immediate: 5, Urgent: 4, High: 3, Moderate: 2, Low: 1 };
+  const byPriority = (
+    await ok(senior, "?sort=priority&pageSize=100")
+  ).items.map((item) => rank[item.priority] ?? 0);
+  assert.deepEqual(
+    byPriority,
+    [...byPriority].sort((a, b) => b - a),
+    "Niet op prioriteit",
   );
 
   // Filters, ook gecombineerd en met lege uitkomst.
@@ -1250,7 +1259,7 @@ console.log("PASS: US-48A platform audit integrity.");
   for (const query of [
     "?status=Open",
     "?priority=3",
-    "?sort=priority",
+    "?sort=severity",
     "?pageSize=101",
     "?page=0",
     "?page=401&pageSize=25",

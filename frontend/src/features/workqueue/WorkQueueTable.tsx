@@ -6,6 +6,7 @@ import {
   responsibleLabel,
   statusKind,
   statusLabel,
+  ticketStatusLabel,
   type WorkQueueItem,
 } from './workQueue';
 
@@ -48,6 +49,11 @@ export default function WorkQueueTable({ items, onOpen }: WorkQueueTableProps) {
           </td>
           <td>
             <Badge value={statusLabel(item.status)} kind={statusKind(item.status)} />
+            {item.ticketNumber && (
+              <small>
+                {item.ticketNumber} · {ticketStatusLabel(item.ticketStatus)}
+              </small>
+            )}
           </td>
           <td>
             {item.ownerName ?? <Missing>Niet toegewezen</Missing>}

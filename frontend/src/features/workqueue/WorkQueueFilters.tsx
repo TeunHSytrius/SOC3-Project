@@ -84,8 +84,9 @@ export default function WorkQueueFilters({
           value={filters.sortOrder}
           onChange={(event) => onChange({ sortOrder: event.target.value as WorkQueueSortOrder })}
         >
+          <option value="oldest">Oudste eerst (FIFO)</option>
           <option value="newest">Nieuwste eerst</option>
-          <option value="oldest">Oudste eerst</option>
+          <option value="priority">Prioriteit (hoog naar laag)</option>
         </select>
       </label>
 

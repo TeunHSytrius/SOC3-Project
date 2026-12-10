@@ -21,9 +21,16 @@ public sealed record WorkQueueFilter(
     PriorityLevel? Priority,
     DateTimeOffset? From,
     DateTimeOffset? To,
-    bool Oldest,
+    WorkQueueSort Sort,
     int Page,
     int PageSize);
+
+public enum WorkQueueSort
+{
+    Oldest,
+    Newest,
+    Priority
+}
 
 // US-04: one shared query over the tenant schemas the user is assigned to.
 // One row per alert; a linked ticket and investigation lead responsibility (docs/WORKQUEUE.md §2).
@@ -35,7 +42,8 @@ public sealed class WorkQueueService(
     internal const string AuditAction = "Werkvoorraad geraadpleegd";
     internal const string DetailAuditAction = "Werkvoorraaditem geraadpleegd";
 
-    private static readonly AlertStatus[] ClosedStatuses = [AlertStatus.Dismissed, AlertStatus.Resolved];
+    private static readonly AlertStatus[] ClosedAlertStatuses = [AlertStatus.Dismissed, AlertStatus.Resolved];
+    private static readonly TicketStatus[] ClosedTicketStatuses = [TicketStatus.Resolved, TicketStatus.Closed];
 
     // Proposed mapping until the US-45 rights matrix is confirmed; see docs/WORKQUEUE.md.
     public static WorkQueueView ViewFor(string role) => role switch
@@ -73,8 +81,14 @@ public sealed class WorkQueueService(
             priority = Priority(query.Priority);
         }
 
-        var sort = string.IsNullOrWhiteSpace(query.Sort) ? "newest" : query.Sort;
-        Require(sort is "newest" or "oldest", "Ongeldige sortering.", 400);
+        // FIFO is the default order (TO §4.2, §9.1; FO AC-02).
+        var sort = (string.IsNullOrWhiteSpace(query.Sort) ? "oldest" : query.Sort) switch
+        {
+            "oldest" => WorkQueueSort.Oldest,
+            "newest" => WorkQueueSort.Newest,
+            "priority" => WorkQueueSort.Priority,
+            _ => throw new SocException(400, "Ongeldige sortering.")
+        };
         Require(query.From is null || query.To is null || query.From <= query.To,
             "De begindatum ligt na de einddatum.", 400);
         Require(query.PageSize is >= 1 and <= WorkQueueLimits.MaxPageSize, "Ongeldige paginagrootte.", 400);
@@ -82,7 +96,7 @@ public sealed class WorkQueueService(
             "Ongeldige pagina. Verfijn de filters om verder te zoeken.", 400);
 
         return new WorkQueueFilter(query.OrganizationId, status, priority, query.From, query.To,
-            sort == "oldest", query.Page, query.PageSize);
+            sort, query.Page, query.PageSize);
     }
 
     public async Task<WorkQueuePage> Query(AppUser user, WorkQueueQuery query)
@@ -105,14 +119,20 @@ public sealed class WorkQueueService(
 
             total += await alerts.CountAsync();
 
-            var ordered = filter.Oldest
-                ? alerts.OrderBy(alert => alert.CreatedAt).ThenBy(alert => alert.Id)
-                : alerts.OrderByDescending(alert => alert.CreatedAt).ThenByDescending(alert => alert.Id);
+            var ordered = filter.Sort switch
+            {
+                WorkQueueSort.Newest => alerts.OrderByDescending(alert => alert.CreatedAt).ThenByDescending(alert => alert.Id),
+                WorkQueueSort.Priority => alerts
+                    .OrderByDescending(PriorityRank)
+                    .ThenBy(alert => alert.CreatedAt)
+                    .ThenBy(alert => alert.Id),
+                _ => alerts.OrderBy(alert => alert.CreatedAt).ThenBy(alert => alert.Id)
+            };
 
             rows.AddRange((await Project(ordered.Take(window)).ToListAsync()).Select(row => ToItem(row, tenant)));
         }
 
-        var page = Order(rows, filter.Oldest)
+        var page = Order(rows, filter.Sort)
             .Skip((filter.Page - 1) * filter.PageSize)
             .Take(filter.PageSize)
             .ToList();
@@ -182,25 +202,30 @@ public sealed class WorkQueueService(
     {
         alerts = alerts.Where(alert => scopes.Contains(alert.ScopeId));
 
-        // Current responsibility only: after a transfer the former owner loses access.
+        // Same rule as Responsible(): only the current leading responsible sees the work.
         return view == WorkQueueView.Own
             ? alerts.Where(alert =>
                 (alert.CaseId == null && alert.OwnerId == userId) ||
-                (alert.Case != null &&
-                    (alert.Case.OwnerId == userId ||
-                        (alert.Case.Investigation != null && alert.Case.Investigation.OwnerId == userId))))
+                (alert.Case != null && alert.Case.Investigation != null && alert.Case.Investigation.OwnerId != null &&
+                    alert.Case.Investigation.OwnerId == userId) ||
+                (alert.Case != null && (alert.Case.Investigation == null || alert.Case.Investigation.OwnerId == null) &&
+                    alert.Case.OwnerId == userId))
             : alerts;
     }
 
     private static IQueryable<Alert> Filtered(IQueryable<Alert> alerts, WorkQueueFilter filter)
     {
+        // Open work follows the leading entity: a linked ticket stays open until it is resolved or closed.
         alerts = filter.Status is { } status
             ? alerts.Where(alert => alert.Status == status)
-            : alerts.Where(alert => !ClosedStatuses.Contains(alert.Status));
+            : alerts.Where(alert =>
+                (alert.Case == null && !ClosedAlertStatuses.Contains(alert.Status)) ||
+                (alert.Case != null && !ClosedTicketStatuses.Contains(alert.Case.Status)));
 
         if (filter.Priority is { } priority)
         {
-            alerts = alerts.Where(alert => alert.Priority == priority);
+            alerts = alerts.Where(alert =>
+                (alert.Case != null && alert.Case.Priority != null ? alert.Case.Priority : alert.Priority) == priority);
         }
 
         if (filter.From is { } from)
@@ -241,9 +266,9 @@ public sealed class WorkQueueService(
         alert.Title,
         alert.Source,
         alert.Status,
-        alert.Priority,
+        alert.Case != null && alert.Case.Priority != null ? alert.Case.Priority : alert.Priority,
         alert.CreatedAt,
-        alert.Deadline,
+        alert.Case != null && alert.Case.Deadline != null ? alert.Case.Deadline : alert.Deadline,
         alert.OwnerId,
         alert.CaseId,
         alert.Case != null ? alert.Case.Number : null,
@@ -282,10 +307,28 @@ public sealed class WorkQueueService(
 
     private static string? NullIfBlank(string? value) => string.IsNullOrWhiteSpace(value) ? null : value;
 
+    // Priority is stored as text, so SQL ranks it explicitly; no priority ranks lowest.
+    private static readonly System.Linq.Expressions.Expression<Func<Alert, int>> PriorityRank = alert =>
+        (alert.Case != null && alert.Case.Priority != null ? alert.Case.Priority : alert.Priority) == PriorityLevel.Immediate ? 5
+        : (alert.Case != null && alert.Case.Priority != null ? alert.Case.Priority : alert.Priority) == PriorityLevel.Urgent ? 4
+        : (alert.Case != null && alert.Case.Priority != null ? alert.Case.Priority : alert.Priority) == PriorityLevel.High ? 3
+        : (alert.Case != null && alert.Case.Priority != null ? alert.Case.Priority : alert.Priority) == PriorityLevel.Moderate ? 2
+        : (alert.Case != null && alert.Case.Priority != null ? alert.Case.Priority : alert.Priority) == PriorityLevel.Low ? 1
+        : 0;
+
+    private static int Rank(string? priority) =>
+        Enum.TryParse<PriorityLevel>(priority, out var level) ? (int)level : 0;
+
     // Same order as SQL Server, including its uniqueidentifier ordering for ties.
-    internal static IEnumerable<WorkQueueItem> Order(IEnumerable<WorkQueueItem> rows, bool oldest) => oldest
-        ? rows.OrderBy(row => row.ReceivedAt).ThenBy(row => new SqlGuid(row.Id))
-        : rows.OrderByDescending(row => row.ReceivedAt).ThenByDescending(row => new SqlGuid(row.Id));
+    internal static IEnumerable<WorkQueueItem> Order(IEnumerable<WorkQueueItem> rows, WorkQueueSort sort) => sort switch
+    {
+        WorkQueueSort.Newest => rows.OrderByDescending(row => row.ReceivedAt).ThenByDescending(row => new SqlGuid(row.Id)),
+        WorkQueueSort.Priority => rows
+            .OrderByDescending(row => Rank(row.Priority))
+            .ThenBy(row => row.ReceivedAt)
+            .ThenBy(row => new SqlGuid(row.Id)),
+        _ => rows.OrderBy(row => row.ReceivedAt).ThenBy(row => new SqlGuid(row.Id))
+    };
 
     private async Task<List<WorkQueueItem>> WithOwnerNames(List<WorkQueueItem> page)
     {
@@ -318,14 +361,20 @@ public sealed class WorkQueueService(
             await tenantDb.SaveChangesAsync();
         }
 
-        await platform.LogForTenants(
-            user,
-            AuditAction,
-            workspaces.Select(workspace => workspace.Tenant.Id),
-            AuditTarget(filter, items.Count));
+        if (workspaces.Count == 0)
+        {
+            await platform.Log(user, AuditAction, target: AuditTarget(filter, 0));
+            return;
+        }
+
+        foreach (var (tenant, _) in workspaces)
+        {
+            var results = items.Count(item => item.OrganizationId == tenant.Id);
+            await platform.Log(user, AuditAction, tenant.Id, AuditTarget(filter, results));
+        }
     }
 
     private static string AuditTarget(WorkQueueFilter filter, int count) =>
         $"status={filter.Status?.ToString() ?? "open"};priority={filter.Priority?.ToString() ?? "*"};" +
-        $"sort={(filter.Oldest ? "oldest" : "newest")};page={filter.Page};results={count}";
+        $"sort={filter.Sort.ToString().ToLowerInvariant()};page={filter.Page};results={count}";
 }

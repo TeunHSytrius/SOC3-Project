@@ -60,7 +60,7 @@ describe('detailselectie (onafhankelijk van lijst en paginering)', () => {
 });
 
 describe('paginering binnen het resultaatvenster', () => {
-  const page = (totalCount: number, pageSize = 25) => ({
+  const page = (totalCount: number, pageSize = 50) => ({
     items: [],
     page: 1,
     pageSize,
@@ -68,10 +68,10 @@ describe('paginering binnen het resultaatvenster', () => {
   });
 
   test('biedt geen pagina’s aan die de backend weigert', () => {
-    assert.equal(pageCount(page(10_000)), 400);
-    assert.equal(pageCount(page(50_000)), 400);
+    assert.equal(pageCount(page(10_000)), 200);
+    assert.equal(pageCount(page(50_000)), 200);
     assert.equal(pageCount(page(50_000, 100)), 100);
-    assert.equal(pageCount(page(30)), 2);
+    assert.equal(pageCount(page(60)), 2);
   });
 
   test('meldt wanneer er meer resultaten zijn dan te bladeren', () => {

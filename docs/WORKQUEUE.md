@@ -11,11 +11,11 @@ Beide endpoints vereisen een ingelogde sessie. Interne rollen moeten 2FA hebben 
 | Parameter | Type | Standaard | Betekenis |
 | --- | --- | --- | --- |
 | `organizationId` | GUID | alle toegewezen klanten | Beperkt tot één klant. Een klant waar je geen toegang toe hebt geeft `403`. |
-| `status` | `New`, `PendingReview`, `UnderReview`, `Escalated`, `Dismissed`, `Resolved` | open alerts | Zonder status alleen open alerts (alles behalve `Dismissed` en `Resolved`). |
-| `priority` | `Low`, `Moderate`, `High`, `Urgent`, `Immediate` | alle | Alerts zonder prioriteit vallen buiten een prioriteitsfilter. |
+| `status` | `New`, `PendingReview`, `UnderReview`, `Escalated`, `Dismissed`, `Resolved` | open werk | Filtert op de alertstatus. Zonder status alleen open werk, zie §2. |
+| `priority` | `Low`, `Moderate`, `High`, `Urgent`, `Immediate` | alle | Filtert op de leidende prioriteit (§2). Records zonder prioriteit vallen buiten een prioriteitsfilter. |
 | `from`, `to` | ISO 8601-tijdstip met tijdzone | geen | Inclusieve grenzen op de ontvangsttijd. De frontend zet een gekozen dag om naar begin en einde van die dag in lokale tijd. |
-| `sort` | `newest`, `oldest` | `newest` | Sortering op ontvangsttijd. |
-| `page`, `pageSize` | `pageSize` 1–100, `page × pageSize` ≤ 10.000 | 1, 25 | Zie §4. |
+| `sort` | `oldest`, `newest`, `priority` | `oldest` (FIFO, TO §4.2 en §9.1) | Op ontvangsttijd, of op leidende prioriteit (hoog naar laag, daarbinnen FIFO). |
+| `page`, `pageSize` | `pageSize` 1–100, `page × pageSize` ≤ 10.000 | 1, 50 (TO §7.3) | Zie §4. |
 
 Alle filters zijn te combineren. Een onbekende waarde, `from` na `to` of een pagina buiten het venster geeft `400`. Waarden zijn hoofdlettergevoelig; getallen worden niet als status of prioriteit geaccepteerd.
 
@@ -71,7 +71,17 @@ De werkvoorraad heeft **één rij per alert**. Een alert is de ingang van het we
 | Alert gekoppeld aan ticket, geen onderzoek of onderzoek zonder eigenaar | `Ticket` | `ResearchCase.OwnerId` (ticketverantwoordelijke) |
 | Alert gekoppeld aan ticket met onderzoek met eigenaar | `Investigation` | `Investigation.OwnerId` (onderzoeksverantwoordelijke) |
 
-- Status, prioriteit, deadline en filters gaan over de alert. Ticketnummer, ticketstatus en onderzoeksstatus staan in aparte velden.
+Dezelfde regel bepaalt de rest van de inhoud zodra een ticket gekoppeld is (datacontract US-46B: het ticket is leidend voor de processtatus, de ticketprioriteit en de ticketdeadline):
+
+| Veld of regel | Zonder ticket | Met gekoppeld ticket |
+| --- | --- | --- |
+| Open werk (standaardlijst) | Alertstatus niet `Dismissed` of `Resolved` | Ticketstatus niet `Resolved` of `Closed`, ongeacht de alertstatus |
+| `priority`, prioriteitsfilter, sorteren op prioriteit | `Alert.Priority` | `ResearchCase.Priority`, of `Alert.Priority` als het ticket nog geen prioriteit heeft |
+| `deadline` | `Alert.Deadline` | `ResearchCase.Deadline`, of `Alert.Deadline` als het ticket nog geen deadline heeft |
+| `status` en statusfilter | Alertstatus | Alertstatus; de processtatus staat in `ticketStatus` en `investigationStatus` |
+
+- Zo blijft een onderzoek zichtbaar zolang het ticket loopt, ook als de alert zelf al is afgehandeld. Een gesloten ticket verdwijnt uit de standaardlijst, ook als de alert nog in beoordeling staat.
+- Het statusfilter blijft op de alertstatus, omdat de ticketstatus een andere waardenlijst heeft. Een apart filter op ticketstatus kan volgen met US-10.
 - Na het koppelen telt de oorspronkelijke alert-eigenaar niet meer als verantwoordelijke.
 - **Tickets zonder alert staan niet in de werkvoorraad.** Volgens US-46B mag een ticket tijdelijk zonder alert bestaan, zodat intake het kan opslaan vóór de koppeling. Zulke tickets horen bij de intake (Ticket Intake Officer), niet bij de werkvoorraad. Dit is vastgelegd in de test `TicketsWithoutAlert_StayInIntakeAndAreNotListed`.
 
@@ -83,13 +93,13 @@ De rolregel staat op één plek: `WorkQueueService.ViewFor(role)`. De navigatie 
 
 | Rol | Werkvoorraad |
 | --- | --- |
-| `Analist` (Security Analyst) | Alleen werk waarvoor je **nu** verantwoordelijk bent: eigenaar van de alert zonder ticket, of eigenaar van het gekoppelde ticket of onderzoek. |
+| `Analist` (Security Analyst) | Alleen werk waarvoor je **nu** de leidende verantwoordelijke bent (§2): dezelfde persoon die als `ownerName` wordt getoond. Toegang en weergave volgen één regel (`Responsible()`). |
 | `Senior analist`, `Security Coordinator`, `SOC-teamleider` | Alle alerts in de toegewezen klanten en scopes. |
 | `Beheerder`, `Klant`, `Accountmanager`, `Ticket Intake Officer`, `System Owner` | Geen toegang (`403`). |
 
 **Status:** deze verdeling is een voorstel tot de rechtenmatrix van US-45 is bevestigd. Een rol zonder regel krijgt geen toegang (*deny by default*).
 
-- **Overdracht:** toegang volgt alleen de huidige toewijzing. Wordt een ticket aan een ander overgedragen of een alert aan een ticket gekoppeld, dan verliest de vorige verantwoordelijke de toegang, ook tot het detail.
+- **Overdracht:** toegang volgt alleen de huidige leidende toewijzing. Wordt een alert aan een ticket gekoppeld, het ticket overgedragen of een onderzoeksverantwoordelijke aangewezen, dan verliest de vorige verantwoordelijke de toegang, ook tot het detail. Een ticketeigenaar ziet het werk dus niet meer zolang een onderzoek een eigenaar heeft. Of de ticketeigenaar toegang moet houden, is een keuze voor de rechtenmatrix van US-45; de regel staat op één plek en is dan eenvoudig aan te passen.
 - **Klant en scope:** de query loopt alleen over actieve klanten en de scopes waaraan de gebruiker via `RoleAssignment` gekoppeld is. Iedere klant heeft een eigen databaseschema. Ook binnen één klant ziet een gebruiker geen andere scope.
 - **Alleen-lezen:** er is geen vrije zelftoewijzing en geen automatische FIFO-toewijzing.
 
@@ -100,7 +110,7 @@ Iedere klant heeft een eigen schema, dus er is geen enkele SQL-query over alle k
 **Begrenzing:** `page × pageSize` mag maximaal 10.000 zijn (`WorkQueueLimits.MaxResultWindow`, hetzelfde idee als `max_result_window` in Elasticsearch).
 
 - Per klant worden dus nooit meer dan 10.000 rijen opgehaald, en alleen voor diepe pagina's.
-- De eerste pagina haalt per klant maximaal 25 rijen op.
+- De eerste pagina haalt per klant maximaal 50 rijen op.
 - Wie voorbij 10.000 resultaten wil bladeren, verfijnt de filters.
 - De frontend biedt geen pagina's aan buiten dit venster (`pageCount()`) en toont dan een melding.
 
@@ -112,10 +122,10 @@ Geen titels, namen of andere klantinhoud; alleen filters, aantallen en ID's.
 
 | Raadpleging | Platformaudit (`platform.Audit`) | Klantaudit (`tenant_….Audit`) |
 | --- | --- | --- |
-| Lijst | `Werkvoorraad geraadpleegd`, één regel per geraadpleegde klant met `TenantId`. Zonder toegewezen klant één regel zonder `TenantId`. | Eén regel per geraadpleegde scope met `ScopeId` en het aantal resultaten uit die scope |
+| Lijst | `Werkvoorraad geraadpleegd`, één regel per geraadpleegde klant met `TenantId` en het aantal resultaten **van die klant**. Zonder toegewezen klant één regel zonder `TenantId`. | Eén regel per geraadpleegde scope met `ScopeId` en het aantal resultaten uit die scope |
 | Detail | `Werkvoorraaditem geraadpleegd` met `TenantId`, target = alert-ID | Dezelfde actie met `ScopeId` van de alert |
 
-Voorbeeld van een target: `status=open;priority=*;sort=newest;page=1;results=8`.
+Voorbeeld van een target: `status=open;priority=*;sort=oldest;page=1;results=8`.
 
 ## 6. Frontend
 
@@ -127,31 +137,37 @@ Voorbeeld van een target: `status=open;priority=*;sort=newest;page=1;results=8`.
 | `features/workqueue/WorkQueuePage.tsx` | Pagina `/alerts` met filters, tabel, paginering, en lege, fout- en laadtoestand |
 | `features/workqueue/WorkQueueDetailView.tsx` | Laadt het detail via de API; `404` wordt "Melding niet gevonden" |
 | `features/workqueue/WorkQueueDetails.tsx`, `AlertTimeline.tsx` | Detailweergave en statusgeschiedenis, gemigreerd uit US-05A |
-| `features/workqueue/WorkQueueDashboard.tsx` | De 5 nieuwste openstaande records op het dashboard |
+| `features/workqueue/WorkQueueDashboard.tsx` | De 5 eerstvolgende openstaande records (FIFO) op het dashboard |
 
 Het klantfilter is de klantkeuze in de kop van de app (`state.org`). De selectie in de app bevat klant én alert-ID, zodat een detail ook na vernieuwen of buiten de huidige pagina opent.
 
-## 7. Compatibiliteit met bestaande databases
+## 7. Bewuste keuzes in de filters
+
+- **Vrij zoeken** zit niet in de werkvoorraad. Volgens de kaart en TO bijlage A levert US-18 de zoekfunctie binnen het geautoriseerde klantschema en de scope.
+- **Sorteren op prioriteit** is terug (`sort=priority`), nu op de leidende prioriteit. FIFO blijft de standaard.
+
+## 8. Compatibiliteit met bestaande databases
 
 De werkvoorraad gebruikt het workflowmodel van US-46B, waaronder `Investigations`. Getest is met verse databases (CI en lokaal).
 
 Bestaande, gevulde klantschema's krijgen die tabel pas met de US-46-integratie (PR #85). Na de merge daarvan moet de werkvoorraad opnieuw worden getest op een bestaande database. US-04 bouwt daar bewust geen eigen migratie voor.
 
-## 8. Tests
+## 9. Tests
 
 `backend/Soc.Tests/WorkQueueTests.cs`:
 
 - **Unittests:** rolverdeling, leidende entiteit, `403` voor rollen zonder werkvoorraad, `400` voor ongeldige invoer, en het resultaatvenster.
 - **SQL Server-integratietests** (met `SOC_SQL_TEST_CONNECTION`):
   - eigen toewijzing;
-  - overdracht van alert naar ticket naar onderzoek, waarbij de vorige verantwoordelijke de toegang tot lijst en detail verliest;
+  - overdracht van alert naar ticket naar onderzoek, waarbij de vorige verantwoordelijke (ook de ticketeigenaar zodra het onderzoek een eigenaar heeft) de toegang tot lijst en detail verliest;
+  - het gekoppelde ticket bepaalt open werk, prioriteit, deadline en sortering op prioriteit;
   - isolatie tussen klanten en tussen scopes binnen één klant;
   - tickets zonder alert staan niet in de lijst;
   - gecombineerde en lege filters;
   - paginering over twee klanten;
   - ontbrekende waarden;
   - detail met geschiedenis;
-  - audit per klant en scope.
+  - audit per klant en scope, met het aantal resultaten per klant.
 
 `tests/smoke.mjs`, sectie "US-04 Werkvoorraad", controleert hetzelfde tegen de echte API, inclusief het detailendpoint.
 
