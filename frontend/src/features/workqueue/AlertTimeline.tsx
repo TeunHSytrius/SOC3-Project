@@ -1,20 +1,20 @@
 import { EmptyState } from '../../components/PageStates';
 import { fmt } from '../../types/domain';
-import { sortHistoryOldestFirst } from './demoAlertDetailUtils';
-import type { DemoAlertHistoryEvent } from './demoAlerts';
+import { sortHistoryOldestFirst, type WorkQueueHistoryEvent } from './workQueue';
 
-interface DemoAlertTimelineProps {
-  history?: DemoAlertHistoryEvent[];
+// Migrated from the US-05A demo timeline; now fed by Alert.History from the API.
+interface AlertTimelineProps {
+  history?: WorkQueueHistoryEvent[];
 }
 
-export default function DemoAlertTimeline({ history }: DemoAlertTimelineProps) {
+export default function AlertTimeline({ history }: AlertTimelineProps) {
   const oldestFirst = sortHistoryOldestFirst(history);
 
   if (oldestFirst.length === 0) {
     return (
       <EmptyState
         title="Nog geen statusgeschiedenis"
-        description="Voor deze voorbeeldmelding is geen historie beschikbaar."
+        description="Voor deze melding is nog geen historie vastgelegd."
       />
     );
   }
@@ -22,8 +22,8 @@ export default function DemoAlertTimeline({ history }: DemoAlertTimelineProps) {
   // Divs with list roles keep the existing .timeline styles (which target divs) accessible.
   return (
     <div className="timeline" role="list">
-      {oldestFirst.map((event) => (
-        <div key={event.at + event.text} role="listitem">
+      {oldestFirst.map((event, index) => (
+        <div key={event.at + index} role="listitem">
           <span className="timeline-dot" aria-hidden="true" />
           <strong>{event.text}</strong>
           <small>
