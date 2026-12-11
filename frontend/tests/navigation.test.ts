@@ -15,15 +15,23 @@ function fixture(role: string, requiresTwoFactorSetup = false): User {
     isActive: true,
     twoFactorEnabled: !requiresTwoFactorSetup,
     requiresTwoFactorSetup,
+    permissions: {
+      managePlatform: role === 'Beheerder',
+      canReadAudit: false,
+      analyzeAlerts: ['Analist', 'Senior analist'].includes(role),
+      workQueueScopes: ['Analist', 'Senior analist'].includes(role)
+        ? [{ tenantId: 'org-1', scopeId: 'scope-1' }]
+        : [],
+    },
   };
 }
 
 const adminLinks = ['/customers', '/users', '/audit', '/errors'];
 
-// Bewust uitgeschreven en niet afgeleid van roleNavigation, zodat een
+// Bewust uitgeschreven en niet afgeleid van de navigatiefunctie, zodat een
 // wijziging in het contract hier zichtbaar moet worden aangepast.
 const expectedLinks: Record<Role, string[]> = {
-  Beheerder: ['/', '/alerts', '/customers', '/users', '/audit', '/errors', '/account'],
+  Beheerder: ['/', '/customers', '/users', '/errors', '/account'],
   Analist: ['/', '/alerts', '/account'],
   'Senior analist': ['/', '/alerts', '/account'],
   Klant: ['/', '/account'],
@@ -42,7 +50,7 @@ const newProcessRoles: Role[] = [
 ];
 
 function hrefs(user: User): string[] {
-  return getNavigation(user).map((item) => item.href);
+  return getNavigation(user, 'org-1').map((item) => item.href);
 }
 
 function page(href: string): string {
@@ -50,6 +58,46 @@ function page(href: string): string {
 }
 
 describe('rolgebonden navigatie', () => {
+  test('aanvullende analistrechten gelden alleen binnen de gekozen klant', () => {
+    const user = fixture('Accountmanager');
+    user.permissions!.workQueueScopes = [{ tenantId: 'org-1', scopeId: 'scope-1' }];
+
+    assert.deepEqual(
+      getNavigation(user, 'org-1').map((item) => item.href),
+      ['/', '/alerts', '/account'],
+    );
+    assert.equal(canOpenPage(user, 'alerts', 'org-2'), false);
+    assert.equal(canOpenPage(user, 'alerts'), false);
+    assert.equal(canOpenPage(user, 'users', 'org-1'), false);
+    assert.equal(canViewDemoAlerts(user, 'org-1'), true);
+
+    user.requiresTwoFactorSetup = true;
+    assert.deepEqual(
+      getNavigation(user, 'org-1').map((item) => item.href),
+      ['/account'],
+    );
+  });
+
+  test('ontbrekende rechten verlenen geen beheerrechten', () => {
+    const user = fixture('Beheerder');
+    delete user.permissions;
+    assert.deepEqual(hrefs(user), ['/', '/account']);
+  });
+
+  test('audit en onderzoek vereisen aparte bevoegdheden en ingetrokken rechten verdwijnen', () => {
+    const user = fixture('Beheerder');
+    user.permissions!.canReadAudit = true;
+    user.permissions!.workQueueScopes = [{ tenantId: 'org-1', scopeId: 'scope-1' }];
+    assert.equal(canOpenPage(user, 'alerts', 'org-1', 'scope-1'), true);
+    assert.equal(canOpenPage(user, 'alerts', 'org-1', 'scope-2'), false);
+    const links = hrefs(user);
+    assert.equal(new Set(links).size, links.length);
+    assert.ok(links.includes('/audit') && links.includes('/alerts'));
+    user.permissions!.canReadAudit = false;
+    user.permissions!.workQueueScopes = [];
+    assert.equal(canOpenPage(user, 'alerts', 'org-1', 'scope-1'), false);
+    assert.equal(canOpenPage(user, 'audit'), false);
+  });
   test('iedere rol uit de rollenlijst heeft een fixture', () => {
     assert.deepEqual([...roles].sort(), Object.keys(expectedLinks).sort());
   });
@@ -61,11 +109,11 @@ describe('rolgebonden navigatie', () => {
 
     test(`${role} kan alleen de pagina's uit het menu openen`, () => {
       const user = fixture(role);
-      const allPages = Object.values(expectedLinks.Beheerder).map(page);
+      const allPages = [...new Set(Object.values(expectedLinks).flat().map(page)), 'audit'];
 
       for (const candidate of allPages) {
         assert.equal(
-          canOpenPage(user, candidate),
+          canOpenPage(user, candidate, 'org-1'),
           links.map(page).includes(candidate),
           `${role} -> ${candidate}`,
         );
@@ -73,7 +121,7 @@ describe('rolgebonden navigatie', () => {
     });
 
     test(`${role}: alerts-demo volgt de navigatie`, () => {
-      assert.equal(canViewDemoAlerts(fixture(role)), links.includes('/alerts'));
+      assert.equal(canViewDemoAlerts(fixture(role), 'org-1'), links.includes('/alerts'));
     });
   }
 

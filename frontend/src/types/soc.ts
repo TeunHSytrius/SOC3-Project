@@ -8,6 +8,25 @@ export type Role =
   | 'Security Coordinator'
   | 'System Owner'
   | 'SOC-teamleider';
+export interface ScopedRoleGrant {
+  tenantId: string;
+  scopeId: string;
+  role: Role;
+}
+export interface RoleScopeOption {
+  tenantId: string;
+  tenantName: string;
+  scopeId: string;
+  scopeName: string;
+}
+
+export interface UserPermissions {
+  managePlatform: boolean;
+  canReadAudit: boolean;
+  analyzeAlerts: boolean;
+  workQueueScopes?: Pick<ScopedRoleGrant, 'tenantId' | 'scopeId'>[];
+}
+
 export interface User {
   id: string;
   name: string;
@@ -17,6 +36,8 @@ export interface User {
   isActive: boolean;
   twoFactorEnabled: boolean;
   requiresTwoFactorSetup: boolean;
+  scopedRoles?: ScopedRoleGrant[];
+  permissions?: UserPermissions;
 }
 export interface Organization {
   id: string;

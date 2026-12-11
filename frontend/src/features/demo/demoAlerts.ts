@@ -202,8 +202,8 @@ function addMinutes(date: Date, minutes: number): string {
 }
 
 // Presentation fixtures only: no API request, database write or incident detection.
-export function canViewDemoAlerts(user: User | null): boolean {
-  return canOpenPage(user, 'alerts');
+export function canViewDemoAlerts(user: User | null, tenantId = ''): boolean {
+  return canOpenPage(user, 'alerts', tenantId);
 }
 
 export function getDemoAlerts(

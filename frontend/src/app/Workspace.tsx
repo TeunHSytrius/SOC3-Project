@@ -11,6 +11,7 @@ import DemoAlertsPage from '../features/demo/DemoAlertsPage';
 import AccountPage from '../features/auth/AccountPage';
 import ActionDialog from '../features/shared/ActionDialog';
 import { canOpenPage, getNavigation } from './navigation';
+import { selectedTenant } from './workspaceState';
 
 interface WorkspaceProps {
   state: State;
@@ -25,7 +26,7 @@ function WorkspacePage({ state, actions, refresh, onTwoFactorEnabled, onError }:
   const pageProps = { state, ...actions };
 
   // Navigation is a UI convenience; the API enforces authorization independently.
-  if (!state.user || !canOpenPage(state.user, state.page)) {
+  if (!state.user || !canOpenPage(state.user, state.page, selectedTenant(state))) {
     return null;
   }
 
@@ -78,10 +79,13 @@ export default function Workspace(props: WorkspaceProps) {
       onCustomerChange={(id) =>
         actions.update({
           org: id,
+          page: canOpenPage(user, state.page, selectedTenant({ org: id, orgs }))
+            ? state.page
+            : 'dashboard',
           selected: null,
         })
       }
-      navigationItems={getNavigation(user)}
+      navigationItems={getNavigation(user, selectedTenant(state))}
       currentPath={state.page === 'dashboard' ? '/' : '/' + state.page}
       onNavigate={(href) => actions.navigate(href === '/' ? 'dashboard' : href.slice(1))}
       actions={

@@ -25,7 +25,11 @@ export function startPage(user: User): string {
 }
 
 export function roleAccess(user: User | null) {
-  const isAnalyst = user?.role === 'Analist' || user?.role === 'Senior analist';
-  const isAdmin = user?.role === 'Beheerder';
+  const isAnalyst = user?.permissions?.analyzeAlerts === true;
+  const isAdmin = user?.permissions?.managePlatform === true;
   return { isAnalyst, isAdmin, canReadInternal: isAnalyst };
+}
+
+export function selectedTenant({ org, orgs }: Pick<State, 'org' | 'orgs'>): string {
+  return org || (orgs.length === 1 ? orgs[0].id : '');
 }
