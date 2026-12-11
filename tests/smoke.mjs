@@ -1152,6 +1152,53 @@ await verifyAuditAuthorization(admin, analyst, customer, guest);
 
 console.log("PASS: US-48A platform audit integrity.");
 
+// US-45: aanvullende rollen gebruiken bestaande klant- en scopekoppelingen.
+const scopedPassword = "ScopedRoleSmoke2026!";
+const scopedEmail = `scoped-role-${unique}@example.test`;
+const scopedAccount = await admin.post("users", {
+  name: "Meervoudige rollen test",
+  email: scopedEmail,
+  password: scopedPassword,
+  role: "Accountmanager",
+  organizationIds: [north.id, delta.id],
+});
+const scopedClient = new Client();
+await scopedClient.post("auth/login", { username: scopedEmail, password: scopedPassword });
+const initialScopedRoles = (await scopedClient.ok("auth/me")).scopedRoles;
+const scopedPath = `users/${scopedAccount.id}/scoped-roles`;
+const scopedGrant = { tenantId: north.id, scopeId: northScope.scopeId, role: "Analist" };
+
+assert.equal((await guest.request(scopedPath, { method: "POST", body: { grants: [scopedGrant] } })).status, 401);
+assert.equal((await scopedClient.request(scopedPath, { method: "POST", body: { grants: [scopedGrant] } })).status, 403);
+assert.equal((await admin.request(scopedPath, { method: "POST", body: { grants: [scopedGrant] }, csrf: false })).status, 400);
+const scopedAdministrator = await admin.ok("auth/me");
+assert.equal((await admin.request(`users/${scopedAdministrator.id}/scoped-roles`, { method: "POST", body: { grants: [] } })).status, 400);
+for (const grants of [
+  [scopedGrant, scopedGrant],
+  [{ ...scopedGrant, role: "analist" }],
+  [{ ...scopedGrant, role: "Beheerder" }],
+  [{ ...scopedGrant, tenantId: delta.id }],
+  [{ ...scopedGrant, scopeId: unknownId }],
+]) {
+  assert.equal((await admin.request(scopedPath, { method: "POST", body: { grants } })).status, 400);
+}
+assert.equal((await scopedClient.ok("auth/me")).requiresTwoFactorSetup, false);
+assert.equal((await scopedClient.ok("auth/me")).permissions.managePlatform, false);
+assert.equal((await scopedClient.request("users")).status, 403);
+
+const scopedResult = await admin.post(scopedPath, { grants: [...initialScopedRoles, scopedGrant] });
+assert(scopedResult.scopedRoles.some((grant) =>
+  grant.tenantId === scopedGrant.tenantId &&
+  grant.scopeId === scopedGrant.scopeId &&
+  grant.role === scopedGrant.role,
+));
+assert.equal((await scopedClient.ok("auth/me")).requiresTwoFactorSetup, true);
+assert.equal((await scopedClient.request("organizations")).status, 403);
+await admin.post(scopedPath, { grants: initialScopedRoles });
+assert.equal((await scopedClient.ok("auth/me")).requiresTwoFactorSetup, false);
+assert.equal((await scopedClient.ok("organizations")).length, 2);
+console.log("PASS: US-45 scoped roles, CSRF, authorization and mandatory 2FA in an existing session.");
+
 // ============================================================
 // Regressietests
 // ============================================================
