@@ -441,6 +441,8 @@ De frontend communiceert uitsluitend via de API. Authenticatie, autorisatie en k
 
 ASP.NET Core Identity verzorgt gebruikersauthenticatie en sessies. Browsermutaties gebruiken CSRF-bescherming.
 
+Aanvullende rollen zijn gekoppeld aan bestaande tenant- en scopetoegang. Zie het rollencontract en de navigatiecontrole voor het toewijzingsendpoint, het 2FA-beleid en de handmatige teststappen. [Rollen en toewijzing](docs/ROLES.md#5-meerdere-rollen-us-45) · [Navigatie](docs/NAVIGATION.md)
+
 Externe API-sleutelvalidatie is een afzonderlijke verantwoordelijkheid.
 
 HTTP is uitsluitend bedoeld voor de lokale ontwikkel- en demo-omgeving.
@@ -711,7 +713,7 @@ De bestaande route voor platformaudit is:
 GET /api/v1/audit
 ```
 
-Uitsluitend bevoegde beheerders mogen de platformaudit uitlezen.
+Voor het uitlezen van de platformaudit is een platformtoewijzing met `CanReadAudit` vereist. [Rollen en toewijzing](docs/ROLES.md#5-meerdere-rollen-us-45)
 
 Er zijn geen publieke API-endpoints voor het rechtstreeks aanmaken, wijzigen of verwijderen van auditregistraties.
 

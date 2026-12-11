@@ -11,18 +11,19 @@ Alle navigatie komt uit `frontend/src/app/navigation.ts`:
 | Onderdeel | Doel |
 | --- | --- |
 | `navigationItems` | Alle bestaande routes met label en `href` |
-| `roleNavigation` | Per rol de routes die in het menu staan. Het type `Record<Role, ...>` dwingt af dat iedere rol een regel heeft. |
-| `allowedPages(user)` | De routes van de rol. Zonder ingestelde 2FA is dat alleen Account. Een onbekende rol krijgt Dashboard en Account. |
-| `getNavigation(user)` | De menu-items voor `AppShell` |
-| `canOpenPage(user, page)` | Afscherming in `Workspace.tsx`. Een pagina die niet in het menu staat, wordt niet getoond. |
+| `allowedPages(user, tenantId)` | Gebruikt de door de backend berekende `permissions`. Bij verplichte 2FA-instelling blijft Account over. Ontbrekende bevoegdheden geven alleen de basisnavigatie. |
+| `getNavigation(user, tenantId)` | De menu-items voor `AppShell` |
+| `canOpenPage(user, page, tenantId, scopeId)` | Controleert of een pagina binnen de gekozen klantcontext kan worden geopend. Bij een gekozen scope controleert de functie ook die afbakening. |
 
 `canViewDemoAlerts` leest uit hetzelfde contract, zodat het menu, de pagina's en de alerts-demo niet uit elkaar kunnen lopen.
+
+Bij een analistrol verschijnt Alerts binnen de toegewezen klantcontext. De bestaande alerts zijn demo-inhoud op klantniveau. Operationele endpoints controleren zowel klant als scope. Het Auditlog vereist een afzonderlijke platformbevoegdheid.
 
 ## 2. Huidige routes per rol
 
 | Rol | Dashboard `/` | Alerts `/alerts` | Klanten `/customers` | Gebruikers & rollen `/users` | Auditlog `/audit` | Foutenlog `/errors` | Account `/account` |
 | --- | :-: | :-: | :-: | :-: | :-: | :-: | :-: |
-| Beheerder | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| Platformbeheerder zonder aanvullende rechten | ✓ | – | ✓ | ✓ | – | ✓ | ✓ |
 | Analist | ✓ | ✓ | – | – | – | – | ✓ |
 | Senior analist | ✓ | ✓ | – | – | – | – | ✓ |
 | Klant | ✓ | – | – | – | – | – | ✓ |
@@ -33,7 +34,7 @@ Alle navigatie komt uit `frontend/src/app/navigation.ts`:
 | SOC-teamleider | ✓ | – | – | – | – | – | ✓ |
 | 2FA nog niet ingesteld (alle rollen) | – | – | – | – | – | – | ✓ |
 
-Alerts toont alleen de demofixtures uit US-04A en US-05A. Dat zijn geen echte tickets.
+Alerts toont demofixtures uit US-04A en US-05A bij een geselecteerde klant met een actieve werkvoorraadbevoegdheid. De navigatie gebruikt daarvoor `permissions.workQueueScopes` uit `auth/me`. Zodra een scherm een specifieke scope selecteert, kan het dezelfde navigatiefunctie met tenant en scope aanroepen. Bij een platformbeheerder verschijnen extra links wanneer die bevoegdheden afzonderlijk zijn toegekend.
 
 ## 3. Demonstreren
 
@@ -58,7 +59,7 @@ npm test
 
 ## 4. Routes die pas na de echte ticketworkflow komen
 
-De onderstaande routes bestaan **nog niet**. Ze staan daarom niet in `roleNavigation` en zijn niet als gerealiseerd aangeduid. De namen en de verdeling zijn een voorstel. Ze worden vastgesteld in US-45, samen met de backendrechten (US-45) en de objectautorisatie (US-48).
+De onderstaande routes staan gepland voor de operationele ticketworkflow. De namen en rolverdeling zijn voorstellen en wachten op bevestiging van de procesrechten en objectautorisatie (US-48).
 
 | Voorstel route | Doel | Verwachte rollen | Hangt af van |
 | --- | --- | --- | --- |
@@ -73,6 +74,6 @@ Zo voeg je een route toe:
 1. Bouw de pagina.
 2. Zorg dat het backend-endpoint de rechten zelf controleert.
 3. Voeg een sleutel toe aan `NavigationKey` en `navigationItems`.
-4. Zet de sleutel bij de juiste rollen in `roleNavigation`.
+4. Voeg de route toe aan `allowedPages` zodra de benodigde backendbevoegdheid beschikbaar is.
 5. Voeg een `case` toe in `Workspace.tsx`.
 6. Werk `expectedLinks` bij in `navigation.test.ts` en de tabel in dit document.
