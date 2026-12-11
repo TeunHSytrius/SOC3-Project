@@ -1,11 +1,13 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Soc.Business.DTOs;
 using Soc.Business.Services;
 
 namespace Soc.Api.Controllers;
 
 [Authorize, ApiController, Route("api/v1/users")]
-public sealed class UsersController(SocService service, UserManagementService userManagement) : ControllerBase
+public sealed class UsersController(
+    SocService service, UserManagementService userManagement, ScopedRoleService scopedRoles) : ControllerBase
 {
     [HttpGet]
     public async Task<IActionResult> List()
@@ -45,5 +47,23 @@ public sealed class UsersController(SocService service, UserManagementService us
         var currentUser = await service.UserAsync(User);
         var account = await userManagement.ChangeAccess(currentUser, id, input);
         return Ok(account);
+    }
+
+    [HttpGet("role-scopes")]
+    public async Task<IActionResult> RoleScopes() =>
+        Ok(await scopedRoles.ScopeOptionsAsync(await service.UserAsync(User)));
+
+    [HttpPost("{id:guid}/scoped-roles")]
+    public async Task<IActionResult> ReplaceScopedRoles(Guid id, ChangeScopedRolesRequest input)
+    {
+        var currentUser = await service.UserAsync(User);
+        return Ok(await scopedRoles.ReplaceAsync(currentUser, id, input));
+    }
+
+    [HttpPost("{id:guid}/platform-role")]
+    public async Task<IActionResult> ChangePlatformRole(Guid id, ChangePlatformRoleRequest input)
+    {
+        var currentUser = await service.UserAsync(User);
+        return Ok(await scopedRoles.ChangePlatformAsync(currentUser, id, input));
     }
 }

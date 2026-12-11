@@ -7,6 +7,8 @@ public class AppUser : IdentityUser<Guid>
 
     public string Role { get; set; } = "Analist";
 
+    public PlatformRoleAssignment? PlatformRole { get; set; }
+
     public bool IsActive { get; set; } = true;
 
     public DateTimeOffset? DeletedAt

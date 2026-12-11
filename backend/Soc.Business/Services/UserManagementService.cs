@@ -25,7 +25,7 @@ public sealed class UserManagementService(
 
         foreach (var account in activeAccounts)
         {
-            result.Add(await platform.PublicUser(account));
+            result.Add(await platform.PublicUser(account, showScopedRoles: true));
         }
 
         return result;
@@ -79,7 +79,7 @@ public sealed class UserManagementService(
             string.Join(" ", result.Errors.Select(error => error.Description)),
             400);
 
-        await platform.SetGrants(account, role, organizationIds);
+        await platform.SetGrants(account, role, organizationIds, newAccount: true);
 
         await platform.LogForTenants(
             currentUser,
@@ -89,7 +89,7 @@ public sealed class UserManagementService(
 
         await transaction.CommitAsync();
 
-        return await platform.PublicUser(account);
+        return await platform.PublicUser(account, showScopedRoles: true);
     }
 
     public async Task<object> ChangeAccess(
@@ -141,7 +141,7 @@ public sealed class UserManagementService(
 
         await transaction.CommitAsync();
 
-        return await platform.PublicUser(account);
+        return await platform.PublicUser(account, showScopedRoles: true);
     }
 
     public async Task<object> RemoveUser(AppUser actor, Guid id)
@@ -170,6 +170,10 @@ public sealed class UserManagementService(
 
         user.IsActive = false;
         user.DeletedAt = DateTimeOffset.UtcNow;
+        if (user.PlatformRole is not null)
+        {
+            db.PlatformRoleAssignments.Remove(user.PlatformRole);
+        }
 
         db.Assignments.RemoveRange(
             await db.Assignments
@@ -349,6 +353,6 @@ public sealed class UserManagementService(
 
         await transaction.CommitAsync();
 
-        return await platform.PublicUser(user);
+        return await platform.PublicUser(user, showScopedRoles: true);
     }
 }

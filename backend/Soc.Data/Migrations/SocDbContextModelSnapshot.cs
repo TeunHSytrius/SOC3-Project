@@ -649,11 +649,31 @@ namespace Soc.Data.Migrations
                     b.ToTable("Audit", "platform");
                 });
 
+            modelBuilder.Entity("Soc.Data.Entities.PlatformRoleAssignment", b =>
+                {
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<bool>("CanReadAudit")
+                        .HasColumnType("bit");
+
+                    b.HasKey("UserId");
+
+                    b.ToTable("PlatformRoleAssignments", "platform");
+                });
+
             modelBuilder.Entity("Soc.Data.Entities.RoleAssignment", b =>
                 {
                     b.Property<Guid>("Id")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("uniqueidentifier");
+
+                    b.Property<bool>("IsPrimary")
+                        .HasColumnType("bit");
+
+                    b.Property<string>("Role")
+                        .HasMaxLength(30)
+                        .HasColumnType("nvarchar(30)");
 
                     b.Property<Guid>("ScopeId")
                         .HasColumnType("uniqueidentifier");
@@ -666,12 +686,20 @@ namespace Soc.Data.Migrations
 
                     b.HasKey("Id");
 
-                    b.HasIndex("ScopeId");
+                    b.HasIndex("TenantId", "ScopeId");
 
                     b.HasIndex("UserId", "ScopeId")
-                        .IsUnique();
+                        .IsUnique()
+                        .HasFilter("[IsPrimary] = 1");
 
-                    b.ToTable("Assignments", "platform");
+                    b.HasIndex("UserId", "ScopeId", "Role")
+                        .IsUnique()
+                        .HasFilter("[Role] IS NOT NULL");
+
+                    b.ToTable("Assignments", "platform", t =>
+                        {
+                            t.HasCheckConstraint("CK_Assignments_ScopedRole", "([Role] IS NULL AND [IsPrimary] = 1) OR (DATALENGTH([Role]) = DATALENGTH(RTRIM([Role])) AND [Role] COLLATE Latin1_General_100_BIN2 IN (N'Analist', N'Senior analist', N'Klant', N'Accountmanager', N'Ticket Intake Officer', N'Security Coordinator', N'System Owner', N'SOC-teamleider') AND [Role] IS NOT NULL)");
+                        });
                 });
 
             modelBuilder.Entity("Soc.Data.Entities.Scope", b =>
@@ -688,8 +716,6 @@ namespace Soc.Data.Migrations
                         .HasColumnType("uniqueidentifier");
 
                     b.HasKey("Id");
-
-                    b.HasIndex("TenantId");
 
                     b.ToTable("Scopes", "platform");
                 });
@@ -932,18 +958,28 @@ namespace Soc.Data.Migrations
                         .IsRequired();
                 });
 
+            modelBuilder.Entity("Soc.Data.Entities.PlatformRoleAssignment", b =>
+                {
+                    b.HasOne("Soc.Data.Entities.AppUser", null)
+                        .WithOne("PlatformRole")
+                        .HasForeignKey("Soc.Data.Entities.PlatformRoleAssignment", "UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("Soc.Data.Entities.RoleAssignment", b =>
                 {
-                    b.HasOne("Soc.Data.Entities.Scope", null)
-                        .WithMany()
-                        .HasForeignKey("ScopeId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired();
-
                     b.HasOne("Soc.Data.Entities.AppUser", null)
                         .WithMany()
                         .HasForeignKey("UserId")
                         .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("Soc.Data.Entities.Scope", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId", "ScopeId")
+                        .HasPrincipalKey("TenantId", "Id")
+                        .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
                 });
 
@@ -986,6 +1022,11 @@ namespace Soc.Data.Migrations
                     b.Navigation("Notes");
 
                     b.Navigation("Research");
+                });
+
+            modelBuilder.Entity("Soc.Data.Entities.AppUser", b =>
+                {
+                    b.Navigation("PlatformRole");
                 });
 #pragma warning restore 612, 618
         }

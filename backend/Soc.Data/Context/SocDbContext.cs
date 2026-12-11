@@ -9,6 +9,12 @@ namespace Soc.Data.Context;
 
 public sealed class SocDbContext : IdentityDbContext<AppUser, IdentityRole<Guid>, Guid>
 {
+    internal const string ScopedRoleConstraint =
+        "([Role] IS NULL AND [IsPrimary] = 1) OR " +
+        "(DATALENGTH([Role]) = DATALENGTH(RTRIM([Role])) AND [Role] COLLATE Latin1_General_100_BIN2 IN " +
+        "(N'Analist', N'Senior analist', N'Klant', N'Accountmanager', N'Ticket Intake Officer', " +
+        "N'Security Coordinator', N'System Owner', N'SOC-teamleider') AND [Role] IS NOT NULL)";
+
     public SocDbContext(DbContextOptions<SocDbContext> options)
         : base(options)
     {
@@ -17,6 +23,7 @@ public sealed class SocDbContext : IdentityDbContext<AppUser, IdentityRole<Guid>
     public DbSet<Tenant> Tenants => Set<Tenant>();
     public DbSet<Scope> Scopes => Set<Scope>();
     public DbSet<RoleAssignment> Assignments => Set<RoleAssignment>();
+    public DbSet<PlatformRoleAssignment> PlatformRoleAssignments => Set<PlatformRoleAssignment>();
     public DbSet<ApiSource> Sources => Set<ApiSource>();
     public DbSet<PlatformAudit> Audit => Set<PlatformAudit>();
 
@@ -57,6 +64,7 @@ public sealed class SocDbContext : IdentityDbContext<AppUser, IdentityRole<Guid>
 
     private static void ConfigureScopes(ModelBuilder modelBuilder)
     {
+        modelBuilder.Entity<Scope>().HasAlternateKey(scope => new { scope.TenantId, scope.Id });
         modelBuilder.Entity<Scope>()
             .HasOne<Tenant>()
             .WithMany()
@@ -68,8 +76,12 @@ public sealed class SocDbContext : IdentityDbContext<AppUser, IdentityRole<Guid>
     {
         var assignments = modelBuilder.Entity<RoleAssignment>();
 
-        assignments.HasIndex(assignment => new { assignment.UserId, assignment.ScopeId })
+        assignments.Property(assignment => assignment.Role).HasMaxLength(30);
+        assignments.ToTable(table => table.HasCheckConstraint("CK_Assignments_ScopedRole", ScopedRoleConstraint));
+        assignments.HasIndex(assignment => new { assignment.UserId, assignment.ScopeId, assignment.Role })
             .IsUnique();
+        assignments.HasIndex(assignment => new { assignment.UserId, assignment.ScopeId })
+            .IsUnique().HasFilter("[IsPrimary] = 1");
 
         assignments.HasOne<AppUser>()
             .WithMany()
@@ -77,8 +89,15 @@ public sealed class SocDbContext : IdentityDbContext<AppUser, IdentityRole<Guid>
 
         assignments.HasOne<Scope>()
             .WithMany()
-            .HasForeignKey(assignment => assignment.ScopeId)
+            .HasForeignKey(assignment => new { assignment.TenantId, assignment.ScopeId })
+            .HasPrincipalKey(scope => new { scope.TenantId, scope.Id })
             .OnDelete(DeleteBehavior.Restrict);
+
+        var platformRoles = modelBuilder.Entity<PlatformRoleAssignment>();
+        platformRoles.HasKey(role => role.UserId);
+        modelBuilder.Entity<AppUser>().HasOne(user => user.PlatformRole)
+            .WithOne().HasForeignKey<PlatformRoleAssignment>(role => role.UserId);
+        modelBuilder.Entity<AppUser>().Navigation(user => user.PlatformRole).AutoInclude();
     }
 
     private static void ConfigureApiSources(ModelBuilder modelBuilder)

@@ -86,7 +86,7 @@ public sealed partial class SocService
                 SocRoles.Klant => tenants.Take(1).ToArray(),
                 SocRoles.Accountmanager => tenants.Take(2).ToArray(),
                 _ => tenants
-            });
+            }, newAccount: true);
         }
         db.Audit.Add(new()
         {
@@ -178,7 +178,12 @@ public sealed partial class SocService
                 SocRoles.Accountmanager => organizationIds[..2],
                 SocRoles.Beheerder => [],
                 _ => organizationIds
-            });
+            }, newAccount: true);
+            if (account.UserName == "beheerder@soc.demo")
+            {
+                account.PlatformRole!.CanReadAudit = true;
+                await db.SaveChangesAsync();
+            }
         }
         await Log(demoAnalyst, "Demonstratiegegevens aangemaakt");
         await InitializeTeamAccountsAsync();

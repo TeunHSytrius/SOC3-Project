@@ -55,9 +55,11 @@ public class RoleValidationTests
     }
 
     [Fact]
-    public void Beheerder_IsAllowed_AdminFunction()
+    public void ExplicitPlatformAssignment_IsAllowed_AdminFunction()
     {
         var user = UserWithRole(SocRoles.Beheerder);
+        Assert.False(RolePolicy.IsAdministrator(user));
+        user.PlatformRole = new PlatformRoleAssignment { UserId = user.Id };
         var ex = Record.Exception(() => SocService.Admin(user));
         Assert.Null(ex);
     }
@@ -67,7 +69,7 @@ public class RoleValidationTests
     [InlineData(SocRoles.SeniorAnalist)]
     public void AnalystRoles_PassAnalystCheck(string role)
     {
-        Assert.True(SocService.Analyst(UserWithRole(role)));
+        Assert.True(RolePolicy.Allows(role, ScopePermission.ReadInvestigation));
     }
 
     [Theory]
@@ -80,7 +82,7 @@ public class RoleValidationTests
     [InlineData(SocRoles.SocTeamleider)]
     public void NonAnalystRoles_FailAnalystCheck(string role)
     {
-        Assert.False(SocService.Analyst(UserWithRole(role)));
+        Assert.False(RolePolicy.Allows(role, ScopePermission.ReadInvestigation));
     }
 
     [Theory]
@@ -109,4 +111,37 @@ public class RoleValidationTests
     {
         Assert.Equal(9, SocRoles.All.Count);
     }
+
+    [Theory]
+    [InlineData(SocRoles.TicketIntakeOfficer, ScopePermission.RegisterAlert, true)]
+    [InlineData(SocRoles.TicketIntakeOfficer, ScopePermission.RecordFindings, false)]
+    [InlineData(SocRoles.Analist, ScopePermission.ValidateResolution, true)]
+    [InlineData(SocRoles.Analist, ScopePermission.AssignSystemOwner, false)]
+    [InlineData(SocRoles.SecurityCoordinator, ScopePermission.PrioritizeTicket, true)]
+    [InlineData(SocRoles.SystemOwner, ScopePermission.RecordExecution, true)]
+    [InlineData(SocRoles.SystemOwner, ScopePermission.PrioritizeTicket, false)]
+    [InlineData(SocRoles.SocTeamleider, ScopePermission.ReadInvestigation, false)]
+    [InlineData(SocRoles.Klant, ScopePermission.ReadReleasedInformation, true)]
+    [InlineData(SocRoles.Accountmanager, ScopePermission.ReadInvestigation, false)]
+    [InlineData(SocRoles.Beheerder, ScopePermission.ReadInvestigation, false)]
+    [InlineData("Security Analyst", ScopePermission.ReadInvestigation, false)]
+    [InlineData(SocRoles.SeniorAnalist, (ScopePermission)999, false)]
+    public void ProcessPermissions_GrantOnlyDefinedActions(string role, ScopePermission permission, bool allowed)
+    {
+        Assert.Equal(allowed, RolePolicy.Allows(role, permission));
+    }
+
+    [Theory]
+    [InlineData(SocRoles.Analist, true)]
+    [InlineData(SocRoles.SeniorAnalist, true)]
+    [InlineData(SocRoles.TicketIntakeOfficer, false)]
+    [InlineData(SocRoles.SecurityCoordinator, false)]
+    [InlineData(SocRoles.SystemOwner, false)]
+    [InlineData(SocRoles.SocTeamleider, false)]
+    [InlineData(SocRoles.Beheerder, false)]
+    [InlineData(SocRoles.Klant, false)]
+    [InlineData(SocRoles.Accountmanager, false)]
+    [InlineData("unknown", false)]
+    public void WorkQueuePermission_IsLimitedToAnalysts(string role, bool allowed) =>
+        Assert.Equal(allowed, RolePolicy.Allows(role, ScopePermission.ViewWorkQueue));
 }
