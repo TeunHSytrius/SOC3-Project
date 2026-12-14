@@ -10,11 +10,11 @@ import type { ApiKeyMetadata, ApiKeyScope } from '../../types/apiKey';
 import type { State } from '../../types/soc';
 
 import { fmt } from '../../types/domain';
+import { getApiKeyStatus, type KeyStatus } from './apiKeyStatus';
 import CreateApiKeyDialog from './CreateApiKeyDialog';
 
 import './ApiKeysPage.css';
 
-type KeyStatus = 'active' | 'revoked' | 'blocked';
 type StatusFilter = 'all' | KeyStatus;
 
 interface ApiKeysPageProps {
@@ -63,16 +63,8 @@ export default function ApiKeysPage({
     );
   }
 
-  function isCustomerActive(key: ApiKeyMetadata): boolean {
-    return state.orgs.find((organization) => organization.id === key.tenantId)?.isActive === true;
-  }
-
   function getKeyStatus(key: ApiKeyMetadata): KeyStatus {
-    if (!key.isActive) {
-      return 'revoked';
-    }
-
-    return isCustomerActive(key) ? 'active' : 'blocked';
+    return getApiKeyStatus(key, state.orgs, scopes);
   }
 
   function getStatusLabel(status: KeyStatus): string {
@@ -117,7 +109,7 @@ export default function ApiKeysPage({
     {
       label: 'Actieve sleutels',
       value: activeCount,
-      description: 'Actieve sleutel en klant',
+      description: 'Actieve klant en geldige scopekoppeling',
       icon: 'check',
       kind: 'active',
     },
@@ -131,7 +123,7 @@ export default function ApiKeysPage({
     {
       label: 'Geblokkeerde sleutels',
       value: blockedCount,
-      description: 'Klant inactief of onbekend',
+      description: 'Inactieve klant of ongeldige scope',
       icon: 'customers',
       kind: 'blocked',
     },
@@ -466,7 +458,7 @@ export default function ApiKeysPage({
                       className={`api-key-status ${status}`}
                       title={
                         status === 'blocked'
-                          ? 'De gekoppelde klant is inactief of onbekend.'
+                          ? 'De klant is inactief of onbekend, of de scopekoppeling is ongeldig.'
                           : undefined
                       }
                     >
