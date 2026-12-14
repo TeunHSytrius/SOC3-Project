@@ -26,13 +26,16 @@ US-05A bouwde een detailweergave op frontend-fixtures, met de velden al gekoppel
 | Ontvangen | `item.receivedAt` | `CreatedAt` | `ReceivedAt` | Gerealiseerd |
 | Opgetreden bij de bron | `occurredAt` | `OccurredAt` | — | Gerealiseerd, vaak nog leeg |
 | Prioriteit, status | `item.priority`, `item.status` | `Priority`, `Status` | `AlertStatus` | Gerealiseerd; zie open punten 1 en 2 |
-| Bron-IP | — | — | — | Open: komt uit `NormalizedPayload` (US-02). Getoond als "Nog niet beschikbaar". |
+| Bron-IP | `sourceIp` | `NormalizedPayload` (`src_endpoint.ip`) | — | Gerealiseerd (US-05); leeg zolang er geen normalisatie is (US-02) |
+| Originele gegevens | `original`, `originalTruncated` | `RawPayload` | `RawPayload` | Gerealiseerd (US-05); platte tekst, max. 64 KB |
+| OCSF-velden | `ocsfFields` | `NormalizedPayload` | `NormalizedPayload` | Gerealiseerd (US-05); vaste lijst, alleen aanwezige velden |
+| Ticket | `ticket` | `Case` (eigen waarden) | — | Gerealiseerd (US-05) |
 | Classificatie | `classification` | `Triage` (tekst) | `TriageOutcome` (enum) | Gerealiseerd als tekst; zie open punt 3 |
 | Verantwoordelijke | `item.ownerName` + `item.responsibleFor` | Leidende eigenaar (alert, ticket of onderzoek) | `OwnerUserId` | Gerealiseerd; naam via de gebruiker |
 | Deadline | `item.deadline` | `Deadline` | `ResponseDueAt` | Gerealiseerd; berekening hoort bij US-08 |
 | SLA-status | `item.slaStatus` | — | — | Open: US-08 |
 | Ticket, onderzoek | `item.ticketNumber`, `item.ticketStatus`, `item.investigationStatus` | `Case`, `Case.Investigation` | — | Gerealiseerd (alleen-lezen) |
-| Statusgeschiedenis | `history[]` | `History` (`AlertEvent`) | Tenant-audit / tijdlijn | Gerealiseerd |
+| Statusgeschiedenis | `history[]` met `origin` | `History` (`AlertEvent`) en `Case.Entries` (`CaseEvent`) | Tenant-audit / tijdlijn | Gerealiseerd; ticketregels sinds US-05 |
 
 Nog niet getoond, maar beschikbaar: `firstHandledAt` (TO §4.2, §9.1). Voor latere wijzigacties is `RowVersion` nodig (TO §6.4).
 
@@ -42,7 +45,7 @@ Nog niet getoond, maar beschikbaar: `firstHandledAt` (TO §4.2, §9.1). Voor lat
 2. **Prioriteit.** De backend heeft 5 niveaus. De schermteksten (`Kritiek`, `Urgent`, `Hoog`, `Gemiddeld`, `Laag`) staan in `workQueue.ts` en moeten door het team worden bevestigd.
 3. **Classificatie.** De backend slaat `Triage` als vrije tekst op, het TO beschrijft een enum (`FalsePositive`, `ExpectedActivity`, `Investigate`, `ConfirmedIncident`). De demo gebruikt die enumnamen als tekst.
 4. **Twee alertmodellen.** Naast `Entities.Alert` (tenantschema) bestaat `Domain.Entities.Alert` (domain-schema). Dit document gaat uit van het tenantmodel; de integratie volgt in US-46 (PR #85).
-5. **Eén detailvoorziening.** US-05 kan het detailendpoint uit US-04 uitbreiden in plaats van een tweede te bouwen, bijvoorbeeld met tickets of onderzoeken als eigen detail, observables en wijzigacties. De objectautorisatie (`404` voor onbekend en onbevoegd) blijft dan op één plek.
+5. **Eén detailvoorziening.** Opgelost in US-05: het detailendpoint uit US-04 is uitgebreid, er is geen tweede gebouwd. Observables (US-13) en wijzigacties (US-06/07/15/38) kunnen hier later op aansluiten.
 
 ## 5. Aanpak US-05
 
@@ -83,4 +86,13 @@ cd frontend && npm test && npm run build
 SOC_SQL_TEST_CONNECTION='…' dotnet test backend/Soc.Tests/Soc.Tests.csproj --filter WorkQueueTests
 ```
 
-De smoke-test (`tests/smoke.mjs`, sectie "US-04 Werkvoorraad") opent details als Senior analist en Analist en controleert de `404` voor andermans werk en een onbekend ID.
+De smoke-test (`tests/smoke.mjs`, secties "US-04 Werkvoorraad" en "US-05 Alert- en ticketdetails") opent details als Senior analist en Analist en controleert de `404` voor andermans werk en een onbekend ID, de originele gegevens en OCSF-velden, het ticket met samengevoegde historie en de leesaudit.
+
+| Test | Bewijs |
+| --- | --- |
+| US-05-T01 | `WorkQueueTests.Detail_ShowsOriginalPayloadAndOcsfFields_OrMarksThemMissing`, `OcsfFields_*`; smoke US-05 (T01) |
+| US-05-T02 | `WorkQueueTests.Detail_ShowsLinkedTicketAndMergedHistoryOldestFirst`; smoke US-05 (T02); `tests/alertDetails.test.ts` |
+| US-05-T03 | `WorkQueueTests.Detail_UnauthorizedOrUnknown_RevealsNothingAndIsNotAudited`, `Transfer_FormerResponsiblesLoseAccess…`, `ScopesWithinOneCustomer_AreIsolatedInListAndDetail`; smoke US-05 (T03) |
+| US-05-T04 | `Detail_UnauthorizedOrUnknown_RevealsNothingAndIsNotAudited`, `Detail_ReturnsDescriptionClassificationAndHistoryOldestFirst_AndIsAudited`; smoke US-05 (T04); laad-, traag-, fout- en 404-toestanden handmatig met Playwright (screenshots in de PR) |
+
+De demodata (`SocService.Demo.cs`, `InitializeAlertDetailDemoAsync`) vult een deel van de meldingen met fictieve originele gegevens, OCSF-velden en tickethistorie. Andere meldingen blijven zonder, zodat de lege toestanden zichtbaar blijven.

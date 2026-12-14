@@ -55,11 +55,19 @@ Ontbrekende waarden blijven `null` en worden nooit ingevuld; een lege titel of b
 
 ### 1.2 Detail: `GET /api/v1/workqueue/{organizationId}/{alertId}`
 
-Geeft één record met dezelfde velden als de lijst (`item`), plus `description`, `classification` (`Alert.Triage`), `occurredAt`, `firstHandledAt` en `history` (`Alert.History`, oud naar nieuw: `at`, `actor`, `text`).
+Geeft één record met dezelfde velden als de lijst (`item`), plus `description`, `classification` (`Alert.Triage`), `occurredAt`, `firstHandledAt` en `history` (oud naar nieuw: `at`, `actor`, `text`, `origin`).
+
+US-05 voegt toe:
+
+- `original` en `originalTruncated`: de payload zoals ontvangen (`Alert.RawPayload`), als tekst en maximaal 64 KB.
+- `ocsfFields` (`path`, `value`): de aanwezige velden uit een vaste lijst in `NormalizedPayload`. `null` betekent: nog niet genormaliseerd of geen geldige JSON.
+- `sourceIp`: OCSF `src_endpoint.ip`, als die aanwezig is.
+- `ticket`: het gekoppelde ticket met zijn eigen nummer, titel, status, prioriteit, eigenaar, deadline en onderzoeksstatus; anders `null`.
+- `history` bevat ook de tickethistorie (`CaseEvent`); `origin` is `Alert` of `Ticket`.
 
 - Werkt onafhankelijk van filters en paginering, en ook voor afgehandelde alerts die niet in de standaardlijst staan.
 - De backend past dezelfde zichtbaarheid toe als de lijst (§3). Een onbekend ID, een andere klant, een andere scope of andermans werk geven allemaal dezelfde `404` (TO §8.1).
-- Dit is de detailvoorziening waar US-05A zich op voorbereidde. Zie [ALERT_DETAILS.md](ALERT_DETAILS.md) voor de veldkoppeling en de open punten voor US-05.
+- Dit is de enige detailvoorziening; US-05 breidt hem uit en voegt geen tweede toe. Zie [ALERT_DETAILS.md](ALERT_DETAILS.md) voor de veldkoppeling en de open punten.
 
 ## 2. Alerts, tickets en onderzoeken in één werkvoorraad
 
@@ -136,7 +144,7 @@ Voorbeeld van een target: `status=open;priority=*;sort=oldest;page=1;results=8`.
 | `features/workqueue/useWorkQueue.ts` | Laden met de toestanden laden, fout (met opnieuw proberen) en klaar; verouderde antwoorden worden genegeerd |
 | `features/workqueue/WorkQueuePage.tsx` | Pagina `/alerts` met filters, tabel, paginering, en lege, fout- en laadtoestand |
 | `features/workqueue/WorkQueueDetailView.tsx` | Laadt het detail via de API; `404` wordt "Melding niet gevonden" |
-| `features/workqueue/WorkQueueDetails.tsx`, `AlertTimeline.tsx` | Detailweergave en statusgeschiedenis, gemigreerd uit US-05A |
+| `features/workqueue/WorkQueueDetails.tsx`, `AlertTimeline.tsx` | Detailweergave en statusgeschiedenis (US-05A); ticket, originele gegevens en OCSF-velden (US-05) |
 | `features/workqueue/WorkQueueDashboard.tsx` | De 5 eerstvolgende openstaande records (FIFO) op het dashboard |
 
 Het klantfilter is de klantkeuze in de kop van de app (`state.org`). De selectie in de app bevat klant én alert-ID, zodat een detail ook na vernieuwen of buiten de huidige pagina opent.
@@ -169,6 +177,6 @@ Bestaande, gevulde klantschema's krijgen die tabel pas met de US-46-integratie (
   - detail met geschiedenis;
   - audit per klant en scope, met het aantal resultaten per klant.
 
-`tests/smoke.mjs`, sectie "US-04 Werkvoorraad", controleert hetzelfde tegen de echte API, inclusief het detailendpoint.
+`tests/smoke.mjs`, secties "US-04 Werkvoorraad" en "US-05 Alert- en ticketdetails", controleert hetzelfde tegen de echte API, inclusief het detailendpoint.
 
 Frontend: `tests/workQueue.test.ts`, `tests/alertDetails.test.ts` (gemigreerd uit US-05A) en `tests/navigation.test.ts`.
