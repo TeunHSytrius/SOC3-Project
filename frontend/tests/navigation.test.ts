@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
 import { canOpenPage, getNavigation } from '../src/app/navigation.ts';
-import { canViewDemoAlerts } from '../src/features/demo/demoAlerts.ts';
 import { roles } from '../src/types/domain.ts';
 import type { Role, User } from '../src/types/soc.ts';
 
@@ -26,12 +25,12 @@ function fixture(role: string, requiresTwoFactorSetup = false): User {
   };
 }
 
-const adminLinks = ['/customers', '/users', '/audit', '/errors'];
+const adminLinks = ['/customers', '/users', '/keys', '/audit', '/errors'];
 
 // Bewust uitgeschreven en niet afgeleid van de navigatiefunctie, zodat een
 // wijziging in het contract hier zichtbaar moet worden aangepast.
 const expectedLinks: Record<Role, string[]> = {
-  Beheerder: ['/', '/customers', '/users', '/errors', '/account'],
+  Beheerder: ['/', '/customers', '/users', '/keys', '/errors', '/account'],
   Analist: ['/', '/alerts', '/account'],
   'Senior analist': ['/', '/alerts', '/account'],
   Klant: ['/', '/account'],
@@ -42,12 +41,18 @@ const expectedLinks: Record<Role, string[]> = {
   'SOC-teamleider': ['/', '/account'],
 };
 
-const newProcessRoles: Role[] = [
-  'Ticket Intake Officer',
-  'Security Coordinator',
-  'System Owner',
-  'SOC-teamleider',
+const allPages = [
+  'dashboard',
+  'alerts',
+  'customers',
+  'users',
+  'keys',
+  'audit',
+  'errors',
+  'account',
 ];
+
+const workQueueRoles: Role[] = ['Analist', 'Senior analist'];
 
 function hrefs(user: User): string[] {
   return getNavigation(user, 'org-1').map((item) => item.href);
@@ -69,7 +74,7 @@ describe('rolgebonden navigatie', () => {
     assert.equal(canOpenPage(user, 'alerts', 'org-2'), false);
     assert.equal(canOpenPage(user, 'alerts'), false);
     assert.equal(canOpenPage(user, 'users', 'org-1'), false);
-    assert.equal(canViewDemoAlerts(user, 'org-1'), true);
+    assert.equal(canOpenPage(user, 'alerts', 'org-1', 'scope-1'), true);
 
     user.requiresTwoFactorSetup = true;
     assert.deepEqual(
@@ -109,7 +114,6 @@ describe('rolgebonden navigatie', () => {
 
     test(`${role} kan alleen de pagina's uit het menu openen`, () => {
       const user = fixture(role);
-      const allPages = [...new Set(Object.values(expectedLinks).flat().map(page)), 'audit'];
 
       for (const candidate of allPages) {
         assert.equal(
@@ -119,23 +123,35 @@ describe('rolgebonden navigatie', () => {
         );
       }
     });
-
-    test(`${role}: alerts-demo volgt de navigatie`, () => {
-      assert.equal(canViewDemoAlerts(fixture(role), 'org-1'), links.includes('/alerts'));
-    });
   }
 
   test('beheerlinks ontbreken voor alle niet-beheerders', () => {
     for (const role of roles.filter((role) => role !== 'Beheerder')) {
       const visible = hrefs(fixture(role));
+
       for (const link of adminLinks) {
         assert.ok(!visible.includes(link), `${role} ziet ${link}`);
       }
     }
   });
 
-  test('nieuwe procesrollen krijgen alleen Dashboard en Account', () => {
-    for (const role of newProcessRoles) {
+  test('werkvoorraad alleen voor rollen die de werkvoorraad-API toelaat', () => {
+    for (const role of roles) {
+      assert.equal(
+        canOpenPage(fixture(role), 'alerts', 'org-1'),
+        workQueueRoles.includes(role as Role),
+        role,
+      );
+    }
+  });
+
+  test('procesrollen zonder werkvoorraad krijgen alleen Dashboard en Account', () => {
+    for (const role of [
+      'Ticket Intake Officer',
+      'System Owner',
+      'Security Coordinator',
+      'SOC-teamleider',
+    ]) {
       assert.deepEqual(
         getNavigation(fixture(role)).map((item) => item.label),
         ['Dashboard', 'Account'],
@@ -146,14 +162,17 @@ describe('rolgebonden navigatie', () => {
   test('zonder ingestelde 2FA ziet iedere rol alleen Account', () => {
     for (const role of roles) {
       const user = fixture(role, true);
+
       assert.deepEqual(hrefs(user), ['/account'], role);
       assert.equal(canOpenPage(user, 'dashboard'), false, role);
-      assert.equal(canViewDemoAlerts(user), false, role);
+      assert.equal(canOpenPage(user, 'alerts', 'org-1'), false, role);
+      assert.equal(canOpenPage(user, 'keys'), false, role);
     }
   });
 
   test('een onbekende rol krijgt alleen Dashboard en Account', () => {
     const user = fixture('Systeembeheerder');
+
     assert.deepEqual(hrefs(user), ['/', '/account']);
     assert.equal(canOpenPage(user, 'users'), false);
   });
@@ -162,5 +181,26 @@ describe('rolgebonden navigatie', () => {
     assert.equal(canOpenPage(fixture('Beheerder'), 'werkvoorraad'), false);
     assert.equal(canOpenPage(fixture('Beheerder'), 'toString'), false);
     assert.equal(canOpenPage(null, 'dashboard'), false);
+  });
+
+  test('alleen een beheerder kan API-sleutelbeheer openen', () => {
+    for (const role of roles) {
+      const user = fixture(role);
+
+      assert.equal(canOpenPage(user, 'keys'), role === 'Beheerder', role);
+      assert.equal(hrefs(user).includes('/keys'), role === 'Beheerder', role);
+    }
+  });
+
+  test('API-sleutelbeheer vereist de bestaande 2FA-afscherming', () => {
+    const user = fixture('Beheerder', true);
+
+    assert.equal(canOpenPage(user, 'keys'), false);
+    assert.ok(!hrefs(user).includes('/keys'));
+  });
+
+  test('een onbekende rol of ontbrekende gebruiker kan geen sleutels beheren', () => {
+    assert.equal(canOpenPage(fixture('Onbekend'), 'keys'), false);
+    assert.equal(canOpenPage(null, 'keys'), false);
   });
 });

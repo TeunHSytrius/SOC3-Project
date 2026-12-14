@@ -6,15 +6,17 @@ export type NavigationKey =
   | 'alerts'
   | 'customers'
   | 'users'
+  | 'keys'
   | 'audit'
   | 'errors'
   | 'account';
 
 export const navigationItems: Readonly<Record<NavigationKey, NavigationItem>> = {
   dashboard: { label: 'Dashboard', href: '/' },
-  alerts: { label: 'Alerts', href: '/alerts' },
+  alerts: { label: 'Werkvoorraad', href: '/alerts' },
   customers: { label: 'Klanten', href: '/customers' },
   users: { label: 'Gebruikers & rollen', href: '/users' },
+  keys: { label: 'API-sleutels', href: '/keys' },
   audit: { label: 'Auditlog', href: '/audit' },
   errors: { label: 'Foutenlog', href: '/errors' },
   account: { label: 'Account', href: '/account' },
@@ -37,7 +39,7 @@ export function allowedPages(user: User, tenantId = '', scopeId = ''): readonly 
     pages.push('alerts');
   }
   if (permissions?.managePlatform === true) {
-    pages.push('customers', 'users');
+    pages.push('customers', 'users', 'keys');
     if (permissions.canReadAudit === true) {
       pages.push('audit');
     }

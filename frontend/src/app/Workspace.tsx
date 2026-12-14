@@ -1,15 +1,22 @@
+import { useState } from 'react';
+
 import type { State } from '../types/soc';
 import type { WorkspaceActions } from '../types/workspace';
+
 import { AppShell } from '../components/AppShell';
 import { Button, Icon } from '../components/Ui';
+
 import CustomersPage from '../features/admin/CustomersPage';
 import UsersPage from '../features/admin/UsersPage';
+import ApiKeysPage from '../features/admin/ApiKeysPage';
 import AuditPage from '../features/admin/AuditPage';
 import ErrorLog from '../features/admin/ErrorLog';
+
 import DashboardPage from '../features/dashboard/DashboardPage';
-import DemoAlertsPage from '../features/demo/DemoAlertsPage';
+import WorkQueuePage from '../features/workqueue/WorkQueuePage';
 import AccountPage from '../features/auth/AccountPage';
 import ActionDialog from '../features/shared/ActionDialog';
+
 import { canOpenPage, getNavigation } from './navigation';
 import { selectedTenant } from './workspaceState';
 
@@ -22,7 +29,18 @@ interface WorkspaceProps {
   onError: (error: unknown) => void;
 }
 
-function WorkspacePage({ state, actions, refresh, onTwoFactorEnabled, onError }: WorkspaceProps) {
+interface WorkspacePageProps extends WorkspaceProps {
+  keyRefreshVersion: number;
+}
+
+function WorkspacePage({
+  state,
+  actions,
+  refresh,
+  onTwoFactorEnabled,
+  onError,
+  keyRefreshVersion,
+}: WorkspacePageProps) {
   const pageProps = { state, ...actions };
 
   // Navigation is a UI convenience; the API enforces authorization independently.
@@ -33,16 +51,44 @@ function WorkspacePage({ state, actions, refresh, onTwoFactorEnabled, onError }:
   switch (state.page) {
     case 'dashboard':
       return <DashboardPage {...pageProps} />;
+
     case 'alerts':
-      return <DemoAlertsPage state={state} navigate={actions.navigate} />;
+      return (
+        <WorkQueuePage
+          state={{ ...state, org: selectedTenant(state) }}
+          navigate={actions.navigate}
+        />
+      );
+
     case 'customers':
       return <CustomersPage {...pageProps} />;
+
     case 'users':
       return <UsersPage {...pageProps} />;
+
+    case 'keys':
+      return (
+        <ApiKeysPage
+          key={state.user.id}
+          state={state}
+          refreshVersion={keyRefreshVersion}
+          refreshWorkspace={refresh}
+          onError={onError}
+          onFilterChange={(tenantId) =>
+            actions.update({
+              org: tenantId,
+              selected: null,
+            })
+          }
+        />
+      );
+
     case 'audit':
       return <AuditPage {...pageProps} />;
+
     case 'errors':
       return <ErrorLog errors={state.errors} reload={() => void refresh()} />;
+
     case 'account':
       return (
         <AccountPage
@@ -51,6 +97,7 @@ function WorkspacePage({ state, actions, refresh, onTwoFactorEnabled, onError }:
           onSessionExpired={onError}
         />
       );
+
     default:
       return null;
   }
@@ -58,22 +105,45 @@ function WorkspacePage({ state, actions, refresh, onTwoFactorEnabled, onError }:
 
 export default function Workspace(props: WorkspaceProps) {
   const { state, actions, refresh, logout } = props;
+
   const { user, orgs, org } = state;
+
+  const [refreshVersion, setRefreshVersion] = useState(0);
+
   if (!user) {
     return null;
   }
 
   const customerOptions = [
     { id: '', name: 'Alle klanten' },
-    ...orgs.map((organization) => ({ id: organization.id, name: organization.name })),
+
+    ...orgs.map((organization) => ({
+      id: organization.id,
+      name: organization.name,
+    })),
   ];
+
   const customer =
     orgs.find((organization) => organization.id === org) ||
     (orgs.length === 1 ? orgs[0] : customerOptions[0]);
 
+  function handleRefresh() {
+    setRefreshVersion((version) => version + 1);
+
+    void refresh();
+  }
+
+  const pageKey =
+    state.page === 'alerts' || state.page === 'dashboard'
+      ? JSON.stringify([user.id, refreshVersion, user.scopedRoles])
+      : undefined;
+
   return (
     <AppShell
-      user={{ displayName: user.name, role: user.role }}
+      user={{
+        displayName: user.name,
+        role: user.role,
+      }}
       customer={customer}
       customerOptions={orgs.length > 1 ? customerOptions : []}
       onCustomerChange={(id) =>
@@ -90,11 +160,14 @@ export default function Workspace(props: WorkspaceProps) {
       onNavigate={(href) => actions.navigate(href === '/' ? 'dashboard' : href.slice(1))}
       actions={
         <>
-          <Button onClick={() => refresh()}>
-            <Icon name="refresh" size={16} /> Vernieuwen
+          <Button onClick={handleRefresh}>
+            <Icon name="refresh" size={16} />
+            Vernieuwen
           </Button>
+
           <Button onClick={() => logout()}>
-            <Icon name="logout" size={16} /> Uitloggen
+            <Icon name="logout" size={16} />
+            Uitloggen
           </Button>
         </>
       }
@@ -102,16 +175,21 @@ export default function Workspace(props: WorkspaceProps) {
       {state.error && (
         <div className="error" role="alert">
           {state.error}
+
           <button onClick={() => actions.update({ error: '' })}>×</button>
         </div>
       )}
+
       {state.notice && (
         <div className="notice" role="status">
           {state.notice}
+
           <button onClick={() => actions.update({ notice: '' })}>×</button>
         </div>
       )}
-      <WorkspacePage {...props} />
+
+      <WorkspacePage {...props} key={pageKey} keyRefreshVersion={refreshVersion} />
+
       {state.modal && <ActionDialog state={state} {...actions} />}
     </AppShell>
   );

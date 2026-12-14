@@ -96,6 +96,197 @@ public sealed partial class SocService
         await db.SaveChangesAsync();
         await transaction.CommitAsync();
     }
+    // Demo-only work queue records (US-04). Tenants that already hold alerts are left untouched.
+    async Task InitializeWorkQueueDemoAsync()
+    {
+        if (!config.GetValue<bool>("Demo:Enabled"))
+        {
+            return;
+        }
+        const string marker = "Werkvoorraad-demogegevens ingericht v1";
+        if (await db.Audit.AnyAsync(entry => entry.Action == marker))
+        {
+            return;
+        }
+        var owners = new List<Guid?>();
+        var ownerNames = new List<string>();
+        foreach (var login in new[] { "analist@soc.demo", "sergio@soc.demo", "hamza@soc.demo" })
+        {
+            var owner = await users.FindByNameAsync(login);
+            owners.Add(owner?.Id);
+            ownerNames.Add(owner?.Name ?? "SOC-analist");
+        }
+        // Fixed reference date keeps the demo reproducible; it is not the current date.
+        var reference = new DateTimeOffset(2026, 11, 25, 9, 0, 0, TimeSpan.Zero);
+        var samples = new (string Title, string Source, AlertStatus Status, PriorityLevel? Priority, int? Owner, int HoursAgo, bool Ticket)[]
+        {
+            ("Verdachte VPN-aanmelding", "Microsoft Sentinel", AlertStatus.New, PriorityLevel.High, null, 1, false),
+            ("Malware gedetecteerd op werkstation", "Microsoft Defender", AlertStatus.UnderReview, PriorityLevel.Immediate, 0, 5, false),
+            ("Ongebruikelijk netwerkverkeer", "Suricata", AlertStatus.PendingReview, PriorityLevel.Moderate, 1, 9, false),
+            ("Meerdere mislukte aanmeldingen", "Microsoft Entra ID", AlertStatus.New, null, null, 14, false),
+            ("Verdachte PowerShell-uitvoering", "Microsoft Defender", AlertStatus.Escalated, PriorityLevel.Urgent, 0, 20, true),
+            ("Phishingmail gemeld door gebruiker", "Exchange Online", AlertStatus.UnderReview, PriorityLevel.Low, 2, 27, false),
+            ("Onbekend apparaat in netwerk", "Suricata", AlertStatus.New, PriorityLevel.Moderate, null, 33, false),
+            ("Gegevensexport buiten kantoortijd", "Microsoft Purview", AlertStatus.PendingReview, PriorityLevel.High, null, 41, true),
+            ("Kwetsbaarheidsscan afgerond", "Nessus", AlertStatus.Resolved, PriorityLevel.Low, 1, 50, false),
+            ("Fout-positieve inlogwaarschuwing", "Microsoft Sentinel", AlertStatus.Dismissed, null, 2, 60, false)
+        };
+        foreach (var tenant in await db.Tenants.OrderBy(organization => organization.Name).ToListAsync())
+        {
+            var scopeId = await db.Scopes
+                .Where(scope => scope.TenantId == tenant.Id)
+                .OrderBy(scope => scope.Name)
+                .Select(scope => scope.Id)
+                .FirstOrDefaultAsync();
+            await using var tenantDb = factory.Open(tenant);
+            if (scopeId == Guid.Empty || await tenantDb.Alerts.AnyAsync())
+            {
+                continue;
+            }
+            var prefix = new string(tenant.Name.Where(char.IsLetter).Take(3).ToArray()).ToUpperInvariant();
+            // Ticket owned by one analyst, investigated by the demo analyst.
+            var ticket = new ResearchCase
+            {
+                ScopeId = scopeId,
+                Number = $"{prefix}-T-1",
+                Title = "Onderzoek verdachte activiteit",
+                Priority = PriorityLevel.Urgent,
+                Status = TicketStatus.UnderInvestigation,
+                OwnerId = owners[1],
+                CreatedAt = reference.AddHours(-20)
+            };
+            ticket.Investigation = new Investigation
+            {
+                ScopeId = scopeId,
+                CaseId = ticket.Id,
+                OwnerId = owners[0],
+                Status = InvestigationStatus.InProgress,
+                CreatedAt = reference.AddHours(-19)
+            };
+            tenantDb.Cases.Add(ticket);
+            for (var index = 0; index < samples.Length; index++)
+            {
+                var sample = samples[index];
+                var createdAt = reference.AddHours(-sample.HoursAgo);
+                var actor = sample.Owner is { } ownerIndex ? ownerNames[ownerIndex] : "SOC-team";
+                var history = new List<AlertEvent>
+                {
+                    new() { At = createdAt, Actor = "Systeem", Text = "Melding ontvangen via " + sample.Source }
+                };
+                if (sample.Status != AlertStatus.New)
+                {
+                    history.Add(new() { At = createdAt.AddMinutes(20), Actor = actor, Text = "Beoordeling gestart" });
+                }
+                if (sample.Status is AlertStatus.Escalated or AlertStatus.Resolved or AlertStatus.Dismissed)
+                {
+                    history.Add(new()
+                    {
+                        At = createdAt.AddHours(2),
+                        Actor = actor,
+                        Text = sample.Status switch
+                        {
+                            AlertStatus.Escalated => "Geëscaleerd naar onderzoek",
+                            AlertStatus.Resolved => "Afgehandeld",
+                            _ => "Afgewezen als fout-positief"
+                        }
+                    });
+                }
+                tenantDb.Alerts.Add(new Alert
+                {
+                    ScopeId = scopeId,
+                    Number = $"{prefix}-{1001 + index}",
+                    Title = sample.Title,
+                    Description = "Demomelding voor de werkvoorraad.",
+                    Source = sample.Source,
+                    Status = sample.Status,
+                    Priority = sample.Priority,
+                    OwnerId = sample.Owner is { } owner ? owners[owner] : null,
+                    CreatedAt = createdAt,
+                    Deadline = sample.Priority is null ? null : createdAt.AddMinutes(tenant.ResponseMinutes),
+                    CaseId = sample.Ticket ? ticket.Id : null,
+                    Triage = sample.Status switch
+                    {
+                        AlertStatus.Escalated => "Investigate",
+                        AlertStatus.Dismissed => "FalsePositive",
+                        AlertStatus.Resolved => "ExpectedActivity",
+                        _ => null
+                    },
+                    History = history
+                });
+            }
+            await tenantDb.SaveChangesAsync();
+        }
+        db.Audit.Add(new()
+        {
+            Actor = "Systeem",
+            Action = marker
+        });
+        await db.SaveChangesAsync();
+    }
+    // US-05: original payload, OCSF fields and ticket history for the detail page, on new and existing demo databases.
+    // Fictitious values only (documentation IP range 203.0.113.0/24, example.test hosts). Some alerts stay without
+    // payload so the "not available" states remain visible.
+    async Task InitializeAlertDetailDemoAsync()
+    {
+        if (!config.GetValue<bool>("Demo:Enabled"))
+        {
+            return;
+        }
+        const string marker = "Alertdetail-demogegevens ingericht v1";
+        if (await db.Audit.AnyAsync(entry => entry.Action == marker))
+        {
+            return;
+        }
+        foreach (var tenant in await db.Tenants.ToListAsync())
+        {
+            await using var tenantDb = factory.Open(tenant);
+            var alerts = await tenantDb.Alerts.OrderBy(alert => alert.Number).ToListAsync();
+            for (var index = 0; index < alerts.Count; index++)
+            {
+                var alert = alerts[index];
+                // Every third alert keeps no payload; every other one with a payload is not normalized yet.
+                if (index % 3 == 2 || !string.IsNullOrEmpty(alert.RawPayload))
+                {
+                    continue;
+                }
+                var ip = $"203.0.113.{10 + index}";
+                alert.RawPayload = JsonSerializer.Serialize(new
+                {
+                    alertName = alert.Title,
+                    product = alert.Source,
+                    sourceAddress = ip,
+                    host = $"werkplek-{index + 1}.example.test",
+                    detectedAt = alert.CreatedAt
+                });
+                if (index % 2 == 0)
+                {
+                    alert.NormalizedPayload = JsonSerializer.Serialize(new Dictionary<string, object>
+                    {
+                        ["class_name"] = "Detection Finding",
+                        ["category_name"] = "Findings",
+                        ["severity"] = alert.Priority?.ToString() ?? "Unknown",
+                        ["time"] = alert.CreatedAt.ToUnixTimeMilliseconds(),
+                        ["src_endpoint"] = new { ip },
+                        ["device"] = new { hostname = $"werkplek-{index + 1}.example.test" },
+                        ["metadata"] = new { product = new { name = alert.Source } }
+                    });
+                }
+            }
+            foreach (var ticket in await tenantDb.Cases.Where(ticket => !ticket.Entries.Any()).ToListAsync())
+            {
+                tenantDb.CaseEvents.AddRange(
+                    new CaseEvent { ScopeId = ticket.ScopeId, CaseId = ticket.Id, At = ticket.CreatedAt, Actor = "SOC-team", Kind = "Status", Text = "Ticket aangemaakt" },
+                    new CaseEvent { ScopeId = ticket.ScopeId, CaseId = ticket.Id, At = ticket.CreatedAt.AddHours(1), Actor = "SOC-team", Kind = "Status", Text = "Onderzoek gestart" });
+            }
+            await tenantDb.SaveChangesAsync();
+        }
+        db.Audit.Add(new()
+        {
+            Actor = "Systeem",
+            Action = marker
+        });
+        await db.SaveChangesAsync();
+    }
     public async Task InitializeAsync()
     {
         if (await db.Tenants.AnyAsync())
@@ -103,9 +294,15 @@ public sealed partial class SocService
             Require(await db.Audit.AnyAsync(entry => entry.Action == "Demonstratiegegevens aangemaakt"), "Onvolledige demodatabase: reset uitsluitend de demo-volumes en start opnieuw.", 500);
             foreach (var tenant in await db.Tenants.ToListAsync())
             {
-                await factory.UpgradeDemoAsync(tenant);
+                var unresolved = await factory.UpgradeSchemaAsync(tenant);
+                foreach (var caseId in unresolved)
+                {
+                    Console.WriteLine($"HeldForReview InvalidLegacyCaseScope {tenant.SchemaName} {caseId}");
+                }
             }
             await InitializeTeamAccountsAsync();
+            await InitializeWorkQueueDemoAsync();
+            await InitializeAlertDetailDemoAsync();
             return;
         }
         var demoTenants = new List<Tenant>();
@@ -187,5 +384,7 @@ public sealed partial class SocService
         }
         await Log(demoAnalyst, "Demonstratiegegevens aangemaakt");
         await InitializeTeamAccountsAsync();
+        await InitializeWorkQueueDemoAsync();
+        await InitializeAlertDetailDemoAsync();
     }
 }

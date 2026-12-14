@@ -17,6 +17,13 @@ public sealed class RolePolicy(SocDbContext db)
     public static bool IsAnalystRole(string role) =>
         role is SocRoles.Analist or SocRoles.SeniorAnalist;
 
+    public static WorkQueueView WorkQueueViewFor(string role) => role switch
+    {
+        SocRoles.Analist => WorkQueueView.Own,
+        SocRoles.SeniorAnalist => WorkQueueView.Scope,
+        _ => WorkQueueView.None
+    };
+
     internal static bool IsScopedRole(string role) =>
         SocRoles.All.Contains(role) && role != SocRoles.Beheerder;
 
@@ -65,7 +72,8 @@ public sealed class RolePolicy(SocDbContext db)
     {
         ScopePermission.RegisterAlert or ScopePermission.SendToAnalysis => role == SocRoles.TicketIntakeOfficer,
         ScopePermission.ReadInvestigation or ScopePermission.ClassifyAlert or ScopePermission.RecordFindings
-            or ScopePermission.ValidateResolution or ScopePermission.ViewWorkQueue => IsAnalystRole(role),
+            or ScopePermission.ValidateResolution => IsAnalystRole(role),
+        ScopePermission.ViewWorkQueue => WorkQueueViewFor(role) != WorkQueueView.None,
         ScopePermission.PrioritizeTicket or ScopePermission.AssignSystemOwner => role == SocRoles.SecurityCoordinator,
         ScopePermission.ExecuteAssignedAction or ScopePermission.RecordExecution => role == SocRoles.SystemOwner,
         ScopePermission.ReadReleasedInformation => IsAnalystRole(role) ||

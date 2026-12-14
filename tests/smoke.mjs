@@ -361,7 +361,7 @@ for (const [index, role] of processRoles.entries()) {
   assert.equal(me.id, account.id, `${role}: verkeerde gebruiker`);
   assert.equal(me.role, role, `${role}: verkeerde rol na login`);
 
-  for (const path of ["users", "audit", "errors", "keys"]) {
+  for (const path of ["users", "audit", "errors", "keys", "keys/scopes"]) {
     assert.equal(
       (await session.request(path)).status,
       403,
@@ -682,6 +682,96 @@ const northScope = access.workspaces.find(
 
 assert(northScope, "Northstar Finance scope ontbreekt");
 
+// ============================================================
+// US-03: Scope selection for API key management
+// ============================================================
+
+function hasNoStore(response) {
+  return (response.cacheControl ?? "")
+    .split(",")
+    .some((directive) => directive.trim().toLowerCase() === "no-store");
+}
+
+// Only authenticated administrators may retrieve scope metadata.
+assert.equal(
+  (await guest.request("keys/scopes")).status,
+  401,
+  "Unauthenticated scope request must return 401",
+);
+
+assert.equal(
+  (await removedSession.request("keys/scopes")).status,
+  401,
+  "Inactive user must not retrieve scopes",
+);
+
+for (const unauthorizedClient of [analyst, customer]) {
+  assert.equal(
+    (await unauthorizedClient.request("keys/scopes")).status,
+    403,
+    "Non-administrator must not retrieve scopes",
+  );
+}
+
+// An administrator can retrieve available scopes.
+const scopeResponse = await admin.request("keys/scopes");
+
+assert.equal(scopeResponse.status, 200);
+assert(hasNoStore(scopeResponse), "Scope metadata must not be cached");
+
+const availableKeyScopes = scopeResponse.data;
+
+assert(
+  Array.isArray(availableKeyScopes),
+  "Scope endpoint must return an array",
+);
+
+// Scopes must belong to the correct customer.
+assert(
+  availableKeyScopes.some(
+    (scope) => scope.id === northScope.scopeId && scope.tenantId === north.id,
+  ),
+  "Northstar Finance scope must be available",
+);
+
+assert(
+  availableKeyScopes.some(
+    (scope) => scope.id === deltaScope.scopeId && scope.tenantId === delta.id,
+  ),
+  "Delta Logistics scope must be available",
+);
+
+// Historical scope metadata remains available for administrators.
+assert(
+  availableKeyScopes.some(
+    (scope) =>
+      scope.id === temporaryScope.scopeId && scope.tenantId === temporaryOrg.id,
+  ),
+  "Inactive customer scope metadata must remain available",
+);
+
+// Only the expected metadata fields may be returned.
+for (const scope of availableKeyScopes) {
+  assert.deepEqual(
+    Object.keys(scope).sort(),
+    ["id", "name", "tenantId"],
+    "Scope response must contain only expected metadata",
+  );
+
+  assert(typeof scope.id === "string" && scope.id.length > 0);
+  assert(typeof scope.tenantId === "string" && scope.tenantId.length > 0);
+  assert(typeof scope.name === "string" && scope.name.trim().length > 0);
+}
+
+// No duplicate scope identifiers.
+assert.equal(
+  new Set(availableKeyScopes.map((scope) => scope.id)).size,
+  availableKeyScopes.length,
+  "Scope identifiers must be unique",
+);
+
+console.log("PASS: US-03 API key scope selection.");
+
 const keyRequest = {
   tenantId: north.id,
   scopeId: northScope.scopeId,
@@ -848,7 +938,10 @@ const revokePath = `${keyPath}/revoke`;
 try {
   // De aanmaakresponse bevat het volledige sleutelgeheim
   // en mag niet worden gecachet.
-  assert.equal(creationResponse.cacheControl, "no-store");
+  assert(
+    hasNoStore(creationResponse),
+    "API key creation response must not be cached",
+  );
 
   assert(
     creationResponse.location?.endsWith(`/api/v1/${keyPath}`),
@@ -905,7 +998,10 @@ try {
   const metadataResponse = await admin.request(keyPath);
 
   assert.equal(metadataResponse.status, 200);
-  assert.equal(metadataResponse.cacheControl, "no-store");
+  assert(
+    hasNoStore(metadataResponse),
+    "API key metadata response must not be cached",
+  );
 
   assert(
     metadataResponse.data &&
@@ -919,7 +1015,7 @@ try {
   const listResponse = await admin.request("keys");
 
   assert.equal(listResponse.status, 200);
-  assert.equal(listResponse.cacheControl, "no-store");
+  assert(hasNoStore(listResponse), "API key list response must not be cached");
   assert(Array.isArray(listResponse.data));
 
   assert(
@@ -1200,6 +1296,290 @@ assert.equal((await scopedClient.ok("organizations")).length, 2);
 console.log("PASS: US-45 scoped roles, CSRF, authorization and mandatory 2FA in an existing session.");
 
 // ============================================================
+// US-04 Werkvoorraad
+// ============================================================
+
+{
+  const queue = (client, query = "") => client.request(`workqueue${query}`);
+  const ok = async (client, query = "") => {
+    const { status, data } = await queue(client, query);
+    assert.equal(status, 200, `workqueue${query}: ${JSON.stringify(data)}`);
+    return data;
+  };
+  const closed = ["Dismissed", "Resolved"];
+
+  // Rollen zonder werkvoorraad krijgen geen toegang.
+  assert.equal((await queue(admin)).status, 403, "Beheerder");
+  assert.equal((await queue(customer)).status, 403, "Klant");
+
+  // Een analist ziet alleen eigen toegewezen werk.
+  const analystMe = await analyst.ok("auth/me");
+  const own = await ok(analyst, "?pageSize=100");
+  assert(own.totalCount > 0, "Analist heeft geen eigen werk in de demo");
+  for (const item of own.items) {
+    assert(
+      item.ownerId === analystMe.id || item.ticketId !== null,
+      `Analist ziet werk van een ander: ${item.number}`,
+    );
+  }
+
+  const senior = new Client();
+  await senior.login("senior");
+  const all = await ok(senior, "?pageSize=100");
+  assert(
+    all.totalCount > own.totalCount,
+    "Senior analist ziet niet meer dan de analist",
+  );
+  assert(
+    all.items.every((item) => !closed.includes(item.status)),
+    "Standaard alleen open alerts",
+  );
+  assert(
+    all.items.some((item) => item.priority === null),
+    "Ontbrekende prioriteit moet null blijven",
+  );
+  assert(
+    all.items.every((item) => item.slaStatus === null),
+    "SLA-status volgt uit US-08",
+  );
+
+  // Sortering en paginering op ontvangsttijd.
+  const received = all.items.map((item) => Date.parse(item.receivedAt));
+  assert.deepEqual(
+    received,
+    [...received].sort((a, b) => a - b),
+    "Standaard niet FIFO (oudste eerst)",
+  );
+  const page1 = await ok(senior, "?pageSize=5&page=1");
+  const page2 = await ok(senior, "?pageSize=5&page=2");
+  assert.equal(page1.items.length, 5);
+  assert.equal(page1.totalCount, all.totalCount);
+  assert.deepEqual(
+    [...page1.items, ...page2.items].map((item) => item.id),
+    all.items.slice(0, 10).map((item) => item.id),
+    "Pagina's sluiten niet op elkaar aan",
+  );
+  const newest = await ok(senior, "?sort=newest&pageSize=100");
+  assert.deepEqual(
+    newest.items.map((item) => item.id),
+    [...all.items].reverse().map((item) => item.id),
+  );
+  const rank = { Immediate: 5, Urgent: 4, High: 3, Moderate: 2, Low: 1 };
+  const byPriority = (
+    await ok(senior, "?sort=priority&pageSize=100")
+  ).items.map((item) => rank[item.priority] ?? 0);
+  assert.deepEqual(
+    byPriority,
+    [...byPriority].sort((a, b) => b - a),
+    "Niet op prioriteit",
+  );
+
+  // Filters, ook gecombineerd en met lege uitkomst.
+  const resolved = await ok(senior, "?status=Resolved&pageSize=100");
+  assert(
+    resolved.totalCount > 0 &&
+      resolved.items.every((item) => item.status === "Resolved"),
+  );
+  const high = await ok(senior, `?priority=High&organizationId=${north.id}`);
+  assert(high.totalCount > 0);
+  assert(
+    high.items.every(
+      (item) => item.priority === "High" && item.organizationId === north.id,
+    ),
+  );
+  const combined = await ok(senior, "?status=New&priority=High");
+  assert(
+    combined.items.every(
+      (item) => item.status === "New" && item.priority === "High",
+    ),
+  );
+  const empty = await ok(senior, "?status=Escalated&priority=Low");
+  assert.deepEqual([empty.items.length, empty.totalCount], [0, 0]);
+  const future = await ok(senior, "?from=2099-01-01T00:00:00Z");
+  assert.equal(future.totalCount, 0);
+
+  // Ongeldige invoer.
+  for (const query of [
+    "?status=Open",
+    "?priority=3",
+    "?sort=severity",
+    "?pageSize=101",
+    "?page=0",
+    "?page=401&pageSize=25",
+    "?from=2026-12-02T00:00:00Z&to=2026-12-01T00:00:00Z",
+  ]) {
+    assert.equal((await queue(senior, query)).status, 400, query);
+  }
+
+  // Detail per melding, onafhankelijk van filters en paginering, met objectautorisatie.
+  const detailPath = (item) => `workqueue/${item.organizationId}/${item.id}`;
+  const notOwn = all.items.find(
+    (item) => !own.items.some((candidate) => candidate.id === item.id),
+  );
+  assert(notOwn, "Geen melding buiten het eigen werk van de analist");
+  const detail = await senior.ok(detailPath(notOwn));
+  assert.equal(detail.item.id, notOwn.id);
+  assert(
+    Array.isArray(detail.history) && detail.history.length > 0,
+    "Geschiedenis ontbreekt",
+  );
+  const times = detail.history.map((entry) => Date.parse(entry.at));
+  assert.deepEqual(
+    times,
+    [...times].sort((a, b) => a - b),
+    "Geschiedenis niet oud naar nieuw",
+  );
+  assert.equal(
+    (await analyst.request(detailPath(notOwn))).status,
+    404,
+    "Analist ziet andermans melding",
+  );
+  assert.equal(
+    (await analyst.ok(detailPath(own.items[0]))).item.id,
+    own.items[0].id,
+  );
+  assert.equal(
+    (
+      await senior.request(
+        `workqueue/${north.id}/00000000-0000-0000-0000-000000000000`,
+      )
+    ).status,
+    404,
+  );
+  assert.equal((await admin.request(detailPath(notOwn))).status, 403);
+  const resolvedDetail = await senior.ok(detailPath(resolved.items[0]));
+  assert.equal(
+    resolvedDetail.item.status,
+    "Resolved",
+    "Detail buiten de standaardlijst",
+  );
+
+  // Gekoppeld werk toont de leidende verantwoordelijke.
+  const linked = all.items.filter((item) => item.ticketId !== null);
+  assert(
+    linked.length > 0 &&
+      linked.every((item) => item.responsibleFor !== "Alert"),
+  );
+
+  // Klantisolatie: een senior analist met alleen Northstar ziet geen andere klant.
+  const leadEmail = `werkvoorraad-${unique}@soc.demo`;
+  await admin.post("users", {
+    name: "Werkvoorraad senior analist",
+    email: leadEmail,
+    password: "TestAccount2026!",
+    role: "Senior analist",
+    organizationIds: [north.id],
+  });
+  const lead = new Client();
+  await lead.post("auth/login", {
+    username: leadEmail,
+    password: "TestAccount2026!",
+  });
+  const leadQueue = await ok(lead, "?pageSize=100");
+  assert(leadQueue.totalCount > 0);
+  assert(
+    leadQueue.items.every((item) => item.organizationId === north.id),
+    "Andere klant zichtbaar",
+  );
+  assert.equal((await queue(lead, `?organizationId=${delta.id}`)).status, 403);
+
+  // Raadplegen wordt geaudit zonder klantinhoud.
+  const leadMe = await lead.ok("auth/me");
+  const queueAudit = (await admin.ok("audit")).filter(
+    (row) =>
+      row.action === "Werkvoorraad geraadpleegd" && row.actor === leadMe.id,
+  );
+  assert(queueAudit.length > 0, "Werkvoorraad-audit ontbreekt");
+  assert(queueAudit.every((row) => row.target.startsWith("status=")));
+  assert(
+    queueAudit.every((row) => row.organizationId === north.id),
+    "Werkvoorraad-audit niet herleidbaar naar de klant",
+  );
+
+  console.log("PASS: US-04 werkvoorraad.");
+
+  // ============================================================
+  // US-05 Alert- en ticketdetails
+  // ============================================================
+
+  // T01: originele gegevens en OCSF-velden komen uit de opslag; ontbrekend blijft leeg.
+  const details = await Promise.all(
+    all.items.map((item) => senior.ok(detailPath(item))),
+  );
+  const normalized = details.find((entry) => entry.ocsfFields?.length > 0);
+  assert(normalized, "Geen melding met OCSF-velden in de demo");
+  assert(normalized.original, "Originele gegevens ontbreken");
+  assert.equal(normalized.originalTruncated, false);
+  assert.equal(
+    normalized.sourceIp,
+    normalized.ocsfFields.find((field) => field.path === "src_endpoint.ip")
+      ?.value,
+    "Bron-IP komt niet uit src_endpoint.ip",
+  );
+  assert(
+    JSON.parse(normalized.original).sourceAddress === normalized.sourceIp,
+    "OCSF-velden passen niet bij de originele melding",
+  );
+  assert(
+    details.some((entry) => entry.original && entry.ocsfFields === null),
+    "Geen niet-genormaliseerde melding in de demo",
+  );
+  const bare = details.find((entry) => entry.original === null);
+  assert(bare, "Geen melding zonder originele gegevens in de demo");
+  assert.equal(bare.ocsfFields, null);
+  assert.equal(bare.sourceIp, null);
+
+  // T02: ticketgegevens en samengevoegde historie, oud naar nieuw, met herkomst.
+  const withTicket = details.find((entry) => entry.ticket !== null);
+  assert(withTicket, "Geen melding met ticket in de demo");
+  assert.equal(withTicket.ticket.number, withTicket.item.ticketNumber);
+  assert.equal(withTicket.ticket.status, withTicket.item.ticketStatus);
+  assert(
+    withTicket.history.some((entry) => entry.origin === "Ticket") &&
+      withTicket.history.some((entry) => entry.origin === "Alert"),
+    "Historie van melding en ticket niet samengevoegd",
+  );
+  const merged = withTicket.history.map((entry) => Date.parse(entry.at));
+  assert.deepEqual(
+    merged,
+    [...merged].sort((a, b) => a - b),
+  );
+  assert(
+    details
+      .filter((entry) => entry.ticket === null)
+      .every((entry) => entry.history.every((row) => row.origin === "Alert")),
+    "Tickethistorie bij melding zonder ticket",
+  );
+
+  // T03: verkeerde rol en niet-toegewezen analist krijgen geen gegevens.
+  const foreign = await analyst.request(detailPath(withTicket.item));
+  if (withTicket.item.ownerId !== analystMe.id) {
+    assert.equal(foreign.status, 404, "Analist ziet andermans ticketmelding");
+    assert(!JSON.stringify(foreign.data ?? "").includes("sourceAddress"));
+  }
+  const customerDetail = await customer.request(detailPath(withTicket.item));
+  assert.equal(customerDetail.status, 403, "Klant opent interne details");
+  assert(!JSON.stringify(customerDetail.data ?? "").includes("sourceAddress"));
+
+  // T04: bevoegde inzage wordt geaudit, zonder klantinhoud in de audit.
+  const seniorMe = await senior.ok("auth/me");
+  const detailAudit = (await admin.ok("audit")).filter(
+    (row) =>
+      row.action === "Werkvoorraaditem geraadpleegd" &&
+      row.actor === seniorMe.id &&
+      row.target === withTicket.item.id,
+  );
+  assert(detailAudit.length > 0, "Detailinzage niet geaudit");
+  assert(
+    detailAudit.every(
+      (row) => row.organizationId === withTicket.item.organizationId,
+    ),
+  );
+
+  console.log("PASS: US-05 alert- en ticketdetails.");
+}
+
+// ============================================================
 // Regressietests
 // ============================================================
 
@@ -1224,5 +1604,5 @@ await customer.post("auth/logout");
 assert.equal((await customer.request("auth/me")).status, 401);
 
 console.log(
-  "PASS: Sprint 1 regression tests, US-03A API key management, US-45A SOC process roles and US-48A platform audit integrity.",
+  "PASS: Sprint 1 regression tests, US-03A API key management, US-45A SOC process roles, US-48A platform audit integrity, US-04 work queue and US-05 alert and ticket details.",
 );
