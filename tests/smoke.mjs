@@ -1450,6 +1450,86 @@ console.log("PASS: US-48A platform audit integrity.");
   );
 
   console.log("PASS: US-04 werkvoorraad.");
+
+  // ============================================================
+  // US-05 Alert- en ticketdetails
+  // ============================================================
+
+  // T01: originele gegevens en OCSF-velden komen uit de opslag; ontbrekend blijft leeg.
+  const details = await Promise.all(
+    all.items.map((item) => senior.ok(detailPath(item))),
+  );
+  const normalized = details.find((entry) => entry.ocsfFields?.length > 0);
+  assert(normalized, "Geen melding met OCSF-velden in de demo");
+  assert(normalized.original, "Originele gegevens ontbreken");
+  assert.equal(normalized.originalTruncated, false);
+  assert.equal(
+    normalized.sourceIp,
+    normalized.ocsfFields.find((field) => field.path === "src_endpoint.ip")
+      ?.value,
+    "Bron-IP komt niet uit src_endpoint.ip",
+  );
+  assert(
+    JSON.parse(normalized.original).sourceAddress === normalized.sourceIp,
+    "OCSF-velden passen niet bij de originele melding",
+  );
+  assert(
+    details.some((entry) => entry.original && entry.ocsfFields === null),
+    "Geen niet-genormaliseerde melding in de demo",
+  );
+  const bare = details.find((entry) => entry.original === null);
+  assert(bare, "Geen melding zonder originele gegevens in de demo");
+  assert.equal(bare.ocsfFields, null);
+  assert.equal(bare.sourceIp, null);
+
+  // T02: ticketgegevens en samengevoegde historie, oud naar nieuw, met herkomst.
+  const withTicket = details.find((entry) => entry.ticket !== null);
+  assert(withTicket, "Geen melding met ticket in de demo");
+  assert.equal(withTicket.ticket.number, withTicket.item.ticketNumber);
+  assert.equal(withTicket.ticket.status, withTicket.item.ticketStatus);
+  assert(
+    withTicket.history.some((entry) => entry.origin === "Ticket") &&
+      withTicket.history.some((entry) => entry.origin === "Alert"),
+    "Historie van melding en ticket niet samengevoegd",
+  );
+  const merged = withTicket.history.map((entry) => Date.parse(entry.at));
+  assert.deepEqual(
+    merged,
+    [...merged].sort((a, b) => a - b),
+  );
+  assert(
+    details
+      .filter((entry) => entry.ticket === null)
+      .every((entry) => entry.history.every((row) => row.origin === "Alert")),
+    "Tickethistorie bij melding zonder ticket",
+  );
+
+  // T03: verkeerde rol en niet-toegewezen analist krijgen geen gegevens.
+  const foreign = await analyst.request(detailPath(withTicket.item));
+  if (withTicket.item.ownerId !== analystMe.id) {
+    assert.equal(foreign.status, 404, "Analist ziet andermans ticketmelding");
+    assert(!JSON.stringify(foreign.data ?? "").includes("sourceAddress"));
+  }
+  const customerDetail = await customer.request(detailPath(withTicket.item));
+  assert.equal(customerDetail.status, 403, "Klant opent interne details");
+  assert(!JSON.stringify(customerDetail.data ?? "").includes("sourceAddress"));
+
+  // T04: bevoegde inzage wordt geaudit, zonder klantinhoud in de audit.
+  const seniorMe = await senior.ok("auth/me");
+  const detailAudit = (await admin.ok("audit")).filter(
+    (row) =>
+      row.action === "Werkvoorraaditem geraadpleegd" &&
+      row.actor === seniorMe.id &&
+      row.target === withTicket.item.id,
+  );
+  assert(detailAudit.length > 0, "Detailinzage niet geaudit");
+  assert(
+    detailAudit.every(
+      (row) => row.organizationId === withTicket.item.organizationId,
+    ),
+  );
+
+  console.log("PASS: US-05 alert- en ticketdetails.");
 }
 
 // ============================================================
@@ -1477,5 +1557,5 @@ await customer.post("auth/logout");
 assert.equal((await customer.request("auth/me")).status, 401);
 
 console.log(
-  "PASS: Sprint 1 regression tests, US-03A API key management, US-45A SOC process roles, US-48A platform audit integrity and US-04 work queue.",
+  "PASS: Sprint 1 regression tests, US-03A API key management, US-45A SOC process roles, US-48A platform audit integrity, US-04 work queue and US-05 alert and ticket details.",
 );

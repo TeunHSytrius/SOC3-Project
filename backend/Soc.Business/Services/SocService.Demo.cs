@@ -223,6 +223,70 @@ public sealed partial class SocService
         });
         await db.SaveChangesAsync();
     }
+    // US-05: original payload, OCSF fields and ticket history for the detail page, on new and existing demo databases.
+    // Fictitious values only (documentation IP range 203.0.113.0/24, example.test hosts). Some alerts stay without
+    // payload so the "not available" states remain visible.
+    async Task InitializeAlertDetailDemoAsync()
+    {
+        if (!config.GetValue<bool>("Demo:Enabled"))
+        {
+            return;
+        }
+        const string marker = "Alertdetail-demogegevens ingericht v1";
+        if (await db.Audit.AnyAsync(entry => entry.Action == marker))
+        {
+            return;
+        }
+        foreach (var tenant in await db.Tenants.ToListAsync())
+        {
+            await using var tenantDb = factory.Open(tenant);
+            var alerts = await tenantDb.Alerts.OrderBy(alert => alert.Number).ToListAsync();
+            for (var index = 0; index < alerts.Count; index++)
+            {
+                var alert = alerts[index];
+                // Every third alert keeps no payload; every other one with a payload is not normalized yet.
+                if (index % 3 == 2 || !string.IsNullOrEmpty(alert.RawPayload))
+                {
+                    continue;
+                }
+                var ip = $"203.0.113.{10 + index}";
+                alert.RawPayload = JsonSerializer.Serialize(new
+                {
+                    alertName = alert.Title,
+                    product = alert.Source,
+                    sourceAddress = ip,
+                    host = $"werkplek-{index + 1}.example.test",
+                    detectedAt = alert.CreatedAt
+                });
+                if (index % 2 == 0)
+                {
+                    alert.NormalizedPayload = JsonSerializer.Serialize(new Dictionary<string, object>
+                    {
+                        ["class_name"] = "Detection Finding",
+                        ["category_name"] = "Findings",
+                        ["severity"] = alert.Priority?.ToString() ?? "Unknown",
+                        ["time"] = alert.CreatedAt.ToUnixTimeMilliseconds(),
+                        ["src_endpoint"] = new { ip },
+                        ["device"] = new { hostname = $"werkplek-{index + 1}.example.test" },
+                        ["metadata"] = new { product = new { name = alert.Source } }
+                    });
+                }
+            }
+            foreach (var ticket in await tenantDb.Cases.Where(ticket => !ticket.Entries.Any()).ToListAsync())
+            {
+                tenantDb.CaseEvents.AddRange(
+                    new CaseEvent { ScopeId = ticket.ScopeId, CaseId = ticket.Id, At = ticket.CreatedAt, Actor = "SOC-team", Kind = "Status", Text = "Ticket aangemaakt" },
+                    new CaseEvent { ScopeId = ticket.ScopeId, CaseId = ticket.Id, At = ticket.CreatedAt.AddHours(1), Actor = "SOC-team", Kind = "Status", Text = "Onderzoek gestart" });
+            }
+            await tenantDb.SaveChangesAsync();
+        }
+        db.Audit.Add(new()
+        {
+            Actor = "Systeem",
+            Action = marker
+        });
+        await db.SaveChangesAsync();
+    }
     public async Task InitializeAsync()
     {
         if (await db.Tenants.AnyAsync())
@@ -234,6 +298,7 @@ public sealed partial class SocService
             }
             await InitializeTeamAccountsAsync();
             await InitializeWorkQueueDemoAsync();
+            await InitializeAlertDetailDemoAsync();
             return;
         }
         var demoTenants = new List<Tenant>();
@@ -311,5 +376,6 @@ public sealed partial class SocService
         await Log(demoAnalyst, "Demonstratiegegevens aangemaakt");
         await InitializeTeamAccountsAsync();
         await InitializeWorkQueueDemoAsync();
+        await InitializeAlertDetailDemoAsync();
     }
 }
