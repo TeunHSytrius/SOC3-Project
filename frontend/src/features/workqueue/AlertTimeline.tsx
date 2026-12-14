@@ -1,8 +1,12 @@
 import { EmptyState } from '../../components/PageStates';
 import { fmt } from '../../types/domain';
-import { sortHistoryOldestFirst, type WorkQueueHistoryEvent } from './workQueue';
+import {
+  historyOriginLabel,
+  sortHistoryOldestFirst,
+  type WorkQueueHistoryEvent,
+} from './workQueue';
 
-// Migrated from the US-05A demo timeline; now fed by Alert.History from the API.
+// Migrated from the US-05A demo timeline; fed by the merged alert and ticket history (US-05).
 interface AlertTimelineProps {
   history?: WorkQueueHistoryEvent[];
 }
@@ -14,7 +18,7 @@ export default function AlertTimeline({ history }: AlertTimelineProps) {
     return (
       <EmptyState
         title="Nog geen statusgeschiedenis"
-        description="Voor deze melding is nog geen historie vastgelegd."
+        description="Voor deze melding en het gekoppelde ticket is nog geen historie vastgelegd."
       />
     );
   }
@@ -27,7 +31,7 @@ export default function AlertTimeline({ history }: AlertTimelineProps) {
           <span className="timeline-dot" aria-hidden="true" />
           <strong>{event.text}</strong>
           <small>
-            {fmt(event.at)} · {event.actor}
+            {fmt(event.at)} · {event.actor} · {historyOriginLabel(event.origin)}
           </small>
         </div>
       ))}

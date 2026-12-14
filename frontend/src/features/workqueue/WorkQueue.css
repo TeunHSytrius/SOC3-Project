@@ -34,6 +34,32 @@
   font-style: italic;
 }
 
+/* US-05: a dt/dd pair wrapped for keys keeps the two-column grid. */
+.workqueue-detail-row {
+  display: contents;
+}
+
+.workqueue-original {
+  margin-top: 20px;
+}
+
+.workqueue-original summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+
+.workqueue-original pre {
+  max-height: 400px;
+  overflow: auto;
+  margin: 12px 0 0;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  font-size: 0.85rem;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
 .filters.workqueue-filters {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(170px, 1fr));

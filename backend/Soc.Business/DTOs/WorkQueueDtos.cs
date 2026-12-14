@@ -77,10 +77,48 @@ public sealed record WorkQueueDetail
     public string? Classification { get; init; }
     public DateTimeOffset? OccurredAt { get; init; }
     public DateTimeOffset? FirstHandledAt { get; init; }
+    /// <summary>Alert and ticket history merged, oldest first; Origin tells which one.</summary>
     public IReadOnlyList<WorkQueueHistoryEvent> History { get; init; } = [];
+
+    /// <summary>US-05: the payload as received, as plain text. Null when nothing was stored.</summary>
+    public string? Original { get; init; }
+
+    /// <summary>True when Original was cut at <see cref="AlertDetailLimits.MaxOriginalLength"/> characters.</summary>
+    public bool OriginalTruncated { get; init; }
+
+    /// <summary>US-05: present OCSF fields from the normalized payload. Null when not normalized (US-02).</summary>
+    public IReadOnlyList<AlertDetailField>? OcsfFields { get; init; }
+
+    /// <summary>OCSF src_endpoint.ip when present.</summary>
+    public string? SourceIp { get; init; }
+
+    /// <summary>US-05: the linked ticket, with its own values. Null when the alert is not linked.</summary>
+    public WorkQueueTicketDetail? Ticket { get; init; }
 }
 
-public sealed record WorkQueueHistoryEvent(DateTimeOffset At, string Actor, string Text);
+public static class AlertDetailLimits
+{
+    /// <summary>64 KB of text; longer payloads are cut and flagged.</summary>
+    public const int MaxOriginalLength = 64 * 1024;
+}
+
+public sealed record AlertDetailField(string Path, string Value);
+
+public sealed record WorkQueueTicketDetail
+{
+    public Guid Id { get; init; }
+    public string Number { get; init; } = "";
+    public string? Title { get; init; }
+    public string Status { get; init; } = "";
+    public string? Priority { get; init; }
+    public Guid? OwnerId { get; init; }
+    public string? OwnerName { get; init; }
+    public DateTimeOffset? Deadline { get; init; }
+    public string? InvestigationStatus { get; init; }
+}
+
+/// <summary>One history line. Origin is "Alert" or "Ticket".</summary>
+public sealed record WorkQueueHistoryEvent(DateTimeOffset At, string Actor, string Text, string Origin = "Alert");
 
 public sealed record WorkQueuePage
 {

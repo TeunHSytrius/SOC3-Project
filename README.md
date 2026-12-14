@@ -46,13 +46,13 @@ De huidige applicatie is een sprintincrement en geen productieklare SOC-oplossin
 | [US-31](https://trello.com/c/xTqfEn7L) | Applicatiestructuur, navigatie en klantcontext      |
 | [US-36](https://trello.com/c/bdHC7c1e) | Geïntegreerde SQL Server-databasebasis              |
 
-Het dashboard en de pagina Werkvoorraad tonen echte alerts uit `GET /api/v1/workqueue`, met filters, paginering en detailweergave (US-04). Zie [WORKQUEUE.md](docs/WORKQUEUE.md) en, voor de detailvelden uit US-05A, [ALERT_DETAILS.md](docs/ALERT_DETAILS.md).
+Het dashboard en de pagina Werkvoorraad tonen echte alerts uit `GET /api/v1/workqueue`, met filters, paginering en detailweergave (US-04). De detailpagina toont ook het gekoppelde ticket, de originele melding en de OCSF-velden (US-05). Zie [WORKQUEUE.md](docs/WORKQUEUE.md) en [ALERT_DETAILS.md](docs/ALERT_DETAILS.md).
 
 De tabel beschrijft de opgeleverde basisscope. Raadpleeg Trello voor de volledige acceptatiecriteria en vervolgwerkzaamheden.
 
 ### 1.2 Sprint 2 — Actuele stand
 
-Momentopname: **7 december 2026**.
+Momentopname: **14 december 2026**.
 
 | Story                                   | Functionaliteit                                 | Status                                                                        |
 | --------------------------------------- | ----------------------------------------------- | ----------------------------------------------------------------------------- |
@@ -67,7 +67,8 @@ Momentopname: **7 december 2026**.
 | [US-48A](https://trello.com/c/kFbf0NQr) | Auditintegriteit van bestaande beheeracties     | Lokaal getest; [PR #18](https://github.com/TeunHSytrius/SOC3-Project/pull/18) |
 | US-44A                                  | Uitbreiding CI met formatteringscontroles       | [Gemerged #82](https://github.com/TeunHSytrius/SOC3-Project/pull/82)          |
 | US-05A                                  | Uitbreiding alertdetails met optionele historie | [PR #83](https://github.com/TeunHSytrius/SOC3-Project/pull/83)                |
-| US-04                                   | Werkvoorraad met filters, rollen en paginering  | Pull request volgt                                                            |
+| US-04                                   | Werkvoorraad met filters, rollen en paginering  | [Gemerged #86](https://github.com/TeunHSytrius/SOC3-Project/pull/86)          |
+| US-05                                   | Alert- en ticketdetails                         | Pull request volgt                                                            |
 
 `develop` bevat de geïntegreerde ontwikkelversie. `main` bevat de stabiele sprintversie.
 
