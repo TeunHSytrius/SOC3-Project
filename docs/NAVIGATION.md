@@ -16,24 +16,24 @@ Alle navigatie komt uit `frontend/src/app/navigation.ts`:
 | `getNavigation(user)` | De menu-items voor `AppShell` |
 | `canOpenPage(user, page)` | Afscherming in `Workspace.tsx`. Een pagina die niet in het menu staat, wordt niet getoond. |
 
-`canViewDemoAlerts` leest uit hetzelfde contract, zodat het menu, de pagina's en de alerts-demo niet uit elkaar kunnen lopen.
+Het dashboardblok Werkvoorraad gebruikt `canOpenPage(user, 'alerts')`, zodat menu, pagina's en dashboard niet uit elkaar kunnen lopen.
 
 ## 2. Huidige routes per rol
 
-| Rol | Dashboard `/` | Alerts `/alerts` | Klanten `/customers` | Gebruikers & rollen `/users` | Auditlog `/audit` | Foutenlog `/errors` | Account `/account` |
+| Rol | Dashboard `/` | Werkvoorraad `/alerts` | Klanten `/customers` | Gebruikers & rollen `/users` | Auditlog `/audit` | Foutenlog `/errors` | Account `/account` |
 | --- | :-: | :-: | :-: | :-: | :-: | :-: | :-: |
-| Beheerder | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| Beheerder | ✓ | – | ✓ | ✓ | ✓ | ✓ | ✓ |
 | Analist | ✓ | ✓ | – | – | – | – | ✓ |
 | Senior analist | ✓ | ✓ | – | – | – | – | ✓ |
 | Klant | ✓ | – | – | – | – | – | ✓ |
 | Accountmanager | ✓ | – | – | – | – | – | ✓ |
 | Ticket Intake Officer | ✓ | – | – | – | – | – | ✓ |
-| Security Coordinator | ✓ | – | – | – | – | – | ✓ |
+| Security Coordinator | ✓ | ✓ | – | – | – | – | ✓ |
 | System Owner | ✓ | – | – | – | – | – | ✓ |
-| SOC-teamleider | ✓ | – | – | – | – | – | ✓ |
+| SOC-teamleider | ✓ | ✓ | – | – | – | – | ✓ |
 | 2FA nog niet ingesteld (alle rollen) | – | – | – | – | – | – | ✓ |
 
-Alerts toont alleen de demofixtures uit US-04A en US-05A. Dat zijn geen echte tickets.
+Werkvoorraad toont echte records uit `GET /api/v1/workqueue` (US-04). De link volgt precies de rollen die de API toelaat, zie [WORKQUEUE.md](WORKQUEUE.md). De Beheerder is platformbeheerder en heeft geen werkvoorraad.
 
 ## 3. Demonstreren
 
@@ -48,7 +48,7 @@ npm test
 
 1. Log in als `teun@soc.demo` (Beheerder).
 2. Maak onder **Gebruikers & rollen** een `@soc.demo`-account aan met de gewenste rol. In demo-modus is daarvoor geen 2FA nodig.
-3. Log in met dat account en controleer dat alleen Dashboard en Account zichtbaar zijn.
+3. Log in met dat account en controleer de links uit de tabel hierboven. `System Owner` ziet bijvoorbeeld alleen Dashboard en Account, `SOC-teamleider` ook Werkvoorraad.
 
 **Toetsenbord (desktop en tablet).**
 
@@ -63,7 +63,7 @@ De onderstaande routes bestaan **nog niet**. Ze staan daarom niet in `roleNaviga
 | Voorstel route | Doel | Verwachte rollen | Hangt af van |
 | --- | --- | --- | --- |
 | Intake | Nieuwe meldingen beoordelen en als ticket registreren | Ticket Intake Officer | Ticketmodel en intake-endpoints |
-| Werkvoorraad | Toegewezen tickets onderzoeken en bijwerken | Analist, Senior analist | Echte tickets in plaats van demofixtures, toewijzing |
+| Werkvoorraad-acties | Toegewezen tickets onderzoeken en bijwerken vanuit de werkvoorraad (de lijst zelf bestaat sinds US-04) | Analist, Senior analist | Actieformulieren van de proceskaarten, toewijzing |
 | Coördinatie | Tickets toewijzen, prioriteren en escaleren | Security Coordinator, SOC-teamleider | Toewijzings- en escalatierechten |
 | Systeemtickets | Tickets bekijken en opvolgen voor eigen systemen | System Owner | Koppeling tussen systeem en eigenaar, objectautorisatie |
 | Teamoverzicht | Bezetting en voortgang van het SOC-team | SOC-teamleider | Rapportage-endpoints |

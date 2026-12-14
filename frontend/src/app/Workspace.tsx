@@ -13,7 +13,7 @@ import AuditPage from '../features/admin/AuditPage';
 import ErrorLog from '../features/admin/ErrorLog';
 
 import DashboardPage from '../features/dashboard/DashboardPage';
-import DemoAlertsPage from '../features/demo/DemoAlertsPage';
+import WorkQueuePage from '../features/workqueue/WorkQueuePage';
 import AccountPage from '../features/auth/AccountPage';
 import ActionDialog from '../features/shared/ActionDialog';
 
@@ -51,7 +51,7 @@ function WorkspacePage({
       return <DashboardPage {...pageProps} />;
 
     case 'alerts':
-      return <DemoAlertsPage state={state} navigate={actions.navigate} />;
+      return <WorkQueuePage state={state} navigate={actions.navigate} />;
 
     case 'customers':
       return <CustomersPage {...pageProps} />;

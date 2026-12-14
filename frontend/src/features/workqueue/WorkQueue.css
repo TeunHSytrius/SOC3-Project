@@ -1,0 +1,74 @@
+.workqueue-dashboard {
+  margin: 20px 0;
+}
+
+.workqueue-detail {
+  padding: 20px;
+}
+
+.workqueue-detail-status {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 16px;
+}
+
+.workqueue-detail dl {
+  display: grid;
+  grid-template-columns: minmax(120px, 1fr) minmax(0, 3fr);
+  gap: 8px 16px;
+  max-width: 650px;
+  margin: 20px 0 0;
+}
+
+.workqueue-detail dt {
+  color: var(--muted);
+}
+
+.workqueue-detail dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.workqueue-missing {
+  color: var(--muted);
+  font-style: italic;
+}
+
+.filters.workqueue-filters {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(170px, 1fr));
+  align-items: end;
+  gap: 12px;
+}
+
+.workqueue-filters .field {
+  margin-bottom: 0;
+}
+
+.workqueue-filters > button {
+  justify-self: start;
+  min-height: 38px;
+}
+
+/* Announces result changes to screen readers without showing duplicate text. */
+.workqueue-visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+@media (max-width: 600px) {
+  .filters.workqueue-filters {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .workqueue-filters > button {
+    justify-self: stretch;
+  }
+}

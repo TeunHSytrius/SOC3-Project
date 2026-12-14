@@ -46,7 +46,7 @@ De huidige applicatie is een sprintincrement en geen productieklare SOC-oplossin
 | [US-31](https://trello.com/c/xTqfEn7L) | Applicatiestructuur, navigatie en klantcontext      |
 | [US-36](https://trello.com/c/bdHC7c1e) | Geïntegreerde SQL Server-databasebasis              |
 
-Het dashboard bevat een alertoverzicht met zoeken, filters, paginering en detailweergave op voorbeeldgegevens.
+Het dashboard en de pagina Werkvoorraad tonen echte alerts uit `GET /api/v1/workqueue`, met filters, paginering en detailweergave (US-04). Zie [WORKQUEUE.md](docs/WORKQUEUE.md) en, voor de detailvelden uit US-05A, [ALERT_DETAILS.md](docs/ALERT_DETAILS.md).
 
 De tabel beschrijft de opgeleverde basisscope. Raadpleeg Trello voor de volledige acceptatiecriteria en vervolgwerkzaamheden.
 
@@ -67,6 +67,7 @@ Momentopname: **7 december 2026**.
 | [US-48A](https://trello.com/c/kFbf0NQr) | Auditintegriteit van bestaande beheeracties     | Lokaal getest; [PR #18](https://github.com/TeunHSytrius/SOC3-Project/pull/18) |
 | US-44A                                  | Uitbreiding CI met formatteringscontroles       | [Gemerged #82](https://github.com/TeunHSytrius/SOC3-Project/pull/82)          |
 | US-05A                                  | Uitbreiding alertdetails met optionele historie | [PR #83](https://github.com/TeunHSytrius/SOC3-Project/pull/83)                |
+| US-04                                   | Werkvoorraad met filters, rollen en paginering  | Pull request volgt                                                            |
 
 `develop` bevat de geïntegreerde ontwikkelversie. `main` bevat de stabiele sprintversie.
 
@@ -86,7 +87,7 @@ Raadpleeg Trello en GitHub voor de actuele voortgang.
 
 Het huidige platform- en domeinmodel bestaan naast elkaar. De verdere integratie van de operationele domeinentiteiten wordt uitgewerkt binnen US-46.
 
-De operationele alertschermen bevatten nog voorbeeldgegevens. Volledige alert ingest, SLA-bewaking en het operationele SOC-proces zijn vervolgwerk.
+De werkvoorraad leest echte alerts uit de klantschema's; in de demo komen die uit de demo-initialisatie. Alert ingest, SLA-bewaking (US-08) en de actieformulieren van het SOC-proces zijn vervolgwerk.
 
 ---
 
