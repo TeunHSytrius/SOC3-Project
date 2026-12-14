@@ -168,16 +168,35 @@ public sealed class WorkQueueService(
         var row = await Project(alerts).SingleOrDefaultAsync();
         Require(row is not null, "Melding niet gevonden.", 404);
 
+        // US-05: at most one character past the limit is read, so truncation is detectable without loading it all.
         var extra = await alerts
-            .Select(alert => new { alert.Description, alert.Triage, alert.OccurredAt, alert.FirstHandledAt })
+            .Select(alert => new
+            {
+                alert.Description,
+                alert.Triage,
+                alert.OccurredAt,
+                alert.FirstHandledAt,
+                Original = alert.RawPayload.Substring(0, AlertDetailLimits.MaxOriginalLength + 1),
+                alert.NormalizedPayload
+            })
             .SingleAsync();
-        var history = await alerts
+        var alertHistory = await alerts
             .SelectMany(alert => alert.History)
-            .OrderBy(entry => entry.At)
-            .Select(entry => new WorkQueueHistoryEvent(entry.At, entry.Actor, entry.Text))
+            .Select(entry => new WorkQueueHistoryEvent(entry.At, entry.Actor, entry.Text, "Alert"))
             .ToListAsync();
 
         var item = (await WithOwnerNames([ToItem(row!, tenant)])).Single();
+        var ticket = await TicketDetail(tenantDb, row!);
+        var ticketHistory = ticket is null
+            ? []
+            : await tenantDb.CaseEvents.AsNoTracking()
+                .Where(entry => entry.CaseId == ticket.Id)
+                .Select(entry => new WorkQueueHistoryEvent(entry.At, entry.Actor, entry.Text, "Ticket"))
+                .ToListAsync();
+
+        var original = NullIfBlank(extra.Original);
+        var truncated = original is not null && original.Length > AlertDetailLimits.MaxOriginalLength;
+        var ocsf = OcsfFields.Extract(extra.NormalizedPayload);
 
         LogTenant(tenantDb, item.ScopeId, user.Id.ToString(), DetailAuditAction, alertId.ToString());
         await tenantDb.SaveChangesAsync();
@@ -190,7 +209,55 @@ public sealed class WorkQueueService(
             Classification = NullIfBlank(extra.Triage),
             OccurredAt = extra.OccurredAt,
             FirstHandledAt = extra.FirstHandledAt,
-            History = history
+            History = alertHistory.Concat(ticketHistory)
+                .OrderBy(entry => entry.At)
+                .ThenBy(entry => entry.Origin, StringComparer.Ordinal)
+                .ToList(),
+            Original = truncated ? original![..AlertDetailLimits.MaxOriginalLength] : original,
+            OriginalTruncated = truncated,
+            OcsfFields = ocsf,
+            SourceIp = ocsf?.FirstOrDefault(field => field.Path == OcsfFields.SourceIpPath)?.Value,
+            Ticket = ticket
+        };
+    }
+
+    // The ticket's own values; the work queue item keeps showing the leading (effective) values.
+    private async Task<WorkQueueTicketDetail?> TicketDetail(TenantDbContext tenantDb, Row row)
+    {
+        if (row.TicketId is not { } ticketId)
+        {
+            return null;
+        }
+
+        var ticket = await tenantDb.Cases.AsNoTracking()
+            .Where(candidate => candidate.Id == ticketId)
+            .Select(candidate => new
+            {
+                candidate.Id,
+                candidate.Number,
+                candidate.Title,
+                candidate.Status,
+                candidate.Priority,
+                candidate.OwnerId,
+                candidate.Deadline
+            })
+            .SingleAsync();
+
+        var ownerName = ticket.OwnerId is { } ownerId
+            ? await db.Users.Where(user => user.Id == ownerId).Select(user => user.Name).SingleOrDefaultAsync()
+            : null;
+
+        return new WorkQueueTicketDetail
+        {
+            Id = ticket.Id,
+            Number = ticket.Number,
+            Title = NullIfBlank(ticket.Title),
+            Status = ticket.Status.ToString(),
+            Priority = ticket.Priority?.ToString(),
+            OwnerId = ticket.OwnerId,
+            OwnerName = ownerName,
+            Deadline = ticket.Deadline,
+            InvestigationStatus = row.InvestigationStatus?.ToString()
         };
     }
 

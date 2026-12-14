@@ -470,6 +470,194 @@ public sealed class WorkQueueTests
         });
     }
 
+    // US-05-T01: only allowlisted, present OCSF fields; nothing invented.
+    [Fact]
+    public void OcsfFields_ReturnsOnlyPresentAllowlistedFields()
+    {
+        var fields = OcsfFields.Extract("""
+            {
+              "class_name": "Authentication",
+              "severity": 4,
+              "src_endpoint": { "ip": "203.0.113.7", "port": 443 },
+              "dst_endpoint": { "ip": "" },
+              "actor": { "user": { "name": null } },
+              "unmapped": { "secret": "niet tonen" }
+            }
+            """);
+
+        Assert.NotNull(fields);
+        Assert.Equal(
+            [("class_name", "Authentication"), ("severity", "4"), ("src_endpoint.ip", "203.0.113.7")],
+            fields!.Select(field => (field.Path, field.Value)));
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("   ")]
+    [InlineData("geen json")]
+    [InlineData("[1, 2]")]
+    [InlineData("\"tekst\"")]
+    public void OcsfFields_WithoutUsableNormalizedPayload_IsNotNormalized(string? payload)
+    {
+        Assert.Null(OcsfFields.Extract(payload));
+    }
+
+    [Fact]
+    public void OcsfFields_CutsVeryLongValues()
+    {
+        var fields = OcsfFields.Extract($$"""{ "class_name": "{{new string('x', 2000)}}" }""");
+        Assert.Equal(512, Assert.Single(fields!).Value.Length);
+    }
+
+    // US-05-T01: original payload and OCSF fields match what is stored; absent values stay absent.
+    [SqlServerFact]
+    public async Task Detail_ShowsOriginalPayloadAndOcsfFields_OrMarksThemMissing()
+    {
+        await RunAsync(async fixture =>
+        {
+            var north = await fixture.Tenant("Noord");
+            var senior = await fixture.User(SocRoles.SeniorAnalist, north);
+
+            var normalized = NewAlert(north, "A-OCSF", T0, source: "Microsoft Sentinel");
+            normalized.RawPayload = """{"AlertName":"Impossible travel","Ip":"203.0.113.7"}""";
+            normalized.NormalizedPayload = """{"class_name":"Authentication","src_endpoint":{"ip":"203.0.113.7"}}""";
+            normalized.OccurredAt = T0.AddMinutes(-5);
+
+            var bare = NewAlert(north, "A-BARE", T0.AddMinutes(1), source: "");
+            bare.Description = "";
+
+            var broken = NewAlert(north, "A-BROKEN", T0.AddMinutes(2));
+            broken.RawPayload = "<script>alert(1)</script>";
+            broken.NormalizedPayload = "{ niet afgesloten";
+
+            var large = NewAlert(north, "A-LARGE", T0.AddMinutes(3));
+            large.RawPayload = new string('a', AlertDetailLimits.MaxOriginalLength + 10);
+
+            await fixture.Seed(north, db => db.Alerts.AddRange(normalized, bare, broken, large));
+
+            var withOcsf = await fixture.Service.Detail(senior, north.Tenant.Id, normalized.Id);
+            Assert.Equal(normalized.RawPayload, withOcsf.Original);
+            Assert.False(withOcsf.OriginalTruncated);
+            Assert.Equal(
+                [("class_name", "Authentication"), ("src_endpoint.ip", "203.0.113.7")],
+                withOcsf.OcsfFields!.Select(field => (field.Path, field.Value)));
+            Assert.Equal("203.0.113.7", withOcsf.SourceIp);
+            Assert.Equal(("Microsoft Sentinel", "Noord", T0), (withOcsf.Item.Source, withOcsf.Item.OrganizationName, withOcsf.Item.ReceivedAt));
+            Assert.Equal(T0.AddMinutes(-5), withOcsf.OccurredAt);
+
+            var withoutAnything = await fixture.Service.Detail(senior, north.Tenant.Id, bare.Id);
+            Assert.Null(withoutAnything.Original);
+            Assert.Null(withoutAnything.OcsfFields);
+            Assert.Null(withoutAnything.SourceIp);
+            Assert.Null(withoutAnything.Item.Source);
+            Assert.Null(withoutAnything.Description);
+            Assert.Null(withoutAnything.Ticket);
+
+            // Stored text is returned as text, never interpreted; broken JSON is "not normalized", not an error.
+            var invalid = await fixture.Service.Detail(senior, north.Tenant.Id, broken.Id);
+            Assert.Equal("<script>alert(1)</script>", invalid.Original);
+            Assert.Null(invalid.OcsfFields);
+
+            var cut = await fixture.Service.Detail(senior, north.Tenant.Id, large.Id);
+            Assert.True(cut.OriginalTruncated);
+            Assert.Equal(AlertDetailLimits.MaxOriginalLength, cut.Original!.Length);
+        });
+    }
+
+    // US-05-T02: ticket values and the merged alert and ticket history match storage.
+    [SqlServerFact]
+    public async Task Detail_ShowsLinkedTicketAndMergedHistoryOldestFirst()
+    {
+        await RunAsync(async fixture =>
+        {
+            var north = await fixture.Tenant("Noord");
+            var coordinator = await fixture.User(SocRoles.SecurityCoordinator, north);
+            var ticketOwner = await fixture.User(SocRoles.Analist, north);
+
+            var ticket = NewCase(north, ticketOwner.Id, null);
+            ticket.Title = "Verdachte aanmeldingen";
+            ticket.Priority = PriorityLevel.Urgent;
+            ticket.Status = TicketStatus.UnderInvestigation;
+            ticket.Deadline = T0.AddHours(4);
+
+            var alert = NewAlert(north, "A-1", T0, AlertStatus.Escalated, PriorityLevel.Low, ticket: ticket);
+            alert.Triage = "ConfirmedIncident";
+            alert.History =
+            [
+                new AlertEvent { AlertId = alert.Id, At = T0, Actor = "Systeem", Text = "Melding ontvangen" },
+                new AlertEvent { AlertId = alert.Id, At = T0.AddMinutes(20), Actor = "Analist", Text = "Geëscaleerd" }
+            ];
+
+            await fixture.Seed(north, db =>
+            {
+                db.Cases.Add(ticket);
+                db.Alerts.Add(alert);
+                db.CaseEvents.AddRange(
+                    new CaseEvent { ScopeId = north.ScopeId, CaseId = ticket.Id, At = T0.AddMinutes(30), Actor = "Coordinator", Kind = "Status", Text = "Ticket aangemaakt" },
+                    new CaseEvent { ScopeId = north.ScopeId, CaseId = ticket.Id, At = T0.AddMinutes(10), Actor = "Coordinator", Kind = "Note", Text = "Voorbereid" });
+            });
+
+            var detail = await fixture.Service.Detail(coordinator, north.Tenant.Id, alert.Id);
+
+            Assert.Equal("ConfirmedIncident", detail.Classification);
+            Assert.Equal(("Urgent", "Escalated", T0.AddHours(4)), (detail.Item.Priority, detail.Item.Status, detail.Item.Deadline!.Value));
+            Assert.Equal((ticketOwner.Name, "Ticket"), (detail.Item.OwnerName, detail.Item.ResponsibleFor));
+
+            var linked = Assert.IsType<WorkQueueTicketDetail>(detail.Ticket);
+            Assert.Equal(
+                (ticket.Id, ticket.Number, "Verdachte aanmeldingen", "UnderInvestigation", "Urgent", ticketOwner.Name, T0.AddHours(4)),
+                (linked.Id, linked.Number, linked.Title, linked.Status, linked.Priority, linked.OwnerName, linked.Deadline!.Value));
+            Assert.Null(linked.InvestigationStatus);
+
+            Assert.Equal(
+                [("Melding ontvangen", "Alert"), ("Voorbereid", "Ticket"), ("Geëscaleerd", "Alert"), ("Ticket aangemaakt", "Ticket")],
+                detail.History.Select(entry => (entry.Text, entry.Origin)));
+        });
+    }
+
+    // US-05-T03 and T04: wrong role, unassigned user and another customer get nothing and leave no read audit.
+    [SqlServerFact]
+    public async Task Detail_UnauthorizedOrUnknown_RevealsNothingAndIsNotAudited()
+    {
+        await RunAsync(async fixture =>
+        {
+            var north = await fixture.Tenant("Noord");
+            var south = await fixture.Tenant("Zuid");
+            var owner = await fixture.User(SocRoles.Analist, north);
+            var otherAnalyst = await fixture.User(SocRoles.Analist, north);
+            var southLead = await fixture.User(SocRoles.SocTeamleider, south);
+            var intake = await fixture.User(SocRoles.TicketIntakeOfficer, north);
+            var customer = await fixture.User(SocRoles.Klant, north);
+
+            var alert = NewAlert(north, "A-1", T0, owner: owner.Id);
+            alert.RawPayload = """{"geheim":"alleen voor bevoegden"}""";
+            await fixture.Seed(north, db => db.Alerts.Add(alert));
+
+            async Task<int> Denied(AppUser user, Guid organization, Guid id) =>
+                (await Assert.ThrowsAsync<SocException>(() => fixture.Service.Detail(user, organization, id))).Status;
+
+            Assert.Equal(403, await Denied(intake, north.Tenant.Id, alert.Id));
+            Assert.Equal(403, await Denied(customer, north.Tenant.Id, alert.Id));
+            Assert.Equal(404, await Denied(otherAnalyst, north.Tenant.Id, alert.Id));
+            Assert.Equal(404, await Denied(southLead, north.Tenant.Id, alert.Id));
+            Assert.Equal(404, await Denied(southLead, south.Tenant.Id, alert.Id));
+            Assert.Equal(404, await Denied(owner, north.Tenant.Id, Guid.NewGuid()));
+
+            Assert.False(await fixture.Platform.Audit.AsNoTracking().AnyAsync(row => row.Action == "Werkvoorraaditem geraadpleegd"));
+            await using (var northDb = fixture.Factory.Open(north.Tenant))
+            {
+                Assert.False(await northDb.Audit.AsNoTracking().AnyAsync(row => row.Action == "Werkvoorraaditem geraadpleegd"));
+            }
+
+            // The owner does get the detail, and that read is audited exactly once.
+            Assert.Equal(alert.RawPayload, (await fixture.Service.Detail(owner, north.Tenant.Id, alert.Id)).Original);
+            var audit = await fixture.Platform.Audit.AsNoTracking()
+                .SingleAsync(row => row.Action == "Werkvoorraaditem geraadpleegd");
+            Assert.Equal((owner.Id.ToString(), alert.Id.ToString()), (audit.Actor, audit.Target));
+        });
+    }
+
     [SqlServerFact]
     public async Task QueryOverAllCustomers_IsAuditedPerCustomerAndScope()
     {
