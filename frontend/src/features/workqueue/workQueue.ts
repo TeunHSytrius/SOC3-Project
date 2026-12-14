@@ -48,11 +48,34 @@ export interface WorkQueueItem {
 
 export type WorkQueueResponsibleFor = 'Alert' | 'Ticket' | 'Investigation';
 
+export type WorkQueueHistoryOrigin = 'Alert' | 'Ticket';
+
 // Same shape as the backend AlertEvent (At, Actor, Text); prepared in US-05A.
+// US-05 adds the origin: alert and ticket history arrive merged.
 export interface WorkQueueHistoryEvent {
   at: string;
   actor: string;
   text: string;
+  origin?: WorkQueueHistoryOrigin;
+}
+
+/** One present OCSF field from the normalized payload (US-02 normalizes). */
+export interface OcsfField {
+  path: string;
+  value: string;
+}
+
+/** The linked ticket with its own values (US-05). */
+export interface WorkQueueTicketDetail {
+  id: string;
+  number: string;
+  title: string | null;
+  status: string;
+  priority: WorkQueuePriority | null;
+  ownerId: string | null;
+  ownerName: string | null;
+  deadline: string | null;
+  investigationStatus: string | null;
 }
 
 export interface WorkQueueDetail {
@@ -62,6 +85,13 @@ export interface WorkQueueDetail {
   occurredAt: string | null;
   firstHandledAt: string | null;
   history: WorkQueueHistoryEvent[];
+  /** The payload as received, as plain text; null when nothing was stored. */
+  original: string | null;
+  originalTruncated: boolean;
+  /** Null when the alert is not (validly) normalized. */
+  ocsfFields: OcsfField[] | null;
+  sourceIp: string | null;
+  ticket: WorkQueueTicketDetail | null;
 }
 
 export interface WorkQueuePage {
@@ -244,4 +274,42 @@ export function ticketStatusLabel(status: string | null): string | null {
 
 export function investigationStatusLabel(status: string | null): string | null {
   return status === null ? null : (investigationStatusLabels[status] ?? status);
+}
+
+const historyOriginLabels: Record<WorkQueueHistoryOrigin, string> = {
+  Alert: 'Melding',
+  Ticket: 'Ticket',
+};
+
+// History from before US-05 has no origin and belongs to the alert.
+export function historyOriginLabel(origin: WorkQueueHistoryOrigin | undefined): string {
+  return historyOriginLabels[origin ?? 'Alert'] ?? origin ?? 'Melding';
+}
+
+const ocsfFieldLabels: Record<string, string> = {
+  class_name: 'Klasse',
+  category_name: 'Categorie',
+  activity_name: 'Activiteit',
+  severity: 'Ernst',
+  time: 'Tijdstip',
+  'src_endpoint.ip': 'Bron-IP',
+  'src_endpoint.hostname': 'Bron-host',
+  'dst_endpoint.ip': 'Doel-IP',
+  'dst_endpoint.hostname': 'Doel-host',
+  'device.hostname': 'Apparaat',
+  'actor.user.name': 'Gebruiker',
+  'metadata.product.name': 'Product',
+  'metadata.product.vendor_name': 'Leverancier',
+};
+
+// Unknown paths are shown as the raw OCSF path rather than hidden.
+export function ocsfFieldLabel(path: string): string {
+  return ocsfFieldLabels[path] ?? path;
+}
+
+/** After this long a load is reported as slow, without giving up. */
+export const SLOW_LOAD_MS = 5000;
+
+export function detailLoadingLabel(slow: boolean): string {
+  return slow ? 'Het laden duurt langer dan verwacht. Even geduld...' : 'Melding laden...';
 }

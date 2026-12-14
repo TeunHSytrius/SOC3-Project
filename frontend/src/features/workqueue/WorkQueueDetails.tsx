@@ -3,6 +3,7 @@ import { fmt } from '../../types/domain';
 import AlertTimeline from './AlertTimeline';
 import {
   investigationStatusLabel,
+  ocsfFieldLabel,
   priorityKind,
   priorityLabel,
   responsibleLabel,
@@ -10,6 +11,7 @@ import {
   statusLabel,
   ticketStatusLabel,
   type WorkQueueDetail,
+  type WorkQueueTicketDetail,
 } from './workQueue';
 
 interface WorkQueueDetailsProps {
@@ -20,6 +22,76 @@ interface WorkQueueDetailsProps {
 // Missing values are shown as missing, never filled in (US-05A).
 function Value({ value }: { value: string | null | undefined }) {
   return value ? <>{value}</> : <span className="workqueue-missing">Nog niet beschikbaar</span>;
+}
+
+function TicketPanel({ ticket }: { ticket: WorkQueueTicketDetail }) {
+  return (
+    <Panel title="Ticket" sub={ticket.number}>
+      <div className="workqueue-detail">
+        <div className="workqueue-detail-status">
+          <Badge value={priorityLabel(ticket.priority)} kind={priorityKind(ticket.priority)} />
+          <Badge value={ticketStatusLabel(ticket.status) ?? ticket.status} />
+        </div>
+        <dl>
+          <dt>Titel</dt>
+          <dd>
+            <Value value={ticket.title} />
+          </dd>
+          <dt>Eigenaar</dt>
+          <dd>
+            <Value value={ticket.ownerName} />
+          </dd>
+          <dt>Deadline</dt>
+          <dd>
+            <Value value={ticket.deadline && fmt(ticket.deadline)} />
+          </dd>
+          <dt>Onderzoek</dt>
+          <dd>
+            <Value value={investigationStatusLabel(ticket.investigationStatus)} />
+          </dd>
+        </dl>
+      </div>
+    </Panel>
+  );
+}
+
+function OriginalPanel({ detail }: { detail: WorkQueueDetail }) {
+  return (
+    <Panel title="Originele gegevens" sub="Zoals ontvangen van de bron">
+      <div className="workqueue-detail">
+        {detail.ocsfFields ? (
+          detail.ocsfFields.length > 0 ? (
+            <dl aria-label="OCSF-velden">
+              {detail.ocsfFields.map((field) => (
+                <div key={field.path} className="workqueue-detail-row">
+                  <dt title={field.path}>{ocsfFieldLabel(field.path)}</dt>
+                  <dd>{field.value}</dd>
+                </div>
+              ))}
+            </dl>
+          ) : (
+            <p className="workqueue-missing">Geen bekende OCSF-velden aanwezig</p>
+          )
+        ) : (
+          <p className="workqueue-missing">Nog niet genormaliseerd</p>
+        )}
+        {detail.original ? (
+          <details className="workqueue-original">
+            <summary>Originele melding tonen</summary>
+            {detail.originalTruncated && (
+              <p role="note" className="workqueue-missing">
+                Ingekort: alleen de eerste 64 KB wordt getoond.
+              </p>
+            )}
+            {/* Rendered as text: React escapes the payload, so nothing in it is executed. */}
+            <pre>{detail.original}</pre>
+          </details>
+        ) : (
+          <p className="workqueue-missing">Geen originele melding opgeslagen</p>
+        )}
+      </div>
+    </Panel>
+  );
 }
 
 export default function WorkQueueDetails({ detail, onBack }: WorkQueueDetailsProps) {
@@ -54,8 +126,8 @@ export default function WorkQueueDetails({ detail, onBack }: WorkQueueDetailsPro
             </dd>
             <dt>Bron-IP</dt>
             <dd>
-              {/* Comes from the normalized payload (US-02); no column of its own. */}
-              <Value value={null} />
+              {/* OCSF src_endpoint.ip from the normalized payload (US-02). */}
+              <Value value={detail.sourceIp} />
             </dd>
             <dt>Classificatie</dt>
             <dd>
@@ -95,7 +167,9 @@ export default function WorkQueueDetails({ detail, onBack }: WorkQueueDetailsPro
           </dl>
         </div>
       </Panel>
-      <Panel title="Statusgeschiedenis">
+      {detail.ticket && <TicketPanel ticket={detail.ticket} />}
+      <OriginalPanel detail={detail} />
+      <Panel title="Statusgeschiedenis" sub="Melding en ticket">
         <AlertTimeline history={detail.history} />
       </Panel>
     </div>
