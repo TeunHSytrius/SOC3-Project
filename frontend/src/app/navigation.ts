@@ -6,6 +6,7 @@ export type NavigationKey =
   | 'alerts'
   | 'customers'
   | 'users'
+  | 'keys'
   | 'audit'
   | 'errors'
   | 'account';
@@ -15,19 +16,21 @@ export const navigationItems: Readonly<Record<NavigationKey, NavigationItem>> = 
   alerts: { label: 'Werkvoorraad', href: '/alerts' },
   customers: { label: 'Klanten', href: '/customers' },
   users: { label: 'Gebruikers & rollen', href: '/users' },
+  keys: { label: 'API-sleutels', href: '/keys' },
   audit: { label: 'Auditlog', href: '/audit' },
   errors: { label: 'Foutenlog', href: '/errors' },
   account: { label: 'Account', href: '/account' },
 };
 
 const basic: readonly NavigationKey[] = ['dashboard', 'account'];
+
 // Werkvoorraad volgt WorkQueueService.ViewFor in de backend (docs/WORKQUEUE.md).
 const workQueue: readonly NavigationKey[] = ['dashboard', 'alerts', 'account'];
 
 // Alleen links naar schermen die al bestaan. Procesrollen krijgen pas meer
 // links zodra hun schermen en rechten bestaan (zie docs/ROLES.md).
 export const roleNavigation: Readonly<Record<Role, readonly NavigationKey[]>> = {
-  Beheerder: ['dashboard', 'customers', 'users', 'audit', 'errors', 'account'],
+  Beheerder: ['dashboard', 'customers', 'users', 'keys', 'audit', 'errors', 'account'],
   Analist: workQueue,
   'Senior analist': workQueue,
   Klant: basic,

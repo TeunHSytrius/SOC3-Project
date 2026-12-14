@@ -6,6 +6,9 @@ using Soc.Business.Services;
 namespace Soc.Api.Controllers;
 
 [Authorize, ApiController, Route("api/v1/keys")]
+[ResponseCache(
+    NoStore = true,
+    Location = ResponseCacheLocation.None)]
 public sealed class KeysController(
     SocService platform,
     ApiKeyService apiKeys) : ControllerBase
@@ -17,6 +20,15 @@ public sealed class KeysController(
         var keys = await apiKeys.GetApiKeysAsync(currentUser);
 
         return Ok(keys);
+    }
+
+    [HttpGet("scopes")]
+    public async Task<IActionResult> GetScopes()
+    {
+        var currentUser = await platform.UserAsync(User);
+        var scopes = await apiKeys.GetApiKeyScopesAsync(currentUser);
+
+        return Ok(scopes);
     }
 
     [HttpGet("{id:guid}")]

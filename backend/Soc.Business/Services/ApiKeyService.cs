@@ -112,6 +112,24 @@ public sealed class ApiKeyService(
                 "API-sleutel niet gevonden.");
     }
 
+    public async Task<List<ApiKeyScopeResponse>> GetApiKeyScopesAsync(
+        AppUser user)
+    {
+        EnsureAdministrator(user);
+
+        return await db.Scopes
+            .AsNoTracking()
+            .OrderBy(scope => scope.Name)
+            .ThenBy(scope => scope.Id)
+            .Select(scope => new ApiKeyScopeResponse
+            {
+                Id = scope.Id,
+                TenantId = scope.TenantId,
+                Name = scope.Name
+            })
+            .ToListAsync();
+    }
+
     public async Task RevokeApiKeyAsync(
         AppUser user,
         Guid id)
