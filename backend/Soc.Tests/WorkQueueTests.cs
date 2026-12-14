@@ -579,6 +579,7 @@ public sealed class WorkQueueTests
             ticket.Title = "Verdachte aanmeldingen";
             ticket.Priority = PriorityLevel.Urgent;
             ticket.Status = TicketStatus.UnderInvestigation;
+            ticket.CreatedAt = T0;
             ticket.Deadline = T0.AddHours(4);
 
             var alert = NewAlert(north, "A-1", T0, AlertStatus.Escalated, PriorityLevel.Low, ticket: ticket);
