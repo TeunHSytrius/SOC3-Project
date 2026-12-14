@@ -1,4 +1,4 @@
-# Alertdetails: van US-05A naar API (US-04, overdracht naar US-05)
+# Alertdetails: van US-05A naar API (US-04) en echte detailpagina (US-05)
 
 Dit document volgt op `DEMO_ALERT_DETAILS.md` uit US-05A. Het beschrijft welke detailvelden nu uit de API komen, welke onderdelen van US-05A zijn hergebruikt, en wat er voor US-05 openstaat. Het is bedoeld voor wie US-05 oppakt.
 
@@ -43,6 +43,38 @@ Nog niet getoond, maar beschikbaar: `firstHandledAt` (TO §4.2, §9.1). Voor lat
 3. **Classificatie.** De backend slaat `Triage` als vrije tekst op, het TO beschrijft een enum (`FalsePositive`, `ExpectedActivity`, `Investigate`, `ConfirmedIncident`). De demo gebruikt die enumnamen als tekst.
 4. **Twee alertmodellen.** Naast `Entities.Alert` (tenantschema) bestaat `Domain.Entities.Alert` (domain-schema). Dit document gaat uit van het tenantmodel; de integratie volgt in US-46 (PR #85).
 5. **Eén detailvoorziening.** US-05 kan het detailendpoint uit US-04 uitbreiden in plaats van een tweede te bouwen, bijvoorbeeld met tickets of onderzoeken als eigen detail, observables en wijzigacties. De objectautorisatie (`404` voor onbekend en onbevoegd) blijft dan op één plek.
+
+## 5. Aanpak US-05
+
+US-04 leverde het detailendpoint, de objectautorisatie (`404` voor onbekend en onbevoegd), de leesaudit en de tijdlijn. US-05 bouwt daarop voort en maakt geen tweede detailvoorziening of eigen autorisatie (afbakening op de kaart).
+
+### 5.1 Wat er nog ontbreekt per acceptatiecriterium
+
+| AC | Al aanwezig (US-04) | Nog te doen in US-05 |
+| --- | --- | --- |
+| AC01 | Bron, ontvangsttijd, klant, omschrijving; ontbrekend = "Nog niet beschikbaar" | Originele alertgegevens (`RawPayload`) en aanwezige OCSF-velden uit `NormalizedPayload`; Bron-IP uit `src_endpoint.ip` |
+| AC02 | Classificatie, prioriteit, eigenaar, deadline, status, alerthistorie | Ticketgegevens (titel, status, prioriteit, eigenaar, deadline) en tickethistorie (`CaseEvent`) in dezelfde tijdlijn |
+| AC03 | Zelfde zichtbaarheid als de lijst: klant, scope en leidende verantwoordelijke | Negatieve tests per variant uit T03; aansluiten op de centrale rechten van US-45 zodra die op develop staan |
+| AC04 | Leesaudit (platform en tenant), `404` voor onbekend ID | Geen audit bij geweigerde of onbekende verzoeken aantonen; laad-, fout- en traag-toestanden in de frontend testen |
+
+### 5.2 Ontwerpkeuzes
+
+1. **Eén endpoint.** `GET /api/v1/workqueue/{organizationId}/{alertId}` wordt uitgebreid (open punt 5). De toegangsregel blijft op één plek (`WorkQueueService.Visible`).
+2. **Originele gegevens.** De API geeft `RawPayload` als tekst terug, met een maximum van 64 KB en een vlag `originalTruncated`. De frontend toont het als platte tekst in een inklapbaar blok. React escapet de inhoud, dus er wordt geen HTML uit de payload uitgevoerd (OWASP A03).
+3. **OCSF-velden.** De backend leest `NormalizedPayload` en geeft alleen een vaste lijst velden terug die echt aanwezig zijn (bijvoorbeeld `class_name`, `severity`, `time`, `src_endpoint.ip`, `dst_endpoint.ip`, `device.hostname`, `metadata.product.name`). Geen genormaliseerde payload of ongeldige JSON betekent: "Nog niet genormaliseerd" en geen fout. De normalisatie zelf valt onder US-02.
+4. **Ticket.** Als de melding aan een ticket gekoppeld is, komt er een ticketblok bij. De tickethistorie wordt met de alerthistorie samengevoegd tot één tijdlijn (oudste eerst), met per regel de herkomst (melding of ticket).
+5. **Niets verzinnen.** Lege velden blijven leeg en worden getoond als "Nog niet beschikbaar". SLA-status blijft leeg tot US-08.
+
+### 5.3 Stappen
+
+1. Backend: DTO uitbreiden (originele gegevens, OCSF-velden, ticket, tickethistorie) met SQL-integratietests voor T01, T02 en T03.
+2. Backend: tests dat onbekende en onbevoegde verzoeken geen gegevens en geen leesaudit opleveren (T03, T04).
+3. Frontend: detailpagina uitbreiden met de bestaande componenten (`Panel`, `Badge`, `AlertTimeline`); laad-, fout-, `404`- en traag-toestanden met unit-tests.
+4. Smoke-test en Playwright-screenshots als testbewijs; dit document, `WORKQUEUE.md` en de README bijwerken.
+
+### 5.4 Open punten
+
+De open punten 1 tot en met 3 hierboven (statussen, prioriteitsteksten, classificatie) blijven staan. US-05 toont de opgeslagen waarden en neemt geen besluit over de lijsten.
 
 ## 4. Testen
 
