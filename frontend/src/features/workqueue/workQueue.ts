@@ -307,6 +307,13 @@ export function ocsfFieldLabel(path: string): string {
   return ocsfFieldLabels[path] ?? path;
 }
 
+// OCSF `time` is epoch milliseconds; shown as a date. Other values are shown as stored.
+export function ocsfTimestamp(path: string, value: string): string | null {
+  if (path !== 'time' || !/^\d{10,13}$/.test(value)) return null;
+  const date = new Date(Number(value));
+  return Number.isNaN(date.getTime()) ? null : date.toISOString();
+}
+
 /** After this long a load is reported as slow, without giving up. */
 export const SLOW_LOAD_MS = 5000;
 

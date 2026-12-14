@@ -4,6 +4,7 @@ import AlertTimeline from './AlertTimeline';
 import {
   investigationStatusLabel,
   ocsfFieldLabel,
+  ocsfTimestamp,
   priorityKind,
   priorityLabel,
   responsibleLabel,
@@ -22,6 +23,11 @@ interface WorkQueueDetailsProps {
 // Missing values are shown as missing, never filled in (US-05A).
 function Value({ value }: { value: string | null | undefined }) {
   return value ? <>{value}</> : <span className="workqueue-missing">Nog niet beschikbaar</span>;
+}
+
+function ocsfValue(path: string, value: string): string {
+  const timestamp = ocsfTimestamp(path, value);
+  return timestamp ? fmt(timestamp) : value;
 }
 
 function TicketPanel({ ticket }: { ticket: WorkQueueTicketDetail }) {
@@ -65,7 +71,7 @@ function OriginalPanel({ detail }: { detail: WorkQueueDetail }) {
               {detail.ocsfFields.map((field) => (
                 <div key={field.path} className="workqueue-detail-row">
                   <dt title={field.path}>{ocsfFieldLabel(field.path)}</dt>
-                  <dd>{field.value}</dd>
+                  <dd>{ocsfValue(field.path, field.value)}</dd>
                 </div>
               ))}
             </dl>

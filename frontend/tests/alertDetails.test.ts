@@ -6,6 +6,7 @@ import {
   historyOriginLabel,
   investigationStatusLabel,
   ocsfFieldLabel,
+  ocsfTimestamp,
   isBeyondResultWindow,
   pageCount,
   parseSelection,
@@ -141,6 +142,12 @@ describe('US-05 alert and ticket details', () => {
     assert.equal(ocsfFieldLabel('src_endpoint.ip'), 'Bron-IP');
     assert.equal(ocsfFieldLabel('class_name'), 'Klasse');
     assert.equal(ocsfFieldLabel('unmapped.vendor_field'), 'unmapped.vendor_field');
+  });
+
+  test('shows the OCSF epoch time as a date and leaves other values alone', () => {
+    assert.equal(ocsfTimestamp('time', '1795525200000'), '2026-11-24T13:00:00.000Z');
+    assert.equal(ocsfTimestamp('time', 'gisteren'), null);
+    assert.equal(ocsfTimestamp('severity', '1795525200000'), null);
   });
 
   test('reports a slow load after the threshold instead of failing', () => {
