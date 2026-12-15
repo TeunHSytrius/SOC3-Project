@@ -156,9 +156,12 @@ Het klantfilter is de klantkeuze in de kop van de app (`state.org`). De selectie
 
 ## 8. Compatibiliteit met bestaande databases
 
-De werkvoorraad gebruikt het workflowmodel van US-46B, waaronder `Investigations`. Getest is met verse databases (CI en lokaal).
+De werkvoorraad gebruikt het workflowmodel van US-46B, waaronder `Investigations`. US-04 bouwt daar bewust geen eigen migratie voor; bestaande klantschema's worden bijgewerkt door de US-46-integratie (PR #85).
 
-Bestaande, gevulde klantschema's krijgen die tabel pas met de US-46-integratie (PR #85). Na de merge daarvan moet de werkvoorraad opnieuw worden getest op een bestaande database. US-04 bouwt daar bewust geen eigen migratie voor.
+Getest op 15 december 2026, op `develop` met #85 en #88:
+
+- **Verse database:** CI en lokaal.
+- **Bestaande, gevulde database:** een kopie van een lokale demodatabase van vóór #85 (drie klanten met werkvoorraad-, ticket- en auditgegevens). De app werkte de database bij het opstarten bij. Daarna slaagden de smoke-test (US-04 en US-05), `tests/audit.sql` en de Playwright-controle van de laad-, lege en fouttoestanden.
 
 ## 9. Tests
 
@@ -175,8 +178,19 @@ Bestaande, gevulde klantschema's krijgen die tabel pas met de US-46-integratie (
   - paginering over twee klanten;
   - ontbrekende waarden;
   - detail met geschiedenis;
-  - audit per klant en scope, met het aantal resultaten per klant.
+  - audit per klant en scope, met het aantal resultaten per klant;
+  - de rechtenmatrix uit TO §8.2: voor alle negen rollen worden lijst en detail over twee klanten vergeleken met een directe query op de opslag (`RightsMatrix_ListAndDetailMatchDirectQuery_ForEveryRoleOverTwoCustomers`).
 
-`tests/smoke.mjs`, secties "US-04 Werkvoorraad" en "US-05 Alert- en ticketdetails", controleert hetzelfde tegen de echte API, inclusief het detailendpoint.
+`tests/smoke.mjs`, secties "US-04 Werkvoorraad" en "US-05 Alert- en ticketdetails", controleert hetzelfde tegen de echte API, inclusief het detailendpoint en de procesrollen (Security Coordinator, Ticket Intake Officer, System Owner).
 
 Frontend: `tests/workQueue.test.ts`, `tests/alertDetails.test.ts` (gemigreerd uit US-05A) en `tests/navigation.test.ts`.
+
+### 9.1 Testbewijs per test-ID
+
+| Test | Bewijs | Resultaat |
+| --- | --- | --- |
+| US-04-T01 | `MissingValues_AreNotInvented_AndOwnerNameIsResolved` en de overige lijsttests; smoke "US-04 Werkvoorraad" | Geslaagd voor klant, titel, bron, status, prioriteit en verantwoordelijke. **SLA-status geblokkeerd:** volgens TO §9.1 en bijlage A en de kaart van US-08 levert US-08 de SLA-berekening en -indicator. Tot dan blijft `slaStatus` `null` en toont de lijst "Nog niet beschikbaar". De vergelijking met de US-08-indicator volgt bij de integratie van US-08. |
+| US-04-T02 | Filtertests in `WorkQueueTests`; smoke | Geslaagd |
+| US-04-T03 | `RightsMatrix_ListAndDetailMatchDirectQuery_ForEveryRoleOverTwoCustomers`, `Transfer_FormerResponsiblesLoseAccess…`, `ScopesWithinOneCustomer…`; smoke (procesrollen) | Geslaagd volgens TO §8.2 |
+| US-04-T04 | Sorteer- en pagineringstests; smoke | Geslaagd |
+| US-04-T05 | Playwright: trage, lege en falende response, detailroute en terug, ongeldige periode | Geslaagd (verse en bestaande database) |
