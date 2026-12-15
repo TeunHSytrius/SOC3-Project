@@ -199,6 +199,17 @@ describe('rolgebonden navigatie', () => {
     assert.ok(!hrefs(user).includes('/keys'));
   });
 
+  test('API-sleutelbeheer volgt de platformtoewijzing bij een afwijkend rollabel', () => {
+    const user = fixture('Accountmanager');
+    user.permissions!.managePlatform = true;
+    assert.equal(canOpenPage(user, 'keys'), true);
+
+    user.role = 'Beheerder';
+    user.permissions!.managePlatform = false;
+    assert.equal(canOpenPage(user, 'keys'), false);
+    assert.equal(hrefs(user).includes('/keys'), false);
+  });
+
   test('een onbekende rol of ontbrekende gebruiker kan geen sleutels beheren', () => {
     assert.equal(canOpenPage(fixture('Onbekend'), 'keys'), false);
     assert.equal(canOpenPage(null, 'keys'), false);

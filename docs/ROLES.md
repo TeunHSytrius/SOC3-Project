@@ -95,7 +95,9 @@ US-48 kan een via `SocService.UserAsync` gecontroleerde gebruiker combineren met
 
 Voor US-04 is `ScopePermission.ViewWorkQueue` beschikbaar via dezelfde matrix. `GET /api/v1/me/access/{tenantId}/{scopeId}/work-queue` geeft `204` bij toestemming, `403` als de rol of vereiste 2FA ontbreekt en `404` zonder toegang tot de scope. Een niet-ingelogde gebruiker krijgt `401`. `auth/me` levert `permissions.workQueueScopes` voor de UI. Daarmee zijn de toegangscontrole en navigatie zelfstandig te testen.
 
-Alle roltoewijzingen staan in gedeelde tabellen in dezelfde SQL Server-database. De overstap van bestaande operationele klantschema's naar gedeelde domeintabellen valt onder US-46. US-04 gebruikt het rechtencontract voor de werkvoorraad zodra de operationele query beschikbaar is.
+Alle roltoewijzingen staan in gedeelde platformtabellen in dezelfde SQL Server-database. US-46 is geïntegreerd. Het opgeleverde upgrade- en importpad schrijft operationele alerts, tickets en onderzoeken naar bestaande klantschema's binnen die database. Het platform koppelt de scope aan de tenant en het importsregister bewaart beide ID's. Dit is de feitelijke repositoryarchitectuur. Het FO/TO-uitgangspunt van gedeelde operationele tabellen met `TenantId` per record wijkt hiervan af.
+
+De operationele werkvoorraad gebruikt het actuele rollenbeleid voor lijst en detail. API-sleutelbeheer gebruikt de actuele platformtoewijzing, inclusief de directe endpoints en de scopekeuze.
 
 ## 6. Geautomatiseerde acceptatietests
 

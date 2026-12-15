@@ -335,7 +335,7 @@ Binnen het bestaande sleutelbeheer kan een ingetrokken sleutel niet opnieuw word
 
 De sleutelbeheerendpoints gebruiken de bestaande sessiegebaseerde authenticatie.
 
-Alleen actieve gebruikers met de rol Beheerder en de vereiste beveiligingsvoorwaarden mogen sleutels beheren.
+Alleen actieve gebruikers met een geldige platformtoewijzing en de vereiste beveiligingsvoorwaarden mogen sleutels beheren. Het oude rollabel is geen autorisatiebron. Intrekking werkt ook in een bestaande sessie.
 
 De frontend beperkt de navigatieroute `/keys` tot deze gebruikers.
 

@@ -86,7 +86,7 @@ API-sleutelbeheer is beschikbaar via:
 
 De navigatieroute heeft het label API-sleutels.
 
-Uitsluitend de rol Beheerder heeft toegang tot deze pagina, voor zover de gebruiker voldoet aan de bestaande authenticatie- en 2FA-voorwaarden.
+De route vereist een actieve platformtoewijzing en naleving van de bestaande authenticatie- en 2FA-voorwaarden. De frontend leest die bevoegdheid uit `permissions.managePlatform`.
 
 Het beheerscherm ondersteunt:
 
