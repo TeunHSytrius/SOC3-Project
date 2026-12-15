@@ -93,11 +93,11 @@ Dezelfde regel bepaalt de rest van de inhoud zodra een ticket gekoppeld is (data
 - Na het koppelen telt de oorspronkelijke alert-eigenaar niet meer als verantwoordelijke.
 - **Tickets zonder alert staan niet in de werkvoorraad.** Volgens US-46B mag een ticket tijdelijk zonder alert bestaan, zodat intake het kan opslaan vóór de koppeling. Zulke tickets horen bij de intake (Ticket Intake Officer), niet bij de werkvoorraad. Dit is vastgelegd in de test `TicketsWithoutAlert_StayInIntakeAndAreNotListed`.
 
-**Status:** deze verdeling volgt het datacontract van US-46B. Het team moet nog bevestigen dat ze aansluit op de SOC-workflow in het TO.
+**Status:** vastgelegd in TO §5.4 (Werkvoorraad), goedgekeurd door het team. De vraag of de opdrachtgever bevestigt dat de case of het onderzoek bepaalt wie verantwoordelijk is, staat als open punt in FO §10.
 
 ## 3. Rol- en objecttoegang
 
-De rolregel staat op één plek: `WorkQueueService.ViewFor(role)`. De navigatie in de frontend volgt dezelfde rollen.
+De rolregel staat op één plek: `WorkQueueService.ViewFor(role)`. De navigatie in de frontend volgt dezelfde rollen. De verdeling is de regel "Werkvoorraad bekijken" uit TO §8.2.
 
 | Rol | Werkvoorraad |
 | --- | --- |
@@ -105,9 +105,9 @@ De rolregel staat op één plek: `WorkQueueService.ViewFor(role)`. De navigatie 
 | `Senior analist`, `Security Coordinator`, `SOC-teamleider` | Alle alerts in de toegewezen klanten en scopes. |
 | `Beheerder`, `Klant`, `Accountmanager`, `Ticket Intake Officer`, `System Owner` | Geen toegang (`403`). |
 
-**Status:** deze verdeling is een voorstel tot de rechtenmatrix van US-45 is bevestigd. Een rol zonder regel krijgt geen toegang (*deny by default*).
+**Status:** goedgekeurd in TO §8.2 (rollen en rechten) en FO §9 AC-02. Een rol zonder regel krijgt geen toegang (*deny by default*). Verandert de rechtenmatrix later via US-45, dan past alleen `ViewFor` aan.
 
-- **Overdracht:** toegang volgt alleen de huidige leidende toewijzing. Wordt een alert aan een ticket gekoppeld, het ticket overgedragen of een onderzoeksverantwoordelijke aangewezen, dan verliest de vorige verantwoordelijke de toegang, ook tot het detail. Een ticketeigenaar ziet het werk dus niet meer zolang een onderzoek een eigenaar heeft. Of de ticketeigenaar toegang moet houden, is een keuze voor de rechtenmatrix van US-45; de regel staat op één plek en is dan eenvoudig aan te passen.
+- **Overdracht:** toegang volgt alleen de huidige leidende toewijzing. Wordt een alert aan een ticket gekoppeld, het ticket overgedragen of een onderzoeksverantwoordelijke aangewezen, dan verliest de vorige verantwoordelijke de toegang, ook tot het detail. Een ticketeigenaar ziet het werk dus niet meer zolang een onderzoek een eigenaar heeft. Dit volgt TO §5.4 en §8.2: een Analyst ziet alleen werk waarvoor hij of zij nu verantwoordelijk is.
 - **Klant en scope:** de query loopt alleen over actieve klanten en de scopes waaraan de gebruiker via `RoleAssignment` gekoppeld is. Iedere klant heeft een eigen databaseschema. Ook binnen één klant ziet een gebruiker geen andere scope.
 - **Alleen-lezen:** er is geen vrije zelftoewijzing en geen automatische FIFO-toewijzing.
 
