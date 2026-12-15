@@ -7,7 +7,7 @@ using Soc.Data.Entities;
 
 namespace Soc.Data.Context;
 
-public sealed class TenantDbFactory(string connectionString)
+public sealed partial class TenantDbFactory(string connectionString)
 {
     public TenantDbContext Open(Tenant tenant)
     {
@@ -19,11 +19,8 @@ public sealed class TenantDbFactory(string connectionString)
         return new TenantDbContext(options, tenant.SchemaName);
     }
 
-    // Additive upgrade for existing local demo schemas; production requires separate reviewed deployment.
-    public async Task UpgradeDemoAsync(Tenant tenant)
+    private static async Task ApplyLegacySchemaUpgradesAsync(TenantDbContext db)
     {
-        await using var db = Open(tenant);
-
         var schema = db.Schema;
         var alerts = $"[{schema}].[Alerts]";
         var cases = $"[{schema}].[Cases]";
@@ -66,11 +63,7 @@ public sealed class TenantDbFactory(string connectionString)
                 EXEC(N'CREATE UNIQUE INDEX [IX_Alerts_SourceIntegrationId_ExternalEventId] ON {alerts} ([SourceIntegrationId],[ExternalEventId]) WHERE [SourceIntegrationId] IS NOT NULL AND [ExternalEventId] IS NOT NULL');
             """;
 
-        await using var transaction = await db.Database.BeginTransactionAsync();
-
         await db.Database.ExecuteSqlRawAsync(sql);
-
-        await transaction.CommitAsync();
     }
 
     // Platform and tenant schemas share one SQL Server database.

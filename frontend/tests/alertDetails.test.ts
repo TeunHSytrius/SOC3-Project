@@ -1,7 +1,12 @@
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
 import {
+  SLOW_LOAD_MS,
+  detailLoadingLabel,
+  historyOriginLabel,
   investigationStatusLabel,
+  ocsfFieldLabel,
+  ocsfTimestamp,
   isBeyondResultWindow,
   pageCount,
   parseSelection,
@@ -89,5 +94,65 @@ describe('weergave van verantwoordelijkheid en procesvelden', () => {
     assert.equal(ticketStatusLabel(null), null);
     assert.equal(investigationStatusLabel('InProgress'), 'Bezig');
     assert.equal(investigationStatusLabel(null), null);
+  });
+});
+
+// US-05: merged alert and ticket history, OCSF labels and the slow loading state.
+describe('US-05 alert and ticket details', () => {
+  test('keeps the merged alert and ticket history oldest first with its origin', () => {
+    const history = [
+      {
+        at: '2026-12-01T08:30:00.000Z',
+        actor: 'Coordinator',
+        text: 'Ticket aangemaakt',
+        origin: 'Ticket' as const,
+      },
+      {
+        at: '2026-12-01T08:00:00.000Z',
+        actor: 'Systeem',
+        text: 'Melding ontvangen',
+        origin: 'Alert' as const,
+      },
+      {
+        at: '2026-12-01T08:10:00.000Z',
+        actor: 'Coordinator',
+        text: 'Voorbereid',
+        origin: 'Ticket' as const,
+      },
+    ];
+
+    assert.deepEqual(
+      sortHistoryOldestFirst(history).map((event) => [
+        event.text,
+        historyOriginLabel(event.origin),
+      ]),
+      [
+        ['Melding ontvangen', 'Melding'],
+        ['Voorbereid', 'Ticket'],
+        ['Ticket aangemaakt', 'Ticket'],
+      ],
+    );
+  });
+
+  test('treats history without an origin as alert history', () => {
+    assert.equal(historyOriginLabel(undefined), 'Melding');
+  });
+
+  test('labels known OCSF fields and shows unknown paths as they are', () => {
+    assert.equal(ocsfFieldLabel('src_endpoint.ip'), 'Bron-IP');
+    assert.equal(ocsfFieldLabel('class_name'), 'Klasse');
+    assert.equal(ocsfFieldLabel('unmapped.vendor_field'), 'unmapped.vendor_field');
+  });
+
+  test('shows the OCSF epoch time as a date and leaves other values alone', () => {
+    assert.equal(ocsfTimestamp('time', '1795525200000'), '2026-11-24T13:00:00.000Z');
+    assert.equal(ocsfTimestamp('time', 'gisteren'), null);
+    assert.equal(ocsfTimestamp('severity', '1795525200000'), null);
+  });
+
+  test('reports a slow load after the threshold instead of failing', () => {
+    assert.ok(SLOW_LOAD_MS > 0);
+    assert.equal(detailLoadingLabel(false), 'Melding laden...');
+    assert.match(detailLoadingLabel(true), /langer dan verwacht/);
   });
 });
