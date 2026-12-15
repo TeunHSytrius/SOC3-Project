@@ -1436,6 +1436,66 @@ console.log("PASS: US-48A platform audit integrity.");
   );
   assert.equal((await queue(lead, `?organizationId=${delta.id}`)).status, 403);
 
+  // US-04-T03: rechtenmatrix uit TO §8.2 tegen de echte API.
+  const processUser = async (role, organizationIds) => {
+    const email = `werkvoorraad-${role.replace(/\W+/g, "-").toLowerCase()}-${unique}@soc.demo`;
+    await admin.post("users", {
+      name: `Werkvoorraad ${role}`,
+      email,
+      password: "TestAccount2026!",
+      role,
+      organizationIds,
+    });
+    const client = new Client();
+    await client.post("auth/login", {
+      username: email,
+      password: "TestAccount2026!",
+    });
+    return client;
+  };
+
+  // Security Coordinator ziet precies het werk van de toegewezen klanten.
+  const coordinator = await processUser("Security Coordinator", [
+    north.id,
+    delta.id,
+  ]);
+  const coordinatorQueue = await ok(coordinator, "?pageSize=100");
+  const allowed = new Set([north.id, delta.id]);
+  assert(coordinatorQueue.totalCount > 0, "Coordinator ziet geen werk");
+  assert(
+    coordinatorQueue.items.every((item) => allowed.has(item.organizationId)),
+    "Coordinator ziet een niet-toegewezen klant",
+  );
+  assert.deepEqual(
+    coordinatorQueue.items.map((item) => item.id).sort(),
+    all.items
+      .filter((item) => allowed.has(item.organizationId))
+      .map((item) => item.id)
+      .sort(),
+    "Coordinator ziet niet hetzelfde werk als de senior analist voor dezelfde klanten",
+  );
+  const otherCustomer = all.items.find(
+    (item) => !allowed.has(item.organizationId),
+  );
+  if (otherCustomer) {
+    assert.equal(
+      (await coordinator.request(detailPath(otherCustomer))).status,
+      404,
+      "Coordinator opent detail van een niet-toegewezen klant",
+    );
+  }
+
+  // Ticket Intake Officer en System Owner hebben geen werkvoorraad (TO §8.2).
+  for (const role of ["Ticket Intake Officer", "System Owner"]) {
+    const client = await processUser(role, [north.id]);
+    assert.equal((await queue(client)).status, 403, `${role}: lijst`);
+    assert.equal(
+      (await client.request(detailPath(all.items[0]))).status,
+      403,
+      `${role}: detail`,
+    );
+  }
+
   // Raadplegen wordt geaudit zonder klantinhoud.
   const leadMe = await lead.ok("auth/me");
   const queueAudit = (await admin.ok("audit")).filter(
