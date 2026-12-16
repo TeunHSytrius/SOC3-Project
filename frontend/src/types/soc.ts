@@ -29,9 +29,19 @@ export interface AuditRow {
   id: string;
   createdAt: string;
   actor: string;
+  actorType?: string | null;
   action: string;
   organizationId: string | null;
   target: string | null;
+  scopeId?: string | null;
+  result?: string | null;
+}
+export interface AuditPageResponse {
+  items: AuditRow[];
+  page: number;
+  pageSize: number;
+  total: number;
+  pageCount: number;
 }
 export interface ApiErrorEntry {
   at: string;

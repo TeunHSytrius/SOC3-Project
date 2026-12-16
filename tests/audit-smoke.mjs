@@ -1,6 +1,18 @@
 import assert from "node:assert/strict";
 import { createHmac } from "node:crypto";
 
+async function auditItems(admin) {
+  const first = await admin.ok("audit?page=1&pageSize=100&sort=oldest");
+  const items = [...first.items];
+  for (let page = 2; page <= first.pageCount; page += 1) {
+    const response = await admin.ok(
+      `audit?page=${page}&pageSize=100&sort=oldest`,
+    );
+    items.push(...response.items);
+  }
+  return items;
+}
+
 async function assertAuditAction(
   admin,
   actorId,
@@ -8,7 +20,7 @@ async function assertAuditAction(
   target,
   expectedTenantIds,
 ) {
-  const audit = await admin.ok("audit");
+  const audit = await auditItems(admin);
 
   const records = audit.filter(
     (entry) => entry.action === action && entry.target === target,
@@ -36,7 +48,7 @@ async function assertAuditAction(
 }
 
 export async function auditSnapshot(admin, targetIds) {
-  const audit = await admin.ok("audit");
+  const audit = await auditItems(admin);
 
   const records = audit.filter((entry) => targetIds.includes(entry.target));
 
@@ -46,7 +58,7 @@ export async function auditSnapshot(admin, targetIds) {
 }
 
 export async function assertAuditPreserved(admin, previousRecords) {
-  const currentRecords = await admin.ok("audit");
+  const currentRecords = await auditItems(admin);
 
   const recordsById = new Map(
     currentRecords.map((record) => [record.id, record]),
@@ -180,7 +192,7 @@ export async function verifyTwoFactorAudit(admin, client, user) {
   assert.equal(currentUser.id, user.id);
   assert.equal(currentUser.twoFactorEnabled, true);
 
-  const audit = await admin.ok("audit");
+  const audit = await auditItems(admin);
 
   const entries = audit.filter(
     (entry) => entry.actor === user.id && entry.action === "2FA geactiveerd",
@@ -211,7 +223,7 @@ export async function verifyAuditAuthorization(
   assert.equal((await customer.request("audit")).status, 403);
   assert.equal((await guest.request("audit")).status, 401);
 
-  const before = await admin.ok("audit");
+  const before = await auditItems(admin);
 
   assert(before.length > 0);
 
@@ -242,13 +254,15 @@ export async function verifyAuditAuthorization(
     }
   }
 
-  const after = await admin.ok("audit");
+  const after = await auditItems(admin);
 
   const sortById = (left, right) => left.id.localeCompare(right.id);
+  const mutationRecords = (records) =>
+    records.filter((record) => record.action !== "Auditlog geraadpleegd");
 
   assert.deepEqual(
-    [...after].sort(sortById),
-    [...before].sort(sortById),
+    [...mutationRecords(after)].sort(sortById),
+    [...mutationRecords(before)].sort(sortById),
     "Forbidden API requests modified platform audit",
   );
 
@@ -323,7 +337,7 @@ export async function verifyManagementAudit({
     [null],
   );
 
-  assertNoSecrets(await admin.ok("audit"), [
+  assertNoSecrets(await auditItems(admin), [
     "TestAccount2026!",
     "NewAccount2026!",
     "AuditUnassigned2026!",

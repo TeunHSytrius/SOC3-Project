@@ -1,4 +1,4 @@
-import type { AuditRow } from '../../types/soc';
+import type { AuditRow, Organization } from '../../types/soc';
 import { localDate } from '../../utils/date';
 
 export type AuditSortOrder = 'newest' | 'oldest';
@@ -7,14 +7,13 @@ export interface AuditFilterValues {
   actor: string;
   action: string;
   customer: string;
+  result: string;
   startDate: string;
   endDate: string;
   sortOrder: AuditSortOrder;
 }
 
 export interface AuditFilterOptions {
-  actors: string[];
-  actions: string[];
   customers: { id: string; name: string }[];
 }
 
@@ -22,35 +21,39 @@ export const DEFAULT_AUDIT_FILTERS: AuditFilterValues = {
   actor: '',
   action: '',
   customer: '',
+  result: '',
   startDate: '',
   endDate: '',
   sortOrder: 'newest',
 };
 
+export function buildAuditQueryParams(
+  search: string,
+  filters: AuditFilterValues,
+  page: number,
+  pageSize: number,
+): URLSearchParams {
+  const params = new URLSearchParams();
+  params.set('page', String(page));
+  params.set('pageSize', String(pageSize));
+  params.set('sort', filters.sortOrder);
+  if (search.trim()) params.set('search', search.trim());
+  if (filters.actor.trim()) params.set('actor', filters.actor.trim());
+  if (filters.action.trim()) params.set('action', filters.action.trim());
+  if (filters.customer) params.set('organization', filters.customer);
+  if (filters.result) params.set('result', filters.result);
+  if (filters.startDate) params.set('startDate', filters.startDate);
+  if (filters.endDate) params.set('endDate', filters.endDate);
+  return params;
+}
+
 export function getAuditFilterOptions(
-  entries: AuditRow[],
-  customerName: (id: string) => string,
+  organizations: Pick<Organization, 'id' | 'name'>[],
 ): AuditFilterOptions {
-  const actors = [...new Set(entries.map((entry) => entry.actor))].sort((a, b) =>
-    a.localeCompare(b, 'nl'),
-  );
-
-  const actions = [...new Set(entries.map((entry) => entry.action))].sort((a, b) =>
-    a.localeCompare(b, 'nl'),
-  );
-
-  const customers = [
-    ...new Set(
-      entries.map((entry) => entry.organizationId).filter((id): id is string => id !== null),
-    ),
-  ]
-    .map((id) => ({
-      id,
-      name: customerName(id),
-    }))
+  const customers = organizations
+    .map(({ id, name }) => ({ id, name }))
     .sort((a, b) => a.name.localeCompare(b.name, 'nl'));
-
-  return { actors, actions, customers };
+  return { customers };
 }
 
 export function filterAuditEntries(
@@ -85,6 +88,8 @@ export function filterAuditEntries(
           ? entry.organizationId === null
           : entry.organizationId === filters.customer);
 
+      const matchesResult = !filters.result || (entry.result || 'unknown') === filters.result;
+
       const date = localDate(entry.createdAt);
 
       const matchesStartDate = !filters.startDate || date >= filters.startDate;
@@ -96,6 +101,7 @@ export function filterAuditEntries(
         matchesActor &&
         matchesAction &&
         matchesCustomer &&
+        matchesResult &&
         matchesStartDate &&
         matchesEndDate
       );

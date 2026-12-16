@@ -8,6 +8,33 @@ namespace Soc.Api.Controllers;
 public sealed class AdministrationController(SocService service, AdministrationService administrationService) : ControllerBase
 {
     [HttpGet("audit")]
-    public async Task<IActionResult> Audit() =>
-        Ok(await administrationService.Audit(await service.UserAsync(User)));
+    public async Task<IActionResult> Audit(
+        [FromQuery] string? search,
+        [FromQuery] string? actor,
+        [FromQuery] string? organization,
+        [FromQuery] string? action,
+        [FromQuery] string? result,
+        [FromQuery] string? startDate,
+        [FromQuery] string? endDate,
+        [FromQuery] string? sort = "newest",
+        [FromQuery] int page = 1,
+        [FromQuery] int pageSize = 15)
+    {
+        var user = await service.UserAsync(User);
+        var response = await administrationService.Audit(
+            user,
+            search,
+            actor,
+            organization,
+            action,
+            result,
+            startDate,
+            endDate,
+            sort,
+            page,
+            pageSize);
+
+        await service.Log(user, "Auditlog geraadpleegd");
+        return Ok(response);
+    }
 }

@@ -31,33 +31,23 @@ export default function AuditFilters({
       </label>
 
       <label className="field">
-        <span>Gebruiker</span>
-        <select
+        <span>Gebruiker / systeemactor</span>
+        <input
+          type="search"
+          placeholder="Actor"
           value={filters.actor}
           onChange={(event) => onFiltersChange({ actor: event.target.value })}
-        >
-          <option value="">Alle gebruikers</option>
-          {options.actors.map((actor) => (
-            <option key={actor} value={actor}>
-              {actor}
-            </option>
-          ))}
-        </select>
+        />
       </label>
 
       <label className="field">
         <span>Actie</span>
-        <select
+        <input
+          type="search"
+          placeholder="Actie"
           value={filters.action}
           onChange={(event) => onFiltersChange({ action: event.target.value })}
-        >
-          <option value="">Alle acties</option>
-          {options.actions.map((action) => (
-            <option key={action} value={action}>
-              {action}
-            </option>
-          ))}
-        </select>
+        />
       </label>
 
       <label className="field">
@@ -73,6 +63,19 @@ export default function AuditFilters({
             </option>
           ))}
           <option value="no-customer">Geen klantcontext</option>
+        </select>
+      </label>
+
+      <label className="field">
+        <span>Resultaat</span>
+        <select
+          value={filters.result}
+          onChange={(event) => onFiltersChange({ result: event.target.value })}
+        >
+          <option value="">Alle resultaten</option>
+          <option value="unknown">Resultaat onbekend</option>
+          <option value="success">Geslaagd</option>
+          <option value="denied">Geweigerd</option>
         </select>
       </label>
 

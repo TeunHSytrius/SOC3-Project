@@ -713,7 +713,44 @@ De bestaande route voor platformaudit is:
 GET /api/v1/audit
 ```
 
-Uitsluitend bevoegde beheerders mogen de platformaudit uitlezen.
+Uitsluitend bevoegde beheerders mogen de platformaudit uitlezen. Dit blijft de
+bestaande autorisatie-integratie tot US-45 het afzonderlijke `CanReadAudit`-
+contract beschikbaar maakt; een algemeen beheerderslabel mag niet als nieuw
+autorisatiemodel worden ontworpen.
+
+Het endpoint ondersteunt server-side filters en paginering:
+
+- `search`, `actor`, `organization`, `action`, `result`
+- `startDate`, `endDate` in `yyyy-MM-dd`
+- `sort=newest|oldest`
+- `page` (beginnend bij 1) en `pageSize` (1-100)
+
+De einddatum is exclusief: een einddatum wordt vertaald naar 00:00 UTC op de
+volgende dag, zodat alle UTC-auditrecords van de gekozen kalenderdag worden
+meegenomen. De response bevat `items`, `page`, `pageSize`, `total` en
+`pageCount`. Records met nog niet ondersteunde historische velden gebruiken
+`null` voor onbekende gegevens en `unknown` voor een onbekend resultaat.
+Er wordt geen resultaat, actor, klant of object verzonnen.
+
+Een succesvolle auditlijstaanvraag registreert precies één leeshandeling via
+de bestaande centrale auditregistratie. Het lezen zelf is dus afzonderlijk
+herleidbaar en veroorzaakt geen recursieve lijstaanroep. Het concrete
+productiebewaarbeleid en eventuele ISO-eisen zijn nog niet vastgelegd en mogen
+niet uit deze story worden afgeleid. In de repository is geen bewaartermijn,
+archiefbeleid of automatische auditverwijdering vastgesteld; US-27 voegt geen
+verwijderprocedure toe. De opdrachtgever moet vóór productie de termijn,
+archiefbeheer, toegangsverantwoordelijkheid en eventuele ISO-/hostingafspraken
+bevestigen.
+
+US-27 geautomatiseerde dekking:
+
+| Testbestand | Dekking |
+|---|---|
+| `backend/Soc.Tests/AuditQueryTests.cs` | Ongeldige pagina's, resultaatwaarden, sortering en datums |
+| `backend/Soc.Tests/AuditSqlServerTests.cs` | SQL Server-filters, gecombineerde zoekopdracht, UTC-grenzen, sortering, gelijke tijdstippen en paginering |
+| `backend/Soc.Tests/AuditApiIntegrationTests.cs` | HTTP-autorisatie, responsecontract, read-only routes, auditinzage en fail-closed logging |
+| `frontend/tests/auditFilters.test.ts` | API-queryparameters en historische onbekende resultaten |
+| `frontend/tests/auditPageModel.test.ts` | Laad-, succes-, lege, gefilterde lege, fout-, retry- en stale-response-toestanden |
 
 Er zijn geen publieke API-endpoints voor het rechtstreeks aanmaken, wijzigen of verwijderen van auditregistraties.
 

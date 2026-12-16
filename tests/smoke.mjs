@@ -13,6 +13,18 @@ import {
 
 const base = process.env.SOC_URL || "http://localhost:8081";
 
+async function auditItems(client) {
+  const first = await client.ok("audit?page=1&pageSize=100&sort=oldest");
+  const items = [...first.items];
+  for (let page = 2; page <= first.pageCount; page += 1) {
+    const response = await client.ok(
+      `audit?page=${page}&pageSize=100&sort=oldest`,
+    );
+    items.push(...response.items);
+  }
+  return items;
+}
+
 class Client {
   cookies = new Map();
 
@@ -316,7 +328,7 @@ await admin.ok(`users/${created.id}`, {
 });
 
 assert(
-  (await admin.ok("audit")).some(
+  (await auditItems(admin)).some(
     (entry) =>
       entry.action === "Gebruikersaccount gewijzigd" &&
       entry.target === created.id,
@@ -630,7 +642,7 @@ assert(!(await admin.ok("users")).some((user) => user.id === removable.id));
 assert.equal((await removedSession.request("auth/me")).status, 401);
 
 assert(
-  (await admin.ok("audit")).some(
+  (await auditItems(admin)).some(
     (entry) =>
       entry.action === "Gebruiker verwijderd" && entry.target === removable.id,
   ),
@@ -1133,7 +1145,7 @@ try {
 
   // Ondanks meerdere intrekkingsverzoeken mag slechts
   // één intrekkingsaudit ontstaan.
-  const audit = await admin.ok("audit");
+  const audit = await auditItems(admin);
 
   const creationEntries = audit.filter(
     (entry) =>
@@ -1438,7 +1450,7 @@ console.log("PASS: US-48A platform audit integrity.");
 
   // Raadplegen wordt geaudit zonder klantinhoud.
   const leadMe = await lead.ok("auth/me");
-  const queueAudit = (await admin.ok("audit")).filter(
+  const queueAudit = (await auditItems(admin)).filter(
     (row) =>
       row.action === "Werkvoorraad geraadpleegd" && row.actor === leadMe.id,
   );
@@ -1516,7 +1528,7 @@ console.log("PASS: US-48A platform audit integrity.");
 
   // T04: bevoegde inzage wordt geaudit, zonder klantinhoud in de audit.
   const seniorMe = await senior.ok("auth/me");
-  const detailAudit = (await admin.ok("audit")).filter(
+  const detailAudit = (await auditItems(admin)).filter(
     (row) =>
       row.action === "Werkvoorraaditem geraadpleegd" &&
       row.actor === seniorMe.id &&
