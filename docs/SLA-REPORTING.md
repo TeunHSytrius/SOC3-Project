@@ -19,9 +19,10 @@ een meting met een gezamenlijk peilmoment.
   lege meetgroep blijven percentage en gemiddelde leeg.
 - Oude uitkomsten behouden de versie van hun oorspronkelijke beoordeling.
   De versie van actueel beleid komt uit US-39.
+- Extra SLA-export is alleen onderdeel van de oplevering na een
+  expliciete afspraak.
 
 `SlaReportTests` gebruikt een vooraf berekende dataset met periodegrenzen,
 verschillende beleidsversies, bestaande overschrijdingen, open metingen en
-verboden organisatie- en scopecombinaties. De koppeling aan de toegangslaag,
-het dashboard en de bevestiging over extra export horen bij de
-acceptatie van US-09.
+verboden organisatie- en scopecombinaties. De koppeling aan de toegangslaag
+en het dashboard horen bij de acceptatie van US-09.
