@@ -19,6 +19,11 @@ var importDomain = args is ["import-domain", _];
 var bindingFile = args is ["plan-domain-import" or "import-domain", var path] ? path : null;
 var builder = WebApplication.CreateBuilder(adoptBaseline || upgradeTenantSchemas || recoverInvestigation || bindingFile is not null ? [] : args);
 var connection = builder.Configuration.GetConnectionString("Soc") ?? throw new InvalidOperationException("ConnectionStrings:Soc ontbreekt.");
+var demo = builder.Configuration.GetValue<bool>("Demo:Enabled");
+if (!demo || !builder.Environment.IsDevelopment())
+{
+    TransportSecurity.RequireEncryptedDatabaseConnection(connection);
+}
 if (adoptBaseline)
 {
     var options = new DbContextOptionsBuilder<SocDbContext>().UseSqlServer(connection).Options;
@@ -81,13 +86,16 @@ if (upgradeTenantSchemas || recoverInvestigation)
     return;
 }
 
-var demo = builder.Configuration.GetValue<bool>("Demo:Enabled");
 var forwardedHeaders = TransportSecurity.Configure(builder, demo);
-builder.Services.AddDataProtection().SetApplicationName("SOC3");
+var dataProtection = builder.Services.AddDataProtection().SetApplicationName("SOC3");
 if (builder.Configuration["DataProtection:KeyPath"] is string keyPath)
 {
-    builder.Services.AddDataProtection()
-        .PersistKeysToFileSystem(new DirectoryInfo(keyPath));
+    dataProtection.PersistKeysToFileSystem(new DirectoryInfo(keyPath));
+}
+using var keyEncryptionCertificate = DataProtectionKeyCertificate.Load(builder.Configuration);
+if (keyEncryptionCertificate is not null)
+{
+    dataProtection.ProtectKeysWithCertificate(keyEncryptionCertificate);
 }
 builder.Services.AddAntiforgery(options =>
 {
@@ -279,7 +287,9 @@ if (demo)
         }
         catch (Exception ex)
         {
-            app.Logger.LogError(ex, "SOC-demo initialisatie mislukt. Controleer SQL-configuratie en bestaande schema's. Verwijder geen volumes om de fout te maskeren.");
+            app.Logger.LogError(
+                "SOC-demo initialisatie mislukt ({ExceptionType}, SQL-code {SqlCode}). Controleer SQL-configuratie en bestaande schema's. Verwijder geen volumes om de fout te maskeren.",
+                ex.GetType().Name, (ex as Microsoft.Data.SqlClient.SqlException)?.Number);
             throw;
         }
     }

@@ -1,3 +1,4 @@
+using Microsoft.Data.SqlClient;
 using System.Net;
 using System.Security.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
@@ -13,6 +14,24 @@ internal static class TransportSecurity
     private const string ContentSecurityPolicy =
         "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; " +
         "connect-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'self'";
+
+    public static void RequireEncryptedDatabaseConnection(string connectionString)
+    {
+        SqlConnectionStringBuilder settings;
+        try
+        {
+            settings = new SqlConnectionStringBuilder(connectionString);
+        }
+        catch (ArgumentException)
+        {
+            throw new InvalidOperationException("ConnectionStrings:Soc is ongeldig.");
+        }
+
+        if (settings.Encrypt == SqlConnectionEncryptOption.Optional)
+        {
+            throw new InvalidOperationException("ConnectionStrings:Soc moet buiten de demo SQL-versleuteling vereisen (Encrypt=True of Strict).");
+        }
+    }
 
     public static ForwardedHeadersOptions? Configure(WebApplicationBuilder builder, bool demo)
     {
