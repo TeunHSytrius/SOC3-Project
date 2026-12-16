@@ -160,10 +160,14 @@ export default function WorkQueueDetails({
             <dd>
               <Value value={item.deadline && fmt(item.deadline)} />
             </dd>
-            <dt>SLA-status</dt>
-            <dd>
-              <Value value={item.slaStatus} />
-            </dd>
+            {!detail.sla && (
+              <>
+                <dt>SLA-status</dt>
+                <dd>
+                  <Value value={item.slaStatus} />
+                </dd>
+              </>
+            )}
             <dt>Ticket</dt>
             <dd>
               <Value

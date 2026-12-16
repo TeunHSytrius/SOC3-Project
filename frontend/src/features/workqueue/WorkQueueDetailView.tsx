@@ -8,6 +8,7 @@ import { SLOW_LOAD_MS, detailLoadingLabel, parseSelection } from './workQueue';
 interface WorkQueueDetailViewProps {
   selected: string;
   mayAssign: boolean;
+  refreshQueue: () => void;
   onBack: () => void;
 }
 
@@ -32,6 +33,7 @@ function useSlow(loading: boolean): boolean {
 export default function WorkQueueDetailView({
   selected,
   mayAssign,
+  refreshQueue,
   onBack,
 }: WorkQueueDetailViewProps) {
   const selection = parseSelection(selected);
@@ -44,7 +46,10 @@ export default function WorkQueueDetailView({
         detail={state.data}
         onBack={onBack}
         mayAssign={mayAssign}
-        onAssigned={retry}
+        onAssigned={() => {
+          retry();
+          refreshQueue();
+        }}
       />
     );
   }
