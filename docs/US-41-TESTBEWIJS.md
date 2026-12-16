@@ -6,15 +6,17 @@
 | --- | --- | --- |
 | Identity-wachtwoord | Identity bewaart de wachtwoordhash in de gebruikerstabel. | De SQL Server-test leest de hash terug en verifieert het juiste en een onjuist synthetisch wachtwoord via Identity. |
 | Identity-authenticatorsleutel | `ProtectedUserStore` versleutelt de waarde met ASP.NET Core Data Protection. | De SQL Server-test controleert de opgeslagen waarde en leest de sleutel terug via Identity. |
-| Sleutelmateriaal voor Data Protection | De installatiehandleiding beschrijft de persistente sleutelmap en toegangsrechten van het serviceaccount. | Controleer de inrichting van de sleutelmap en back-up in de gekozen deployment. |
-| Ruwe en genormaliseerde alertpayloads, onderzoekstekst en bewijsstukken | Deze opslaglocaties vragen classificatie per veld en beoordeling van de toegangs- en opslagvereisten. | Leg met het team vast welke opslaggebieden gevoelige gegevens bevatten en toets daarna opslag en bevoegd teruglezen. |
+| Sleutelmateriaal voor Data Protection | De persistente sleutelmap kan nieuwe sleutels beschermen met een RSA-certificaat dat buiten Git wordt aangeleverd. | `ConfiguredCertificateEncryptsPersistedKeysAndAllowsRestart` leest het sleutelbestand en verifieert herstel na herstart. |
+| `Alert.RawPayload`, `Alert.NormalizedPayload`, IP-adressen en observables | Vertrouwelijke klantgegevens. Payloads kunnen identificerende informatie en door bronnen meegestuurde secrets bevatten. | Scherm toegang af met de bestaande tenant- en scopebinding. Controleer databaseopslag, back-ups en logstromen met synthetische payloads. |
+| Onderzoekstekst, tijdlijn, bewijsinhoud en klantcontracten | Vertrouwelijke klantgegevens. Onderzoekstekst en bewijs kunnen persoonsgegevens of infrastructuurdetails bevatten. | Controleer versleuteling van de opslag en herstel met synthetische data. Houd bij lees- en exporttests de bestaande klantgrens aan. |
+| Roltoewijzingen, accountgegevens en auditrecords | Intern en vertrouwelijk. Identiteiten, klantrelaties en auditdetails geven informatie over de organisatie. | Controleer de bestaande toegang en beperk diagnoses tot de noodzakelijke metadata. |
 
 ## Testbewijs per criterium
 
 | Test-ID | Herbruikbare controle | Resterend bewijs |
 | --- | --- | --- |
 | US-41-T01 | `TransportSecurityTests.DirectTls12SetsHeadersAndSecureCookies` controleert de TLS 1.2-verbinding en de toegestane protocollen van Kestrel. De proxytests controleren HTTPS-afdwinging en doorgestuurde headers. De app weigert optionele SQL-versleuteling buiten de demo. De SQL Server-test controleert versleuteling van de gebruikte sessie. | Deploymentcontrole als TLS op een externe reverse proxy eindigt. |
-| US-41-T02 | `TransportSecurityTests.ProductionIdentityPersistsAHashAndAProtectedAuthenticatorKey` controleert de Identity-opslag op SQL Server. | Bevestigde classificatie, resterende opslagversleuteling en sleutelbeheer op de deployment. |
+| US-41-T02 | `TransportSecurityTests.ProductionIdentityPersistsAHashAndAProtectedAuthenticatorKey` controleert de Identity-opslag op SQL Server. | Database- en back-upversleuteling en herstelbewijs van de deployment. |
 | US-41-T03 | Transporttests leveren bewijs voor headers, cookies en proxyconfiguratie. | Aanvullend bewijs voor rollen, tenantisolatie, invoer, CSRF en afhankelijkheden per feature. |
 | US-41-T04 | `TransportSecurityTests.ProductionRefusesDemoConfiguration` controleert de configuratiescheiding. `ApiDiagnosticPrivacyTests.DiagnosticsDoNotIncludeSyntheticCredentialsOrRequestData` controleert de API-diagnostiek bij succes en een fout. | Controleer overige logstromen, waaronder database-, proxy- en startup-logs, in een representatieve deployment. |
 | US-41-T05 | Gebruik bovenstaande controles in de bewijsmatrix. | Koppel bewijs aan alle geaccepteerde productfeatures vóór definitieve acceptatie. |
@@ -29,10 +31,27 @@
 | Identity en sleutelopslag | Wachtwoorden, 2FA-sleutels of sleutelmateriaal worden leesbaar buiten de applicatie. | Identity gebruikt gehashte wachtwoorden en versleutelde authenticatorsleutels. Bewaar sleutelbestanden en back-ups in de beschermde deploymentopslag. |
 | Technische logs en afhankelijkheden | Gevoelige waarden lekken via foutmeldingen of kwetsbare packages. | Gebruik gestructureerde fouttypes en trace-ID’s, voer de tests met synthetische waarden uit en controleer de package-audits. |
 
-Voor gegevensclassificatie vragen alertpayloads, onderzoekstekst en
-bewijsstukken per veld een besluit over leesrechten, bewaartermijn en
-opslagbeveiliging. Verifieer die maatregelen met representatieve
-testrecords en een toegestane en geweigerde leesactie.
+## Verificatie van opslag op een niet-demo-omgeving
+
+Behandel vrije tekst, payloads, bewijs en logs met klantcontext volgens
+de bovenstaande classificatie. Leg bewaartermijnen en leesrechten vast
+voor de features die deze gegevens verwerken.
+
+Wanneer de SQL Server-omgeving Transparent Data Encryption gebruikt,
+controleert een databasebeheerder de versleuteling vanuit de SOC-database:
+
+```sql
+SELECT encryption_state
+FROM sys.dm_database_encryption_keys
+WHERE database_id = DB_ID();
+```
+
+Verwacht `3` voor een versleutelde database. Verifieer de toegankelijkheid
+van het certificaat en de privésleutel vanuit afzonderlijk beschermde
+back-upopslag. Herstel een versleutelde testback-up op een geïsoleerde
+testinstantie en lees synthetische alerts, onderzoeken en bewijsgegevens
+terug via een bevoegde account. Controleer ook een geweigerde leesactie.
+[Microsoft Learn over SQL Server TDE](https://learn.microsoft.com/en-us/sql/relational-databases/security/encryption/transparent-data-encryption?view=sql-server-ver16)
 
 ## Dependencycontrole
 

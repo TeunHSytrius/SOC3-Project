@@ -87,11 +87,15 @@ if (upgradeTenantSchemas || recoverInvestigation)
 }
 
 var forwardedHeaders = TransportSecurity.Configure(builder, demo);
-builder.Services.AddDataProtection().SetApplicationName("SOC3");
+var dataProtection = builder.Services.AddDataProtection().SetApplicationName("SOC3");
 if (builder.Configuration["DataProtection:KeyPath"] is string keyPath)
 {
-    builder.Services.AddDataProtection()
-        .PersistKeysToFileSystem(new DirectoryInfo(keyPath));
+    dataProtection.PersistKeysToFileSystem(new DirectoryInfo(keyPath));
+}
+using var keyEncryptionCertificate = DataProtectionKeyCertificate.Load(builder.Configuration);
+if (keyEncryptionCertificate is not null)
+{
+    dataProtection.ProtectKeysWithCertificate(keyEncryptionCertificate);
 }
 builder.Services.AddAntiforgery(options =>
 {

@@ -1,3 +1,5 @@
+using System.Xml.Linq;
+using Microsoft.AspNetCore.DataProtection;
 using System.Net;
 using System.Security.Authentication;
 using System.Security.Cryptography;
@@ -172,14 +174,58 @@ public class TransportSecurityTests
         }
     }
 
+    [Fact]
+    public async Task ConfiguredCertificateEncryptsPersistedKeysAndAllowsRestart()
+    {
+        var directory = Directory.CreateTempSubdirectory("soc-key-encryption");
+        try
+        {
+            const string password = "synthetic-pfx-password";
+            var certificatePath = Path.Combine(directory.FullName, "key-encryption.pfx");
+            var keyPath = Path.Combine(directory.FullName, "keys");
+            using var rsa = RSA.Create(2048);
+            var request = new CertificateRequest("CN=soc-key-test", rsa, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
+            using var cert = request.CreateSelfSigned(DateTimeOffset.UtcNow.AddMinutes(-5), DateTimeOffset.UtcNow.AddHours(1));
+            File.WriteAllBytes(certificatePath, cert.Export(X509ContentType.Pfx, password));
+            var settings = new Dictionary<string, string?>
+            {
+                ["DataProtection:KeyPath"] = keyPath,
+                ["DataProtection:KeyEncryptionCertificatePath"] = certificatePath,
+                ["DataProtection:KeyEncryptionCertificatePassword"] = password
+            };
+
+            string protectedValue;
+            await using (var first = CreateApplication(extraConfiguration: settings))
+            {
+                protectedValue = first.Services.GetRequiredService<IDataProtectionProvider>()
+                    .CreateProtector("storage-test").Protect("synthetic-value");
+            }
+
+            var keyFile = Assert.Single(Directory.GetFiles(keyPath, "*.xml"));
+            var document = XDocument.Load(keyFile);
+            Assert.Contains(document.Descendants(), element => element.Name.LocalName == "EncryptedData");
+            Assert.DoesNotContain(document.Descendants(), element => element.Name.LocalName == "masterKey");
+
+            await using var restarted = CreateApplication(extraConfiguration: settings);
+            var recovered = restarted.Services.GetRequiredService<IDataProtectionProvider>()
+                .CreateProtector("storage-test").Unprotect(protectedValue);
+            Assert.Equal("synthetic-value", recovered);
+        }
+        finally
+        {
+            directory.Delete(recursive: true);
+        }
+    }
+
     private static WebApplicationFactory<Program> CreateApplication(
         string? proxy = null, bool demo = false, bool automaticForwarding = false,
-        string? connectionString = null) =>
-        new TransportApplication(proxy, demo, automaticForwarding, connectionString);
+        string? connectionString = null, IReadOnlyDictionary<string, string?>? extraConfiguration = null) =>
+        new TransportApplication(proxy, demo, automaticForwarding, connectionString, extraConfiguration);
 
     // Supply startup settings before Program reads them and before the host is built.
     private sealed class TransportApplication(
-        string? proxy, bool demo, bool automaticForwarding, string? connectionString) : WebApplicationFactory<Program>
+        string? proxy, bool demo, bool automaticForwarding, string? connectionString,
+        IReadOnlyDictionary<string, string?>? extraConfiguration) : WebApplicationFactory<Program>
     {
         protected override IHost CreateHost(IHostBuilder builder)
         {
@@ -193,6 +239,10 @@ public class TransportSecurityTests
                     ["Security:TrustedProxy"] = proxy ?? "",
                     ["ForwardedHeaders_Enabled"] = automaticForwarding.ToString()
                 }));
+            if (extraConfiguration is not null)
+            {
+                builder.ConfigureHostConfiguration(configuration => configuration.AddInMemoryCollection(extraConfiguration));
+            }
             return base.CreateHost(builder);
         }
     }

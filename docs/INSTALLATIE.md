@@ -374,8 +374,19 @@ demowachtwoorden uitsluitend in de lokale demo. Zet geen echte
 verbindingsgegevens, wachtwoorden of sleutels in Git of CI-uitvoer.
 Gebruik voor Data Protection een blijvende map met toegang voor alleen
 het serviceaccount. Bij meerdere instanties moeten die instanties dezelfde
-sleutelset kunnen lezen. Versleutel de sleutelopslag en de back-up op omgevingsniveau. Verlies van deze sleutels kan sessies en met Data
+sleutelset kunnen lezen. Om nieuwe sleutels bij opslag te versleutelen
+kan de omgeving `DataProtection__KeyEncryptionCertificatePath` instellen
+op een PFX-bestand met een RSA-privésleutel. Lever het wachtwoord aan via
+`DataProtection__KeyEncryptionCertificatePassword` vanuit de geheimenopslag.
+Alle instanties gebruiken voor dezelfde sleutelset hetzelfde certificaat.
+
+Bestaande sleutelbestanden behouden hun oorspronkelijke beveiliging.
+Bewaar de sleutelopslag, het certificaat en hun back-ups in versleutelde
+opslag met afzonderlijke toegangsrechten. Test herstel van de oude
+sleutelset en lees bestaande 2FA-gegevens terug vóór een verandering van
+het certificaat. Verlies van deze sleutels kan sessies en met Data
 Protection beveiligde 2FA-gegevens onbruikbaar maken.
+[Microsoft Learn over sleutelversleuteling](https://learn.microsoft.com/en-us/aspnet/core/security/data-protection/implementation/key-encryption-at-rest?view=aspnetcore-10.0)
 
 De niet-demo-app stuurt HSTS op HTTPS en gebruikt een Content Security Policy
 voor de gebundelde React-app en de API op dezelfde origin. De CSP blokkeert
