@@ -20,7 +20,7 @@ import {
 import './WorkQueue.css';
 
 interface WorkQueuePageProps {
-  state: Pick<State, 'org' | 'selected'>;
+  state: Pick<State, 'org' | 'selected' | 'user'>;
   navigate: Navigate;
 }
 
@@ -53,7 +53,13 @@ export default function WorkQueuePage({ state, navigate }: WorkQueuePageProps) {
   }
 
   if (state.selected) {
-    return <WorkQueueDetailView selected={state.selected} onBack={() => navigate('alerts')} />;
+    return (
+      <WorkQueueDetailView
+        selected={state.selected}
+        mayAssign={state.user?.role === 'Security Coordinator'}
+        onBack={() => navigate('alerts')}
+      />
+    );
   }
 
   const total = queue.status === 'ready' ? queue.data.totalCount : 0;

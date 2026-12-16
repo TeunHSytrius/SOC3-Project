@@ -13,6 +13,7 @@ import AuditPage from '../features/admin/AuditPage';
 import ErrorLog from '../features/admin/ErrorLog';
 
 import DashboardPage from '../features/dashboard/DashboardPage';
+import SlaReportPage from '../features/dashboard/SlaReportPage';
 import WorkQueuePage from '../features/workqueue/WorkQueuePage';
 import AccountPage from '../features/auth/AccountPage';
 import ActionDialog from '../features/shared/ActionDialog';
@@ -52,6 +53,9 @@ function WorkspacePage({
 
     case 'alerts':
       return <WorkQueuePage state={state} navigate={actions.navigate} />;
+
+    case 'sla':
+      return <SlaReportPage organizationId={state.org} />;
 
     case 'customers':
       return <CustomersPage {...pageProps} />;

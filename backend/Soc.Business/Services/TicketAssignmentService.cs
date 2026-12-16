@@ -55,6 +55,7 @@ public sealed class TicketAssignmentService(SocDbContext platform, TenantDbFacto
         var reason = deadline != policy.Deadline ? request.OverrideReason?.Trim() : null;
         Require(deadline == policy.Deadline || !string.IsNullOrWhiteSpace(reason),
             "Geef een motivatie voor de afwijkende deadline.", 400);
+        Require(reason is null || reason.Length <= 500, "De motivatie mag maximaal 500 tekens bevatten.", 400);
 
         var audit = JsonSerializer.Serialize(new
         {

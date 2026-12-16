@@ -9,15 +9,21 @@ Een ticket kan meerdere gekoppelde alerts hebben. De workflow levert
 server-side de alert-ID na controle van de volledige classificatie. De
 toewijzingsservice controleert de ticket- en scopebinding van die alert
 en accepteert `Investigate` en `ConfirmedIncident`. De audit bewaart de
-gekozen alert-ID. De deadlinebron bij meerdere alerts moet nog worden
-afgesproken. Toewijzing is beschikbaar voor open tickets en tickets in
+gekozen alert-ID. De deadline komt uit de afhandelmeting van het ticket. Toewijzing is beschikbaar voor open tickets en tickets in
 onderzoek. De service zet het ticket op `UnderInvestigation`.
 
-Het formulier en de actie vereisen de koppeling met US-08. De werkvoorraad
-moet volgens US-04/45/48 aan de bevoegde System Owner het toegewezen ticket
-tonen. Op het huidige `develop` en in de open werkvoorraad-PR #89
-krijgt deze rol een 403. Stem de wijziging van de gedeelde roltoegang af
-en test de toegang met een toegewezen en een vreemd ticket.
 `TicketAssignmentValidationTests` controleert de bevoegdheden en
 `TicketAssignmentServiceTests` toetst de opslag, deadline, audit en
 versiecontrole met een beleidsfixture op SQL Server.
+
+De Coordinator kiest vanuit een geclassificeerde melding een beschikbare
+System Owner, prioriteit en eventueel een gemotiveerde afwijkende
+deadline. De server gebruikt de gekozen melding voor de gecontroleerde
+classificatie. In het huidige model geldt een opgeslagen triage-uitkomst
+`Investigate` of `ConfirmedIncident` als bewijs van classificatie. Er is
+nog geen afzonderlijk veld voor volledigheid.
+
+De SLA-deadline loopt vanaf ticketaanmaak, ongeacht welke gekoppelde alert
+de Coordinator opent. Een System Owner krijgt werkvoorraadtoegang voor
+eigen toegewezen tickets in bevoegde scopes. De bestaande lijst- en
+detailfilters handhaven die grens ook na overdracht.

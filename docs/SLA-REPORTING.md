@@ -18,11 +18,14 @@ een meting met een gezamenlijk peilmoment.
 - De gemiddelde verstreken tijd betreft afgeronde metingen. Bij een
   lege meetgroep blijven percentage en gemiddelde leeg.
 - Oude uitkomsten behouden de versie van hun oorspronkelijke beoordeling.
-  De versie van actueel beleid komt uit US-39.
+  De actuele beleidsversie komt uit de geversioneerde deploymentconfiguratie
+  tot de SLA-beleidsbron uit US-39 beschikbaar is.
 - Extra SLA-export is alleen onderdeel van de oplevering na een
   expliciete afspraak.
 
 `SlaReportTests` gebruikt een vooraf berekende dataset met periodegrenzen,
 verschillende beleidsversies, bestaande overschrijdingen, open metingen en
-verboden organisatie- en scopecombinaties. De koppeling aan de toegangslaag
-en het dashboard horen bij de acceptatie van US-09.
+verboden organisatie- en scopecombinaties. De SQL-workflowtest laat zien
+dat een teamleider cijfers voor de toegewezen klant krijgt en dat een
+vreemde klant wordt geweigerd. Het dashboard gebruikt de bestaande
+klantselectie en geeft grenzen van de gekozen kalenderdagen in UTC door.

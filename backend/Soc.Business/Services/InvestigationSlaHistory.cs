@@ -50,7 +50,7 @@ public static class InvestigationSlaHistory
         return json is null ? null : Deserialize(json);
     }
 
-    private static SlaAssessment Deserialize(string json) =>
+    internal static SlaAssessment Deserialize(string json) =>
         JsonSerializer.Deserialize<SlaAssessment>(json)
         ?? throw new InvalidOperationException("The historical SLA result is invalid.");
 }

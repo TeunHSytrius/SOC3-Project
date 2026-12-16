@@ -14,16 +14,15 @@ Resterende tijd onder nul geeft de overschrijding weer.
 
 ## Integratieafspraken
 
-- **US-39** levert de beleidsversie en de reactie-, afhandel- en
-  waarschuwingstermijnen per organisatie. Bevestig ook of waarschuwing
-  en overschrijding op de grens beginnen, en of afronding exact op de
-  deadline op tijd is. De berekening verlangt deze keuzes expliciet.
+- **Beleid** levert de beleidsversie en de reactie-, afhandel- en
+  waarschuwingstermijnen per organisatie. Voor deze oplevering gebruikt
+  de applicatie de versiegeschiedenis uit de deploymentconfiguratie.
 - **Reactie.** `AssessAlertResponse` meet van ontvangst (`Alert.CreatedAt`)
   tot de eerste behandeling (`Alert.FirstHandledAt`), conform TO §9.1
   en de bevestigde afspraak. Tot de eerste behandeling loopt de
   meting door tot het peilmoment.
-- **Afhandeling.** De start, de stop en de afhandeltermijn moeten nog
-  worden bevestigd. US-38 roept `InvestigationSlaHistory.StageAsync` aan op de tenantcontext
+- **Afhandeling.** De meting loopt vanaf ticketaanmaak tot afsluiten.
+  De afsluitactie in US-38 kan `InvestigationSlaHistory.StageAsync` aan op de tenantcontext
   waarin het onderzoek wordt afgesloten. Gebruik de bevoegde scope en sla
   het onderzoek en resultaat samen op met `SaveChangesAsync`. Bij
   gelijktijdige wijzigingen beschermt de bestaande `RowVersion` beide.
@@ -45,7 +44,51 @@ wanneer betrouwbare lifecycle- en beleidsgegevens beschikbaar zijn.
 
 | Kaarttest | Dekking in `SlaCalculatorTests` | Resterende verificatie |
 | --- | --- | --- |
-| US-08-T01 | Twee organisaties, verschillende versies en onderscheiden startmomenten voor reactie en afhandeling. | Ophalen van toepasselijk US-39-beleid. |
-| US-08-T02 | Ingevulde en ontbrekende tijdstippen, afzonderlijke deadlines, status en resterende tijd in de DTO. `slaIndicator.test.ts` controleert de weergavegegevens. | Koppeling aan alerts en onderzoeken via de gebruikende features. |
-| US-08-T03 | Eén tick vóór, op en na grenzen, veranderde waarschuwingstijd en expliciete grensregels. | Testen met de bevestigde meetregels. |
+| US-08-T01 | Twee organisaties, verschillende versies en onderscheiden startmomenten voor reactie en afhandeling. | Versiekeuze via `SlaPolicyCatalogTests` en de SQL-workflowtest. |
+| US-08-T02 | Ingevulde en ontbrekende tijdstippen, afzonderlijke deadlines, status en resterende tijd in de DTO. `slaIndicator.test.ts` controleert de weergavegegevens. | Werkvoorraaddetail toont beide metingen vanuit de API. |
+| US-08-T03 | Eén tick vóór, op en na grenzen, veranderde waarschuwingstijd en expliciete grensregels. | De applicatie gebruikt de inclusieve grenzen die hieronder zijn vastgelegd. |
 | US-08-T04 | Een eerder resultaat behoudt versie, deadline en status na berekening met ander beleid. `InvestigationSlaHistoryTests` controleert ook upgrade, opslag en teruglezen op SQL Server. | De daadwerkelijke afsluitactie valt onder US-38. |
+
+## Beleidsbron en lifecycle voor deze oplevering
+
+Zolang het klantcontract uit US-39 nog geen afzonderlijke termijnen en
+versies levert, leest de applicatie een versiegeschiedenis uit de
+deploymentconfiguratie. Er is geen beheerinterface. Voeg een nieuwe
+configuratieregel toe voor een beleidswijziging en behoud oudere regels.
+Het tijdstip waarop de meting begon bepaalt welke versie geldt.
+
+Voorbeeld van configuratie voor een synthetische klant:
+
+```json
+{
+  "Sla": {
+    "Policies": {
+      "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee": [
+        {
+          "Version": "example-v1",
+          "EffectiveFrom": "2026-12-01T00:00:00Z",
+          "ResponseMinutes": 60,
+          "ResponseWarningMinutes": 15,
+          "ResolutionMinutes": 1440,
+          "ResolutionWarningMinutes": 60
+        }
+      ]
+    }
+  }
+}
+```
+
+Buiten demo zijn klantversies verplicht om deadlines te berekenen. Zonder
+versie meldt de rapportage de ontbrekende meting en biedt de werkvoorraad
+geen toewijzing met een verzonnen deadline aan. Demo gebruikt de
+bestaande reactietermijn per klant en één dag voor afhandeling.
+
+Reactietijd loopt vanaf ontvangst tot de eerste behandeling.
+Afhandeltijd loopt vanaf het aanmaken van het ticket tot het afsluiten
+van het onderzoek. Een bestaande sluitdatum van het ticket dient als
+eindmoment bij oudere dossiers zonder onderzoeksafsluiting. De
+afhandeldeadline is één tijdstip per ticket, ook bij meerdere alerts.
+Waarschuwing en overschrijding gelden vanaf hun grens. Afronding exact op
+de deadline telt als op tijd. De rapportage gebruikt UTC en telt open
+overschrijdingen als te laat. Reeds vastgelegde onderzoeksresultaten
+behouden hun oorspronkelijke versie.

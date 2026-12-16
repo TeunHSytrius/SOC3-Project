@@ -12,6 +12,7 @@ public enum WorkQueueView
 {
     None,
     Own,
+    AssignedTickets,
     Scope
 }
 
@@ -49,6 +50,7 @@ public sealed class WorkQueueService(
     public static WorkQueueView ViewFor(string role) => role switch
     {
         SocRoles.Analist => WorkQueueView.Own,
+        SocRoles.SystemOwner => WorkQueueView.AssignedTickets,
         SocRoles.SeniorAnalist or SocRoles.SecurityCoordinator or SocRoles.SocTeamleider => WorkQueueView.Scope,
         _ => WorkQueueView.None
     };
@@ -176,8 +178,8 @@ public sealed class WorkQueueService(
                 alert.Triage,
                 alert.OccurredAt,
                 alert.FirstHandledAt,
-                Original = alert.RawPayload.Substring(0, AlertDetailLimits.MaxOriginalLength + 1),
-                alert.NormalizedPayload
+                Original = view == WorkQueueView.AssignedTickets ? null : alert.RawPayload.Substring(0, AlertDetailLimits.MaxOriginalLength + 1),
+                NormalizedPayload = view == WorkQueueView.AssignedTickets ? null : alert.NormalizedPayload
             })
             .SingleAsync();
         var alertHistory = await alerts
@@ -268,6 +270,11 @@ public sealed class WorkQueueService(
         List<Guid> scopes)
     {
         alerts = alerts.Where(alert => scopes.Contains(alert.ScopeId));
+
+        if (view == WorkQueueView.AssignedTickets)
+        {
+            return alerts.Where(alert => alert.Case != null && alert.Case.OwnerId == userId);
+        }
 
         // Same rule as Responsible(): only the current leading responsible sees the work.
         return view == WorkQueueView.Own
