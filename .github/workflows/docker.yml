@@ -195,6 +195,9 @@ jobs:
           done
           curl -kfsS --max-time 5 "$SOC_HTTPS_URL/api/v1/health" >/dev/null
           node "$browser_test/https-smoke.mjs"
+      - name: Restore encrypted SOC backup on an empty SQL Server
+        run: bash tests/restore-encrypted-db.sh
+
       - name: Print native diagnostics on failure
         if: failure()
         run: |

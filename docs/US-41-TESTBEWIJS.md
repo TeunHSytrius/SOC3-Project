@@ -94,6 +94,17 @@ met synthetische gegevens en een lege, afzonderlijke SQL Server-instantie:
    T14 toetst herstel van de volledige database. Herstel van één
    klantschema is een afzonderlijke procedure.
 
+### Geautomatiseerde databasecontrole
+
+De native GitHub Actions-job voert `tests/restore-encrypted-db.sh` uit.
+Die versleutelt de tijdelijke database met synthetische gegevens, maakt
+een back-up met checksum, importeert het testcertificaat op een tweede
+SQL Server en herstelt de database daar. De test vergelijkt aantallen
+platformgebruikers, klanten en migraties, draait `DBCC CHECKDB` en
+controleert de versleutelingsstatus na herstel. De omgevingsbeheerder
+voert de herstelproef voor bewijsbestanden en de productiekeyset uit
+op de uiteindelijk gekozen opslag.
+
 ## Dependencycontrole
 
 Voer de audit op de te beoordelen commit uit:
