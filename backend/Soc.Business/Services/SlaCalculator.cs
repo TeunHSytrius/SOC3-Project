@@ -1,3 +1,5 @@
+using Soc.Data.Entities;
+
 namespace Soc.Business.Services;
 
 public sealed record SlaTarget(TimeSpan Duration, TimeSpan WarningTime);
@@ -45,14 +47,26 @@ public static class SlaCalculator
         SlaMilestones resolution,
         DateTimeOffset assessedAt)
     {
-        if (tenantId == Guid.Empty || policy.TenantId != tenantId || string.IsNullOrWhiteSpace(policy.Version))
-        {
-            throw new ArgumentException("Een SLA-beleidsversie voor de opgegeven organisatie is vereist.", nameof(policy));
-        }
+        ValidatePolicy(tenantId, policy);
 
         return new SlaAssessment(policy, boundaries, assessedAt,
             Measure(policy.Response, boundaries, response, assessedAt),
             Measure(policy.Resolution, boundaries, resolution, assessedAt));
+    }
+
+    public static SlaMeasurement AssessAlertResponse(
+        Guid tenantId, SlaPolicyVersion policy, SlaBoundaryRules boundaries, Alert alert, DateTimeOffset assessedAt)
+    {
+        ValidatePolicy(tenantId, policy);
+        return Measure(policy.Response, boundaries, new SlaMilestones(alert.CreatedAt, alert.FirstHandledAt), assessedAt);
+    }
+
+    private static void ValidatePolicy(Guid tenantId, SlaPolicyVersion policy)
+    {
+        if (tenantId == Guid.Empty || policy.TenantId != tenantId || string.IsNullOrWhiteSpace(policy.Version))
+        {
+            throw new ArgumentException("Een SLA-beleidsversie voor de opgegeven organisatie is vereist.", nameof(policy));
+        }
     }
 
     private static SlaMeasurement Measure(

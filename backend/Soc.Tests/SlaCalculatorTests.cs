@@ -1,5 +1,6 @@
 using Soc.Business.DTOs;
 using Soc.Business.Services;
+using Soc.Data.Entities;
 
 namespace Soc.Tests;
 
@@ -43,6 +44,26 @@ public sealed class SlaCalculatorTests
             300, SlaMeasurementStatus.Met), indicator.Response);
         Assert.Equal(new SlaIndicatorMeasurementDto(handledAt, null, handledAt.AddHours(3),
             7200, SlaMeasurementStatus.OnTrack), indicator.Resolution);
+    }
+
+    [Fact]
+    public void AlertReactionStartsAtReceiptAndStopsAtFirstHandling()
+    {
+        var alert = new Alert { CreatedAt = Start, OccurredAt = Start.AddHours(-2) };
+        var policy = Policy(Tenant, "v1", 30, 180);
+        var atWarning = SlaCalculator.AssessAlertResponse(Tenant, policy, TestBoundaries, alert, Start.AddMinutes(25));
+
+        Assert.Equal(Start, atWarning.StartedAt);
+        Assert.Equal(Start.AddMinutes(30), atWarning.Deadline);
+        Assert.Null(atWarning.CompletedAt);
+        Assert.Equal(SlaMeasurementStatus.Warning, atWarning.Status);
+
+        alert.FirstHandledAt = Start.AddMinutes(28);
+        var completed = SlaCalculator.AssessAlertResponse(Tenant, policy, TestBoundaries, alert, Start.AddHours(4));
+
+        Assert.Equal(alert.FirstHandledAt, completed.CompletedAt);
+        Assert.Equal(TimeSpan.FromMinutes(28), completed.Elapsed);
+        Assert.Equal(SlaMeasurementStatus.Met, completed.Status);
     }
 
     [Theory]
