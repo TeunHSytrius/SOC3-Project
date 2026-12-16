@@ -16,12 +16,14 @@ public sealed record TicketAssignmentResult(
 
 public sealed class TicketAssignmentService(SocDbContext platform, TenantDbFactory factory)
 {
-    // The feature supplies the applicable deadline calculated by US-08 on the server.
+    // The calling workflow supplies an alert after verifying its completed classification
+    // and calculates the applicable deadline on the server through US-08.
     public async Task<TicketAssignmentResult> AssignAsync(
         AppUser coordinator,
         Tenant tenant,
         Guid scopeId,
         Guid ticketId,
+        Guid classifiedAlertId,
         TicketAssignmentRequest request,
         TicketPolicyDeadline policy,
         CancellationToken cancellationToken = default)
@@ -39,11 +41,10 @@ public sealed class TicketAssignmentService(SocDbContext platform, TenantDbFacto
             request.OwnerId, request.Priority, request.RowVersion, cancellationToken);
 
         var triage = await db.Alerts
-            .Where(alert => alert.ScopeId == scopeId && alert.CaseId == ticket.Id)
+            .Where(alert => alert.Id == classifiedAlertId && alert.ScopeId == scopeId && alert.CaseId == ticket.Id)
             .Select(alert => alert.Triage)
-            .Take(2)
-            .ToListAsync(cancellationToken);
-        Require(triage.Count == 1 && triage[0] is "Investigate" or "ConfirmedIncident",
+            .SingleOrDefaultAsync(cancellationToken);
+        Require(triage is "Investigate" or "ConfirmedIncident",
             "Het ticket heeft nog geen afgeronde classificatie voor onderzoek.", 409);
         Require(ticket.Status is TicketStatus.Open or TicketStatus.UnderInvestigation,
             "In deze ticketstatus is toewijzen niet mogelijk.", 409);
@@ -58,6 +59,7 @@ public sealed class TicketAssignmentService(SocDbContext platform, TenantDbFacto
         var audit = JsonSerializer.Serialize(new
         {
             TicketId = ticket.Id,
+            ClassifiedAlertId = classifiedAlertId,
             PreviousOwnerId = ticket.OwnerId,
             OwnerId = owner.Id,
             Priority = priority.ToString(),

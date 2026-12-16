@@ -11,7 +11,7 @@ namespace Soc.Tests;
 public sealed class TicketAssignmentServiceTests
 {
     [SqlServerFact]
-    public async Task PersistsAssignmentAndAuditOnlyWithClassificationAndValidVersion()
+    public async Task UsesTheExplicitClassifiedAlertAndPreservesAssignmentAuditAndVersion()
     {
         var connection = SqlServerTestDatabase.CreateConnectionString();
         await using var platform = new SocDbContext(
@@ -38,26 +38,38 @@ public sealed class TicketAssignmentServiceTests
             var ticket = new ResearchCase { ScopeId = scope.Id, CreatedAt = receivedAt };
             var alert = new Alert { ScopeId = scope.Id, Case = ticket, CreatedAt = receivedAt };
             await using var fixture = factory.Open(tenant);
-            fixture.Alerts.Add(alert);
+            var secondAlert = new Alert
+            {
+                ScopeId = scope.Id, Case = ticket, CreatedAt = receivedAt.AddMinutes(1), Triage = "ConfirmedIncident"
+            };
+            var unrelated = new Alert
+            {
+                ScopeId = scope.Id, CreatedAt = receivedAt, Triage = "Investigate"
+            };
+            fixture.Alerts.AddRange(alert, secondAlert, unrelated);
             await fixture.SaveChangesAsync();
 
             var policy = new TicketPolicyDeadline(tenant.Id, "v1", receivedAt.AddHours(2));
             var request = new TicketAssignmentRequest(owner.Id, "High", Convert.ToBase64String(ticket.RowVersion), null, null);
             var service = new TicketAssignmentService(platform, factory);
             var missingTriage = await Assert.ThrowsAsync<SocException>(
-                () => service.AssignAsync(coordinator, tenant, scope.Id, ticket.Id, request, policy));
+                () => service.AssignAsync(coordinator, tenant, scope.Id, ticket.Id, alert.Id, request, policy));
             Assert.Equal(409, missingTriage.Status);
+
+            var unrelatedAlert = await Assert.ThrowsAsync<SocException>(
+                () => service.AssignAsync(coordinator, tenant, scope.Id, ticket.Id, unrelated.Id, request, policy));
+            Assert.Equal(409, unrelatedAlert.Status);
 
             alert.Triage = "Investigate";
             await fixture.SaveChangesAsync();
             var overrideDeadline = policy.Deadline.AddMinutes(30);
             var invalidOverride = await Assert.ThrowsAsync<SocException>(() => service.AssignAsync(
-                coordinator, tenant, scope.Id, ticket.Id, request with { OverrideDeadline = overrideDeadline }, policy));
+                coordinator, tenant, scope.Id, ticket.Id, alert.Id, request with { OverrideDeadline = overrideDeadline }, policy));
             Assert.Equal(400, invalidOverride.Status);
             Assert.Empty(await fixture.Audit.ToListAsync());
             Assert.Null((await fixture.Cases.AsNoTracking().SingleAsync()).OwnerId);
 
-            var assigned = await service.AssignAsync(coordinator, tenant, scope.Id, ticket.Id, request, policy);
+            var assigned = await service.AssignAsync(coordinator, tenant, scope.Id, ticket.Id, alert.Id, request, policy);
             Assert.Equal(TicketStatus.UnderInvestigation, assigned.Status);
             Assert.Equal(policy.Deadline, assigned.Deadline);
             Assert.NotEqual(request.RowVersion, assigned.RowVersion);
@@ -71,11 +83,11 @@ public sealed class TicketAssignmentServiceTests
                 OverrideDeadline = overrideDeadline, OverrideReason = "  Extra afstemming nodig  "
             };
             var staleVersion = await Assert.ThrowsAsync<SocException>(
-                () => service.AssignAsync(coordinator, tenant, scope.Id, ticket.Id, reassignment, policy));
+                () => service.AssignAsync(coordinator, tenant, scope.Id, ticket.Id, alert.Id, reassignment, policy));
             Assert.Equal(409, staleVersion.Status);
             Assert.Single(await fixture.Audit.ToListAsync());
 
-            await service.AssignAsync(coordinator, tenant, scope.Id, ticket.Id,
+            await service.AssignAsync(coordinator, tenant, scope.Id, ticket.Id, secondAlert.Id,
                 reassignment with { RowVersion = assigned.RowVersion }, policy);
             var saved = await fixture.Cases.AsNoTracking().SingleAsync();
             Assert.Equal(replacement.Id, saved.OwnerId);
@@ -86,6 +98,7 @@ public sealed class TicketAssignmentServiceTests
             Assert.Equal(2, audits.Count);
             var details = audits.Select(item => JsonSerializer.Deserialize<JsonElement>(item.Target!));
             var changed = Assert.Single(details, item => item.GetProperty("OwnerId").GetGuid() == replacement.Id);
+            Assert.Equal(secondAlert.Id, changed.GetProperty("ClassifiedAlertId").GetGuid());
             Assert.Equal(policy.Deadline, changed.GetProperty("PolicyDeadline").GetDateTimeOffset());
             Assert.Equal("v1", changed.GetProperty("PolicyVersion").GetString());
             Assert.Equal("Extra afstemming nodig", changed.GetProperty("OverrideReason").GetString());
