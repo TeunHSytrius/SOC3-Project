@@ -15,6 +15,9 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Hosting;
+using Microsoft.EntityFrameworkCore;
+using Soc.Data.Context;
+using Soc.Data.Entities;
 
 namespace Soc.Tests;
 
@@ -109,13 +112,51 @@ public class TransportSecurityTests
         Assert.Contains("ASPNETCORE_FORWARDEDHEADERS_ENABLED", exception.Message);
     }
 
+    [SqlServerFact]
+    public async Task ProductionIdentityPersistsAHashAndAProtectedAuthenticatorKey()
+    {
+        const string testPassword = "Synthetic41!Password";
+        await using var application = CreateApplication(connectionString: SqlServerTestDatabase.CreateConnectionString());
+        await using var scope = application.Services.CreateAsyncScope();
+        var database = scope.ServiceProvider.GetRequiredService<SocDbContext>();
+        var users = scope.ServiceProvider.GetRequiredService<UserManager<AppUser>>();
+        try
+        {
+            await database.Database.MigrateAsync();
+            var user = new AppUser { UserName = "us41-synthetic@example.test", Email = "us41-synthetic@example.test" };
+            Assert.True((await users.CreateAsync(user, testPassword)).Succeeded);
+            Assert.True((await users.ResetAuthenticatorKeyAsync(user)).Succeeded);
+            var expectedKey = await users.GetAuthenticatorKeyAsync(user);
+            Assert.False(string.IsNullOrEmpty(expectedKey));
+
+            database.ChangeTracker.Clear();
+            var persisted = await users.FindByIdAsync(user.Id.ToString());
+            Assert.NotNull(persisted);
+            Assert.False(string.IsNullOrEmpty(persisted.PasswordHash));
+            Assert.DoesNotContain(testPassword, persisted.PasswordHash);
+            Assert.True(await users.CheckPasswordAsync(persisted, testPassword));
+            Assert.False(await users.CheckPasswordAsync(persisted, "DifferentSynthetic41!Password"));
+
+            var storedToken = await database.Set<IdentityUserToken<Guid>>().AsNoTracking()
+                .SingleAsync(token => token.UserId == user.Id);
+            Assert.False(string.IsNullOrEmpty(storedToken.Value));
+            Assert.DoesNotContain(expectedKey!, storedToken.Value);
+            Assert.Equal(expectedKey, await users.GetAuthenticatorKeyAsync(persisted));
+        }
+        finally
+        {
+            await database.Database.EnsureDeletedAsync();
+        }
+    }
+
     private static WebApplicationFactory<Program> CreateApplication(
-        string? proxy = null, bool demo = false, bool automaticForwarding = false) =>
-        new TransportApplication(proxy, demo, automaticForwarding);
+        string? proxy = null, bool demo = false, bool automaticForwarding = false,
+        string? connectionString = null) =>
+        new TransportApplication(proxy, demo, automaticForwarding, connectionString);
 
     // Supply startup settings before Program reads them and before the host is built.
-    private sealed class TransportApplication(string? proxy, bool demo, bool automaticForwarding) :
-        WebApplicationFactory<Program>
+    private sealed class TransportApplication(
+        string? proxy, bool demo, bool automaticForwarding, string? connectionString) : WebApplicationFactory<Program>
     {
         protected override IHost CreateHost(IHostBuilder builder)
         {
@@ -123,7 +164,7 @@ public class TransportSecurityTests
                 new Dictionary<string, string?>
                 {
                     ["environment"] = "Production",
-                    ["ConnectionStrings:Soc"] = "Server=127.0.0.1;Database=TransportTest;Integrated Security=true",
+                    ["ConnectionStrings:Soc"] = connectionString ?? "Server=127.0.0.1;Database=TransportTest;Integrated Security=true",
                     ["AllowedHosts"] = "soc.test",
                     ["Demo:Enabled"] = demo.ToString(),
                     ["Security:TrustedProxy"] = proxy ?? "",
