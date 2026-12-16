@@ -19,17 +19,29 @@ Resterende tijd onder nul geeft de overschrijding weer.
   en overschrijding op de grens beginnen, en of afronding exact op de
   deadline op tijd is. De berekening verlangt deze keuzes expliciet.
 - **US-07/37 en US-38** leveren de bevestigde start- en eindmomenten.
-  Bij afsluiten moet de integratie het resultaat inclusief beleidsversie
-  opslaan. Een bestaand resultaat behoudt zo de oorspronkelijke cijfers.
+  US-38 roept `InvestigationSlaHistory.StageAsync` aan op de tenantcontext
+  waarin het onderzoek wordt afgesloten. Gebruik de bevoegde scope en sla
+  het onderzoek en resultaat samen op met `SaveChangesAsync`. Bij
+  gelijktijdige wijzigingen beschermt de bestaande `RowVersion` beide.
+  Een volgende aanroep met dezelfde scope geeft het opgeslagen resultaat
+  terug, inclusief de oorspronkelijke deadlines en beleidsversie.
 - **US-04/06/09** kunnen de afzonderlijke deadlines, statussen en
   metingen gebruiken nadat beleid en tijdstippen beschikbaar zijn.
+  Voor de React-weergave zet `SlaIndicatorDto.FromAssessment` het
+  berekende resultaat om naar `SlaIndicatorData` voor `SlaIndicator`.
   Toegang en tenantselectie blijven bij de aanroepende feature.
+
+De tenantupgrade voegt met `003_InvestigationSlaHistory` een nullable
+opslagveld toe. Voer bij bestaande installaties de
+`upgrade-tenant-schemas`-procedure uit vóór de applicatie de bijgewerkte
+tenantmodellen gebruikt. Oude onderzoeken krijgen pas een resultaat
+wanneer betrouwbare lifecycle- en beleidsgegevens beschikbaar zijn.
 
 ## Testbewijs
 
 | Kaarttest | Dekking in `SlaCalculatorTests` | Resterende verificatie |
 | --- | --- | --- |
 | US-08-T01 | Twee organisaties, verschillende versies en onderscheiden startmomenten voor reactie en afhandeling. | Ophalen van toepasselijk US-39-beleid. |
-| US-08-T02 | Ingevulde en ontbrekende tijdstippen, deadlines, resterende tijd en status. | Koppeling aan alert en onderzoek en weergave van de indicator. |
+| US-08-T02 | Ingevulde en ontbrekende tijdstippen, afzonderlijke deadlines, status en resterende tijd in de DTO. `slaIndicator.test.ts` controleert de weergavegegevens. | Koppeling aan alerts en onderzoeken via de gebruikende features. |
 | US-08-T03 | Eén tick vóór, op en na grenzen, veranderde waarschuwingstijd en expliciete grensregels. | Testen met de bevestigde meetregels. |
-| US-08-T04 | Een eerder resultaat behoudt versie, deadline en status na berekening met ander beleid. | Opslag en teruglezen van het historische resultaat op SQL Server. |
+| US-08-T04 | Een eerder resultaat behoudt versie, deadline en status na berekening met ander beleid. `InvestigationSlaHistoryTests` controleert ook upgrade, opslag en teruglezen op SQL Server. | De daadwerkelijke afsluitactie valt onder US-38. |

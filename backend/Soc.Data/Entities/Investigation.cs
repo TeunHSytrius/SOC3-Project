@@ -13,4 +13,5 @@ public class Investigation
     public DateTimeOffset? CompletedAt { get; set; }
     public string? Summary { get; set; }
     public string? Conclusion { get; set; }
+    public string? HistoricalSlaResultJson { get; set; }
 }

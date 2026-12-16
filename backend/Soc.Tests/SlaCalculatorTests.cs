@@ -1,3 +1,4 @@
+using Soc.Business.DTOs;
 using Soc.Business.Services;
 
 namespace Soc.Tests;
@@ -27,6 +28,21 @@ public sealed class SlaCalculatorTests
         Assert.Equal(SlaMeasurementStatus.Breached, second.Response.Status);
         Assert.Equal(Start.AddMinutes(150), second.Resolution.Deadline);
         Assert.Equal(TimeSpan.FromMinutes(30), second.Resolution.Remaining);
+    }
+
+    [Fact]
+    public void IndicatorCarriesSeparateDeadlinesAndActualMilestones()
+    {
+        var handledAt = Start.AddMinutes(25);
+        var assessment = SlaCalculator.Assess(Tenant, Policy(Tenant, "v1", 30, 180), TestBoundaries,
+            new SlaMilestones(Start, handledAt), new SlaMilestones(handledAt, null), handledAt.AddHours(1));
+
+        var indicator = SlaIndicatorDto.FromAssessment(assessment);
+
+        Assert.Equal(new SlaIndicatorMeasurementDto(Start, handledAt, Start.AddMinutes(30),
+            300, SlaMeasurementStatus.Met), indicator.Response);
+        Assert.Equal(new SlaIndicatorMeasurementDto(handledAt, null, handledAt.AddHours(3),
+            7200, SlaMeasurementStatus.OnTrack), indicator.Resolution);
     }
 
     [Theory]
