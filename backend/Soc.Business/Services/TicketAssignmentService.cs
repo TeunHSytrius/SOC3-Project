@@ -1,0 +1,88 @@
+using System.Text.Json;
+using Microsoft.EntityFrameworkCore;
+using Soc.Data.Context;
+using Soc.Data.Entities;
+using static Soc.Business.Services.SocService;
+
+namespace Soc.Business.Services;
+
+public sealed record TicketAssignmentRequest(
+    Guid OwnerId, string? Priority, string? RowVersion, DateTimeOffset? OverrideDeadline, string? OverrideReason);
+
+public sealed record TicketPolicyDeadline(Guid TenantId, string PolicyVersion, DateTimeOffset Deadline);
+
+public sealed record TicketAssignmentResult(
+    Guid TicketId, Guid OwnerId, PriorityLevel Priority, DateTimeOffset Deadline, TicketStatus Status, string RowVersion);
+
+public sealed class TicketAssignmentService(SocDbContext platform, TenantDbFactory factory)
+{
+    // The feature supplies the applicable deadline calculated by US-08 on the server.
+    public async Task<TicketAssignmentResult> AssignAsync(
+        AppUser coordinator,
+        Tenant tenant,
+        Guid scopeId,
+        Guid ticketId,
+        TicketAssignmentRequest request,
+        TicketPolicyDeadline policy,
+        CancellationToken cancellationToken = default)
+    {
+        Require(tenant.SchemaName == $"tenant_{tenant.Id:N}" && tenant.Id == policy.TenantId &&
+            !string.IsNullOrWhiteSpace(policy.PolicyVersion),
+            "Er is geen toepasbaar SLA-beleid voor deze klant.", 409);
+
+        await using var db = factory.Open(tenant);
+        var ticket = await db.Cases
+            .SingleOrDefaultAsync(item => item.Id == ticketId && item.ScopeId == scopeId, cancellationToken)
+            ?? throw new SocException(404, "Ticket niet gevonden.");
+        var validation = new TicketAssignmentValidation(platform);
+        var (owner, priority) = await validation.ValidateAsync(coordinator, tenant.Id, ticket,
+            request.OwnerId, request.Priority, request.RowVersion, cancellationToken);
+
+        var triage = await db.Alerts
+            .Where(alert => alert.ScopeId == scopeId && alert.CaseId == ticket.Id)
+            .Select(alert => alert.Triage)
+            .Take(2)
+            .ToListAsync(cancellationToken);
+        Require(triage.Count == 1 && triage[0] is "Investigate" or "ConfirmedIncident",
+            "Het ticket heeft nog geen afgeronde classificatie voor onderzoek.", 409);
+        Require(ticket.Status is TicketStatus.Open or TicketStatus.UnderInvestigation,
+            "In deze ticketstatus is toewijzen niet mogelijk.", 409);
+
+        var deadline = request.OverrideDeadline ?? policy.Deadline;
+        Require(policy.Deadline >= ticket.CreatedAt, "De SLA-deadline ligt voor het ontstaan van het ticket.", 409);
+        Require(deadline >= ticket.CreatedAt, "De deadline ligt voor het ontstaan van het ticket.", 400);
+        var reason = deadline != policy.Deadline ? request.OverrideReason?.Trim() : null;
+        Require(deadline == policy.Deadline || !string.IsNullOrWhiteSpace(reason),
+            "Geef een motivatie voor de afwijkende deadline.", 400);
+
+        var audit = JsonSerializer.Serialize(new
+        {
+            TicketId = ticket.Id,
+            PreviousOwnerId = ticket.OwnerId,
+            OwnerId = owner.Id,
+            Priority = priority.ToString(),
+            policy.PolicyVersion,
+            PolicyDeadline = policy.Deadline,
+            Deadline = deadline,
+            OverrideReason = reason
+        });
+
+        ticket.OwnerId = owner.Id;
+        ticket.Owner = owner.UserName;
+        ticket.Priority = priority;
+        ticket.Deadline = deadline;
+        ticket.Status = TicketStatus.UnderInvestigation;
+        LogTenant(db, ticket.ScopeId, coordinator.Id.ToString(), "TicketAssigned", audit);
+        try
+        {
+            await db.SaveChangesAsync(cancellationToken);
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            throw new SocException(409, "Dit record is ondertussen gewijzigd. Vernieuw de gegevens.");
+        }
+
+        return new TicketAssignmentResult(ticket.Id, owner.Id, priority, deadline, ticket.Status,
+            Convert.ToBase64String(ticket.RowVersion));
+    }
+}
