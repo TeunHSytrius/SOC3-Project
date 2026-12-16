@@ -274,7 +274,7 @@ De huidige beheerfunctionaliteit gebruikt platform-tabellen. De oorspronkelijke 
 ### EF Core-baseline voor platform en domain
 
 Gebruik een eigen SQL Server-database en stel `ConnectionStrings:Soc` in volgens
-de instructies hierboven. Installeer `dotnet-ef` 10.0.0 voor de EF-commando's.
+de instructies hierboven. Installeer `dotnet-ef` 10.0.16 voor de EF-commando's.
 
 De standaard demo-opstart via Docker en het native ontwikkelprofiel passen de
 migraties automatisch toe vóór het aanmaken van demogegevens en klantschema’s.

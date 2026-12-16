@@ -83,6 +83,11 @@ public class TransportSecurityTests
         AssertSecureResponse(response);
         Assert.Equal(SslProtocols.Tls12 | SslProtocols.Tls13, allowedProtocols);
 
+        using var openApi = await client.GetAsync("/openapi/v1.json");
+        openApi.EnsureSuccessStatusCode();
+        using var specification = await System.Text.Json.JsonDocument.ParseAsync(await openApi.Content.ReadAsStreamAsync());
+        Assert.True(specification.RootElement.GetProperty("paths").TryGetProperty(CsrfPath, out _));
+
         var cookieOptions = application.Services.GetRequiredService<IOptionsMonitor<CookieAuthenticationOptions>>();
         foreach (var scheme in new[] {
             IdentityConstants.ApplicationScheme, IdentityConstants.ExternalScheme,

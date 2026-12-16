@@ -279,7 +279,9 @@ if (demo)
         }
         catch (Exception ex)
         {
-            app.Logger.LogError(ex, "SOC-demo initialisatie mislukt. Controleer SQL-configuratie en bestaande schema's. Verwijder geen volumes om de fout te maskeren.");
+            app.Logger.LogError(
+                "SOC-demo initialisatie mislukt ({ExceptionType}, SQL-code {SqlCode}). Controleer SQL-configuratie en bestaande schema's. Verwijder geen volumes om de fout te maskeren.",
+                ex.GetType().Name, (ex as Microsoft.Data.SqlClient.SqlException)?.Number);
             throw;
         }
     }
