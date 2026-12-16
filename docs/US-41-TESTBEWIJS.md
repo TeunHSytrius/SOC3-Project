@@ -13,7 +13,7 @@
 
 | Test-ID | Herbruikbare controle | Resterend bewijs |
 | --- | --- | --- |
-| US-41-T01 | `TransportSecurityTests.DirectTls12SetsHeadersAndSecureCookies` controleert de TLS 1.2-verbinding en de toegestane protocollen van Kestrel. De proxytests controleren HTTPS-afdwinging en doorgestuurde headers. | Deploymentcontrole als TLS op een externe reverse proxy eindigt. |
+| US-41-T01 | `TransportSecurityTests.DirectTls12SetsHeadersAndSecureCookies` controleert de TLS 1.2-verbinding en de toegestane protocollen van Kestrel. De proxytests controleren HTTPS-afdwinging en doorgestuurde headers. De app weigert optionele SQL-versleuteling buiten de demo. De SQL Server-test controleert versleuteling van de gebruikte sessie. | Deploymentcontrole als TLS op een externe reverse proxy eindigt. |
 | US-41-T02 | `TransportSecurityTests.ProductionIdentityPersistsAHashAndAProtectedAuthenticatorKey` controleert de Identity-opslag op SQL Server. | Bevestigde classificatie, resterende opslagversleuteling en sleutelbeheer op de deployment. |
 | US-41-T03 | Transporttests leveren bewijs voor headers, cookies en proxyconfiguratie. | Aanvullend bewijs voor rollen, tenantisolatie, invoer, CSRF en afhankelijkheden per feature. |
 | US-41-T04 | `TransportSecurityTests.ProductionRefusesDemoConfiguration` controleert de configuratiescheiding. `ApiDiagnosticPrivacyTests.DiagnosticsDoNotIncludeSyntheticCredentialsOrRequestData` controleert de API-diagnostiek bij succes en een fout. | Controleer overige logstromen, waaronder database-, proxy- en startup-logs, in een representatieve deployment. |

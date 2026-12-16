@@ -19,6 +19,11 @@ var importDomain = args is ["import-domain", _];
 var bindingFile = args is ["plan-domain-import" or "import-domain", var path] ? path : null;
 var builder = WebApplication.CreateBuilder(adoptBaseline || upgradeTenantSchemas || recoverInvestigation || bindingFile is not null ? [] : args);
 var connection = builder.Configuration.GetConnectionString("Soc") ?? throw new InvalidOperationException("ConnectionStrings:Soc ontbreekt.");
+var demo = builder.Configuration.GetValue<bool>("Demo:Enabled");
+if (!demo || !builder.Environment.IsDevelopment())
+{
+    TransportSecurity.RequireEncryptedDatabaseConnection(connection);
+}
 if (adoptBaseline)
 {
     var options = new DbContextOptionsBuilder<SocDbContext>().UseSqlServer(connection).Options;
@@ -81,7 +86,6 @@ if (upgradeTenantSchemas || recoverInvestigation)
     return;
 }
 
-var demo = builder.Configuration.GetValue<bool>("Demo:Enabled");
 var forwardedHeaders = TransportSecurity.Configure(builder, demo);
 builder.Services.AddDataProtection().SetApplicationName("SOC3");
 if (builder.Configuration["DataProtection:KeyPath"] is string keyPath)

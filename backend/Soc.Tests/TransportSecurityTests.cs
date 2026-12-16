@@ -117,6 +117,21 @@ public class TransportSecurityTests
         Assert.Contains("ASPNETCORE_FORWARDEDHEADERS_ENABLED", exception.Message);
     }
 
+    [Theory]
+    [InlineData("Encrypt=False")]
+    [InlineData("Encrypt=Optional")]
+    public async Task NonDemoRefusesOptionalSqlEncryption(string encryptionSetting)
+    {
+        const string passwordMarker = "SyntheticSql41Password";
+        await using var application = CreateApplication(connectionString:
+            $"Server=127.0.0.1;Database=TransportTest;User Id=fixture;Password={passwordMarker};{encryptionSetting}");
+
+        var exception = Assert.Throws<InvalidOperationException>(() => _ = application.Services);
+
+        Assert.Contains("SQL-versleuteling", exception.Message);
+        Assert.DoesNotContain(passwordMarker, exception.ToString());
+    }
+
     [SqlServerFact]
     public async Task ProductionIdentityPersistsAHashAndAProtectedAuthenticatorKey()
     {
@@ -128,6 +143,9 @@ public class TransportSecurityTests
         try
         {
             await database.Database.MigrateAsync();
+            var encryption = await database.Database.SqlQueryRaw<string>(
+                "SELECT encrypt_option AS [Value] FROM sys.dm_exec_connections WHERE session_id = @@SPID").SingleAsync();
+            Assert.Equal("TRUE", encryption);
             var user = new AppUser { UserName = "us41-synthetic@example.test", Email = "us41-synthetic@example.test" };
             Assert.True((await users.CreateAsync(user, testPassword)).Succeeded);
             Assert.True((await users.ResetAuthenticatorKeyAsync(user)).Succeeded);
