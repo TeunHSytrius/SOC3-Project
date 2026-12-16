@@ -18,8 +18,12 @@ Resterende tijd onder nul geeft de overschrijding weer.
   waarschuwingstermijnen per organisatie. Bevestig ook of waarschuwing
   en overschrijding op de grens beginnen, en of afronding exact op de
   deadline op tijd is. De berekening verlangt deze keuzes expliciet.
-- **US-07/37 en US-38** leveren de bevestigde start- en eindmomenten.
-  US-38 roept `InvestigationSlaHistory.StageAsync` aan op de tenantcontext
+- **Reactie.** `AssessAlertResponse` meet van ontvangst (`Alert.CreatedAt`)
+  tot de eerste behandeling (`Alert.FirstHandledAt`), conform TO §9.1
+  en de bevestigde afspraak. Tot de eerste behandeling loopt de
+  meting door tot het peilmoment.
+- **Afhandeling.** De start, de stop en de afhandeltermijn moeten nog
+  worden bevestigd. US-38 roept `InvestigationSlaHistory.StageAsync` aan op de tenantcontext
   waarin het onderzoek wordt afgesloten. Gebruik de bevoegde scope en sla
   het onderzoek en resultaat samen op met `SaveChangesAsync`. Bij
   gelijktijdige wijzigingen beschermt de bestaande `RowVersion` beide.
