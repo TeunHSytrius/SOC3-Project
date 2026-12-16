@@ -20,6 +20,18 @@ jobs:
       - name: Run backend unit and database model tests
         run: dotnet test backend/Soc.Tests/Soc.Tests.csproj --configuration Release
 
+      - name: Configure a cache for public Docker Hub images
+        run: |
+          {
+            if sudo test -f /etc/docker/daemon.json; then
+              sudo cat /etc/docker/daemon.json
+            else
+              printf '{}\n'
+            fi
+          } | jq '.["registry-mirrors"] = ((.["registry-mirrors"] // []) + ["https://mirror.gcr.io"] | unique)' > "$RUNNER_TEMP/soc-docker-daemon.json"
+          sudo install -D -m 0644 "$RUNNER_TEMP/soc-docker-daemon.json" /etc/docker/daemon.json
+          sudo systemctl restart docker
+
       - name: Validate Compose configuration
         run: docker compose config --quiet
 

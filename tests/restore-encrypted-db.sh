@@ -14,7 +14,7 @@ cleanup() {
 }
 trap cleanup EXIT
 
-key_password="$(openssl rand -hex 24)"
+key_password="Soc!9$(openssl rand -hex 24)"
 target_password="Soc!9$(openssl rand -hex 24)"
 export MSSQL_SA_PASSWORD="$target_password"
 docker run -d --name "$target_name" --env ACCEPT_EULA=Y --env MSSQL_PID=Developer \
