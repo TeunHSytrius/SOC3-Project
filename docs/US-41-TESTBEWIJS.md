@@ -11,6 +11,35 @@
 | Onderzoekstekst, tijdlijn, bewijsinhoud en klantcontracten | Vertrouwelijke klantgegevens. Onderzoekstekst en bewijs kunnen persoonsgegevens of infrastructuurdetails bevatten. | Controleer versleuteling van de opslag en herstel met synthetische data. Houd bij lees- en exporttests de bestaande klantgrens aan. |
 | Roltoewijzingen, accountgegevens en auditrecords | Intern en vertrouwelijk. Identiteiten, klantrelaties en auditdetails geven informatie over de organisatie. | Controleer de bestaande toegang en beperk diagnoses tot de noodzakelijke metadata. |
 
+## Opslagversleuteling en sleutelbeheer ter afstemming
+
+1. **SQL Server.** Gebruik Transparent Data Encryption voor de gedeelde
+   SOC-database. Daarmee vallen platformgegevens, klantdata in de
+   afzonderlijke schema's en databaseback-ups onder databaseversleuteling.
+   Gebruik de bestaande tenant- en scoperechten voor toegang via de
+   applicatie. De databasebeheerder beheert en bewaart het TDE-certificaat
+   en de privésleutel in afzonderlijk beveiligde opslag, samen met
+   herstelhistorie. Bewaar eerdere certificaten zolang er bijbehorende
+   back-ups worden bewaard.
+   [Microsoft Learn over TDE en herstel](https://learn.microsoft.com/en-us/sql/relational-databases/security/encryption/transparent-data-encryption?view=sql-server-ver16)
+2. **Bewijsbestanden en exports.** Gebruik afzonderlijke versleutelde
+   bestandsopslag voor bestanden en hun back-ups. Beperk lees- en
+   schrijftoegang tot bevoegde accounts en houd exports met klantgegevens
+   binnen dezelfde opslagafspraken. SQL-back-ups en bestandsback-ups moeten
+   samen een herstelbaar dossier opleveren.
+3. **Applicatiesleutels.** Gebruik het configureerbare RSA-certificaat
+   voor nieuwe Data Protection-sleutels. Lever certificaat en wachtwoord
+   via de deploymentgeheimen aan. Beperk de sleutelmap tot de applicatie
+   en bewaar die map en het certificaat in afzonderlijk beschermde,
+   herstelbare opslag. Test bij certificaatvervanging dat gegevens onder
+   eerder gebruikte sleutels leesbaar blijven.
+   [Microsoft Learn over sleutelversleuteling](https://learn.microsoft.com/en-us/aspnet/core/security/data-protection/implementation/key-encryption-at-rest?view=aspnetcore-10.0)
+
+Het voorstel behandelt payloads, onderzoekstekst, bewijs en
+klantcontext in contracten, accounts en audits als vertrouwelijk.
+Wachtwoorden blijven gehasht via Identity. Stem de opslagomgeving, de
+beheerder per sleutelset en de bewaar- en herstelafspraken met het team af.
+
 ## Testbewijs per criterium
 
 | Test-ID | Herbruikbare controle | Resterend bewijs |
@@ -46,12 +75,24 @@ FROM sys.dm_database_encryption_keys
 WHERE database_id = DB_ID();
 ```
 
-Verwacht `3` voor een versleutelde database. Verifieer de toegankelijkheid
-van het certificaat en de privésleutel vanuit afzonderlijk beschermde
-back-upopslag. Herstel een versleutelde testback-up op een geïsoleerde
-testinstantie en lees synthetische alerts, onderzoeken en bewijsgegevens
-terug via een bevoegde account. Controleer ook een geweigerde leesactie.
-[Microsoft Learn over SQL Server TDE](https://learn.microsoft.com/en-us/sql/relational-databases/security/encryption/transparent-data-encryption?view=sql-server-ver16)
+Verwacht `3` voor een versleutelde database. Volg TO §10.2 en T14
+met synthetische gegevens en een lege, afzonderlijke SQL Server-instantie:
+
+1. Leg de bestaande aantallen vast voor alerts en onderzoeken van twee
+   klanten, de koppelingen naar hun bewijsbestanden en de hashes van de
+   synthetische bestanden. Maak een volledige SQL-back-up en een
+   bijbehorende back-up van de bewijsbestanden.
+2. Haal het TDE-certificaat en de privésleutel op uit de herstelopslag.
+   Herstel het certificaat op de lege instantie en herstel de volledige
+   database. Herstel ook de bewijsbestanden.
+3. Herhaal de controle op versleutelingsstatus, aantallen, bestandshashes en
+   dossierkoppelingen. Lees beide dossiers terug met hun eigen testaccount.
+   Controleer dat de verkeerde klant geen toegang krijgt. Controleer met
+   de herstelde Data Protection-sleutelset ook bestaande 2FA-testgegevens.
+4. Registreer commit, omgeving, datum, uitkomst en herstelduur. Gebruik
+   testbewijs zonder klantgegevens, sleutels of verbindingsgegevens.
+   T14 toetst herstel van de volledige database. Herstel van één
+   klantschema is een afzonderlijke procedure.
 
 ## Dependencycontrole
 
