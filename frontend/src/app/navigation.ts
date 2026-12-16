@@ -4,6 +4,7 @@ import type { NavigationItem } from '../components/AppMenu';
 export type NavigationKey =
   | 'dashboard'
   | 'alerts'
+  | 'sla'
   | 'customers'
   | 'users'
   | 'keys'
@@ -14,6 +15,7 @@ export type NavigationKey =
 export const navigationItems: Readonly<Record<NavigationKey, NavigationItem>> = {
   dashboard: { label: 'Dashboard', href: '/' },
   alerts: { label: 'Werkvoorraad', href: '/alerts' },
+  sla: { label: 'SLA-rapportage', href: '/sla' },
   customers: { label: 'Klanten', href: '/customers' },
   users: { label: 'Gebruikers & rollen', href: '/users' },
   keys: { label: 'API-sleutels', href: '/keys' },
@@ -37,8 +39,8 @@ export const roleNavigation: Readonly<Record<Role, readonly NavigationKey[]>> = 
   Accountmanager: basic,
   'Ticket Intake Officer': basic,
   'Security Coordinator': workQueue,
-  'System Owner': basic,
-  'SOC-teamleider': workQueue,
+  'System Owner': workQueue,
+  'SOC-teamleider': ['dashboard', 'alerts', 'sla', 'account'],
 };
 
 export function allowedPages(user: User): readonly NavigationKey[] {

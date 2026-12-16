@@ -103,7 +103,8 @@ De rolregel staat op één plek: `WorkQueueService.ViewFor(role)`. De navigatie 
 | --- | --- |
 | `Analist` (Security Analyst) | Alleen werk waarvoor je **nu** de leidende verantwoordelijke bent (§2): dezelfde persoon die als `ownerName` wordt getoond. Toegang en weergave volgen één regel (`Responsible()`). |
 | `Senior analist`, `Security Coordinator`, `SOC-teamleider` | Alle alerts in de toegewezen klanten en scopes. |
-| `Beheerder`, `Klant`, `Accountmanager`, `Ticket Intake Officer`, `System Owner` | Geen toegang (`403`). |
+| `System Owner` | Alleen alerts bij eigen toegewezen tickets in de toegestane scopes. De ruwe payload is voor deze rol afgeschermd. |
+| `Beheerder`, `Klant`, `Accountmanager`, `Ticket Intake Officer` | Geen toegang (`403`). |
 
 **Status:** goedgekeurd in TO §8.2 (rollen en rechten) en FO §9 AC-02. Een rol zonder regel krijgt geen toegang (*deny by default*). Verandert de rechtenmatrix later via US-45, dan past alleen `ViewFor` aan.
 

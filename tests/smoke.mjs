@@ -1485,8 +1485,8 @@ console.log("PASS: US-48A platform audit integrity.");
     );
   }
 
-  // Ticket Intake Officer en System Owner hebben geen werkvoorraad (TO §8.2).
-  for (const role of ["Ticket Intake Officer", "System Owner"]) {
+  // Ticket Intake Officer heeft geen werkvoorraad.
+  for (const role of ["Ticket Intake Officer"]) {
     const client = await processUser(role, [north.id]);
     assert.equal((await queue(client)).status, 403, `${role}: lijst`);
     assert.equal(
@@ -1590,6 +1590,41 @@ console.log("PASS: US-48A platform audit integrity.");
   );
 
   console.log("PASS: US-05 alert- en ticketdetails.");
+
+  const assignmentCoordinator = processRoleAccounts[1].session;
+  const systemOwner = processRoleAccounts[2];
+  const candidate = leadQueue.items.find(
+    (item) => item.ticketId !== null && item.status === "Escalated",
+  );
+  assert(candidate, "Geen geclassificeerd demoticket");
+  const assignmentPath = `${detailPath(candidate)}/assignment`;
+  assert.equal((await systemOwner.session.request(assignmentPath)).status, 403);
+  const options = await assignmentCoordinator.ok(assignmentPath);
+  assert(options.owners.some((owner) => owner.id === systemOwner.account.id));
+  const result = await assignmentCoordinator.post(assignmentPath, {
+    ownerId: systemOwner.account.id,
+    priority: "High",
+    rowVersion: options.rowVersion,
+  });
+  assert.equal(result.status, "UnderInvestigation");
+  assert.equal(result.deadline, options.deadline);
+  assert((await ok(systemOwner.session)).items.some((item) => item.id === candidate.id));
+  const assignedDetail = await systemOwner.session.ok(detailPath(candidate));
+  assert.equal(assignedDetail.original, null);
+  assert.equal(assignedDetail.sla.resolution.deadline, options.deadline);
+  assert.equal(assignedDetail.sla.response.status, "Met");
+
+  const reportQuery = "sla-report?from=2026-11-01T00:00:00Z&to=2026-12-01T00:00:00Z";
+  assert.equal((await assignmentCoordinator.request(reportQuery)).status, 403);
+  const report = await lead.ok(reportQuery);
+  assert.equal(report.length, 1);
+  assert.equal(report[0].totals.organizationId, north.id);
+  assert.equal(report[0].currentPolicy.version, "demo-v1");
+  assert(report[0].totals.response.started > 0);
+  assert(report[0].totals.resolution.started > 0);
+  assert.equal((await lead.request(`${reportQuery}&organizationId=${delta.id}`)).status, 403);
+  console.log("PASS: US-06 toewijzing, US-08 SLA en US-09 klantgebonden rapportage.");
+
 }
 
 // ============================================================

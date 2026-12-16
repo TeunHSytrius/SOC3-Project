@@ -1,6 +1,8 @@
 import { Badge, Button, PageHeader, Panel } from '../../components/Ui';
 import { fmt } from '../../types/domain';
 import AlertTimeline from './AlertTimeline';
+import { SlaIndicator } from '../shared/SlaIndicator';
+import TicketAssignmentForm from './TicketAssignmentForm';
 import {
   investigationStatusLabel,
   ocsfFieldLabel,
@@ -18,6 +20,8 @@ import {
 interface WorkQueueDetailsProps {
   detail: WorkQueueDetail;
   onBack: () => void;
+  mayAssign: boolean;
+  onAssigned: () => void;
 }
 
 // Missing values are shown as missing, never filled in (US-05A).
@@ -100,7 +104,12 @@ function OriginalPanel({ detail }: { detail: WorkQueueDetail }) {
   );
 }
 
-export default function WorkQueueDetails({ detail, onBack }: WorkQueueDetailsProps) {
+export default function WorkQueueDetails({
+  detail,
+  onBack,
+  mayAssign,
+  onAssigned,
+}: WorkQueueDetailsProps) {
   const { item } = detail;
 
   return (
@@ -151,10 +160,14 @@ export default function WorkQueueDetails({ detail, onBack }: WorkQueueDetailsPro
             <dd>
               <Value value={item.deadline && fmt(item.deadline)} />
             </dd>
-            <dt>SLA-status</dt>
-            <dd>
-              <Value value={item.slaStatus} />
-            </dd>
+            {!detail.sla && (
+              <>
+                <dt>SLA-status</dt>
+                <dd>
+                  <Value value={item.slaStatus} />
+                </dd>
+              </>
+            )}
             <dt>Ticket</dt>
             <dd>
               <Value
@@ -174,6 +187,18 @@ export default function WorkQueueDetails({ detail, onBack }: WorkQueueDetailsPro
         </div>
       </Panel>
       {detail.ticket && <TicketPanel ticket={detail.ticket} />}
+      {detail.sla && (
+        <Panel title="SLA">
+          <SlaIndicator data={detail.sla} />
+        </Panel>
+      )}
+      {mayAssign && detail.ticket && (
+        <TicketAssignmentForm
+          key={item.id}
+          route={`workqueue/${item.organizationId}/${item.id}/assignment`}
+          onAssigned={onAssigned}
+        />
+      )}
       <OriginalPanel detail={detail} />
       <Panel title="Statusgeschiedenis" sub="Melding en ticket">
         <AlertTimeline history={detail.history} />

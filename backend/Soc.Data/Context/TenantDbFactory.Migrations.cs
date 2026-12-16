@@ -45,6 +45,17 @@ public sealed partial class TenantDbFactory
             await ApplyWorkflowSchemaAsync(db, schema);
         }
 
+        const string slaHistoryMigration = "003_InvestigationSlaHistory";
+        if (!applied.Contains(slaHistoryMigration, StringComparer.Ordinal))
+        {
+            await db.Database.ExecuteSqlInterpolatedAsync($"""
+                DECLARE @investigations nvarchar(280) = QUOTENAME({db.Schema}) + N'.[Investigations]';
+                IF OBJECT_ID(@investigations, N'U') IS NOT NULL
+                    AND COL_LENGTH(@investigations, N'HistoricalSlaResultJson') IS NULL
+                    EXEC(N'ALTER TABLE ' + @investigations + N' ADD [HistoricalSlaResultJson] nvarchar(max) NULL;');
+                """);
+        }
+
         await ValidateWorkflowColumnsAsync(db);
         await ValidateInvestigationSchemaAsync(db);
         if (!applied.Contains(WorkflowMigration, StringComparer.Ordinal))
@@ -57,6 +68,12 @@ public sealed partial class TenantDbFactory
             await BackfillInvestigationDetailsAsync(db, schema, tenant.Id);
             await db.Database.ExecuteSqlRawAsync(
                 $"INSERT INTO {history} ([MigrationId]) VALUES ({{0}});", investigationMigration);
+        }
+
+        if (!applied.Contains(slaHistoryMigration, StringComparer.Ordinal))
+        {
+            await db.Database.ExecuteSqlRawAsync(
+                $"INSERT INTO {history} ([MigrationId]) VALUES ({{0}});", slaHistoryMigration);
         }
 
         if (recoverCaseId is Guid caseId)
@@ -139,13 +156,15 @@ public sealed partial class TenantDbFactory
                     (N'CaseId', N'uniqueidentifier', 0), (N'OwnerId', N'uniqueidentifier', 1),
                     (N'RowVersion', N'timestamp', 0), (N'Status', N'nvarchar', 0),
                     (N'CreatedAt', N'datetimeoffset', 0), (N'CompletedAt', N'datetimeoffset', 1),
-                    (N'Summary', N'nvarchar', 1), (N'Conclusion', N'nvarchar', 1)
+                    (N'Summary', N'nvarchar', 1), (N'Conclusion', N'nvarchar', 1),
+                    (N'HistoricalSlaResultJson', N'nvarchar', 1)
                 ) expected(column_name, type_name, nullable)
                 EXCEPT
                 SELECT c.name, TYPE_NAME(c.user_type_id), CONVERT(int, c.is_nullable)
                 FROM sys.columns c WHERE c.object_id = @table
+                    AND c.is_computed = 0
                     AND (TYPE_NAME(c.user_type_id) <> N'nvarchar' OR c.max_length = -1)
-            ) OR (SELECT COUNT(*) FROM sys.columns WHERE object_id = @table) <> 10
+            ) OR (SELECT COUNT(*) FROM sys.columns WHERE object_id = @table) <> 11
                 THROW 50002, 'Investigations has unexpected columns or types.', 1;
 
             IF NOT EXISTS (

@@ -73,6 +73,7 @@ public sealed record WorkQueueItem
 public sealed record WorkQueueDetail
 {
     public WorkQueueItem Item { get; init; } = new();
+    public SlaIndicatorDto? Sla { get; init; }
     public string? Description { get; init; }
     public string? Classification { get; init; }
     public DateTimeOffset? OccurredAt { get; init; }

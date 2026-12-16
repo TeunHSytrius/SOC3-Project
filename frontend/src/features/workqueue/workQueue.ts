@@ -1,3 +1,4 @@
+import type { SlaIndicatorData } from '../shared/slaIndicatorData';
 // Contract of GET api/v1/workqueue; see docs/WORKQUEUE.md.
 
 export const workQueueStatuses = Object.freeze([
@@ -79,6 +80,7 @@ export interface WorkQueueTicketDetail {
 }
 
 export interface WorkQueueDetail {
+  sla?: SlaIndicatorData | null;
   item: WorkQueueItem;
   description: string | null;
   classification: string | null;
