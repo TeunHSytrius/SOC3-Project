@@ -4,6 +4,8 @@ using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.AspNetCore.DataProtection;
 using System.Threading.RateLimiting;
 using Soc.Api.Security;
+using Soc.Api.Controllers;
+using Microsoft.AspNetCore.Mvc.Controllers;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Soc.Data.Context;
@@ -157,6 +159,7 @@ builder.Services.AddScoped<UserManagementService>();
 builder.Services.AddScoped<ApiKeyService>();
 builder.Services.AddScoped<WorkQueueService>();
 builder.Services.AddScoped<IApiKeyValidator, ApiKeyValidator>();
+builder.Services.AddScoped<AlertIngestService>();
 builder.Services.AddSingleton<ApiErrorLog>();
 var app = builder.Build();
 if (!demo)
@@ -205,13 +208,24 @@ app.Use(async (context, next) =>
 });
 app.UseRateLimiter();
 // Browser mutations require CSRF protection.
+// External alert ingestion uses mandatory API-key validation.
 app.Use(async (context, next) =>
 {
     bool isMutation = HttpMethods.IsPost(context.Request.Method) ||
         HttpMethods.IsPatch(context.Request.Method);
     bool isApi = context.Request.Path.StartsWithSegments("/api/v1");
 
-    if (isMutation && isApi)
+    var controllerAction = context.GetEndpoint()?
+        .Metadata.GetMetadata<ControllerActionDescriptor>();
+
+    bool isAlertIngest =
+        HttpMethods.IsPost(context.Request.Method) &&
+        controllerAction?.ControllerTypeInfo.AsType() ==
+            typeof(AlertIngestController) &&
+        controllerAction?.MethodInfo.Name ==
+            nameof(AlertIngestController.Receive);
+
+    if (isMutation && isApi && !isAlertIngest)
     {
         try
         {
