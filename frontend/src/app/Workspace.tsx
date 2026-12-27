@@ -14,6 +14,7 @@ import ErrorLog from '../features/admin/ErrorLog';
 
 import DashboardPage from '../features/dashboard/DashboardPage';
 import WorkQueuePage from '../features/workqueue/WorkQueuePage';
+import TicketIntakePage from '../features/intake/TicketIntakePage';
 import AccountPage from '../features/auth/AccountPage';
 import ActionDialog from '../features/shared/ActionDialog';
 
@@ -52,6 +53,11 @@ function WorkspacePage({
 
     case 'alerts':
       return <WorkQueuePage state={state} navigate={actions.navigate} />;
+
+    case 'intake':
+      return (
+        <TicketIntakePage key={state.user.id} state={state} refreshVersion={keyRefreshVersion} />
+      );
 
     case 'customers':
       return <CustomersPage {...pageProps} />;

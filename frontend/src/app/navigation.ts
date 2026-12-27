@@ -4,6 +4,7 @@ import type { NavigationItem } from '../components/AppMenu';
 export type NavigationKey =
   | 'dashboard'
   | 'alerts'
+  | 'intake'
   | 'customers'
   | 'users'
   | 'keys'
@@ -14,6 +15,7 @@ export type NavigationKey =
 export const navigationItems: Readonly<Record<NavigationKey, NavigationItem>> = {
   dashboard: { label: 'Dashboard', href: '/' },
   alerts: { label: 'Werkvoorraad', href: '/alerts' },
+  intake: { label: 'Ticketintake', href: '/intake' },
   customers: { label: 'Klanten', href: '/customers' },
   users: { label: 'Gebruikers & rollen', href: '/users' },
   keys: { label: 'API-sleutels', href: '/keys' },
@@ -35,7 +37,7 @@ export const roleNavigation: Readonly<Record<Role, readonly NavigationKey[]>> = 
   'Senior analist': workQueue,
   Klant: basic,
   Accountmanager: basic,
-  'Ticket Intake Officer': basic,
+  'Ticket Intake Officer': ['dashboard', 'intake', 'account'],
   'Security Coordinator': workQueue,
   'System Owner': basic,
   'SOC-teamleider': workQueue,

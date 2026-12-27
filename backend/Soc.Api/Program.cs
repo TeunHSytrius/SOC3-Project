@@ -1,3 +1,4 @@
+
 using Soc.Api.Diagnostics;
 using Microsoft.AspNetCore.Antiforgery;
 using Microsoft.AspNetCore.RateLimiting;
@@ -160,6 +161,8 @@ builder.Services.AddScoped<ApiKeyService>();
 builder.Services.AddScoped<WorkQueueService>();
 builder.Services.AddScoped<IApiKeyValidator, ApiKeyValidator>();
 builder.Services.AddScoped<AlertIngestService>();
+builder.Services.AddScoped<WorkflowTransitionService>();
+builder.Services.AddScoped<TicketIntakeService>();
 builder.Services.AddSingleton<ApiErrorLog>();
 var app = builder.Build();
 if (!demo)

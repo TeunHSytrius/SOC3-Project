@@ -27,7 +27,7 @@ const expectedLinks: Record<Role, string[]> = {
   'Senior analist': ['/', '/alerts', '/account'],
   Klant: ['/', '/account'],
   Accountmanager: ['/', '/account'],
-  'Ticket Intake Officer': ['/', '/account'],
+  'Ticket Intake Officer': ['/', '/intake', '/account'],
   'Security Coordinator': ['/', '/alerts', '/account'],
   'System Owner': ['/', '/account'],
   'SOC-teamleider': ['/', '/alerts', '/account'],
@@ -36,6 +36,7 @@ const expectedLinks: Record<Role, string[]> = {
 const allPages = [
   'dashboard',
   'alerts',
+  'intake',
   'customers',
   'users',
   'keys',
@@ -103,13 +104,16 @@ describe('rolgebonden navigatie', () => {
     }
   });
 
-  test('procesrollen zonder werkvoorraad krijgen alleen Dashboard en Account', () => {
-    for (const role of ['Ticket Intake Officer', 'System Owner']) {
-      assert.deepEqual(
-        getNavigation(fixture(role)).map((item) => item.label),
-        ['Dashboard', 'Account'],
-      );
-    }
+  test('procesrollen krijgen uitsluitend hun beschikbare procespagina', () => {
+    assert.deepEqual(
+      getNavigation(fixture('System Owner')).map((item) => item.label),
+      ['Dashboard', 'Account'],
+    );
+
+    assert.deepEqual(
+      getNavigation(fixture('Ticket Intake Officer')).map((item) => item.label),
+      ['Dashboard', 'Ticketintake', 'Account'],
+    );
 
     for (const role of ['Security Coordinator', 'SOC-teamleider']) {
       assert.deepEqual(
@@ -126,6 +130,7 @@ describe('rolgebonden navigatie', () => {
       assert.deepEqual(hrefs(user), ['/account'], role);
       assert.equal(canOpenPage(user, 'dashboard'), false, role);
       assert.equal(canOpenPage(user, 'alerts'), false, role);
+      assert.equal(canOpenPage(user, 'intake'), false, role);
       assert.equal(canOpenPage(user, 'keys'), false, role);
     }
   });
@@ -162,5 +167,27 @@ describe('rolgebonden navigatie', () => {
   test('een onbekende rol of ontbrekende gebruiker kan geen sleutels beheren', () => {
     assert.equal(canOpenPage(fixture('Onbekend'), 'keys'), false);
     assert.equal(canOpenPage(null, 'keys'), false);
+  });
+
+  test('US-37: alleen de Ticket Intake Officer kan intake openen', () => {
+    for (const role of roles) {
+      const user = fixture(role);
+      const allowed = role === 'Ticket Intake Officer';
+
+      assert.equal(canOpenPage(user, 'intake'), allowed, role);
+      assert.equal(hrefs(user).includes('/intake'), allowed, role);
+    }
+  });
+
+  test('US-37: intake vereist de bestaande 2FA-afscherming', () => {
+    const user = fixture('Ticket Intake Officer', true);
+
+    assert.equal(canOpenPage(user, 'intake'), false);
+    assert.ok(!hrefs(user).includes('/intake'));
+  });
+
+  test('US-37: onbekende rollen en anonieme gebruikers hebben geen intake', () => {
+    assert.equal(canOpenPage(fixture('Onbekend'), 'intake'), false);
+    assert.equal(canOpenPage(null, 'intake'), false);
   });
 });
