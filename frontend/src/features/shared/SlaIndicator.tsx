@@ -16,6 +16,12 @@ export function SlaIndicator({ data }: { data: SlaIndicatorData }) {
             <dd>{section.completedAt ? fmt(section.completedAt) : '—'}</dd>
             <dt>Deadline</dt>
             <dd>{section.deadline ? fmt(section.deadline) : '—'}</dd>
+            {section.policyDeadline && (
+              <>
+                <dt>Oorspronkelijke SLA-deadline</dt>
+                <dd>{fmt(section.policyDeadline)}</dd>
+              </>
+            )}
             <dt>Resterende tijd</dt>
             <dd>{section.remainingLabel}</dd>
           </dl>

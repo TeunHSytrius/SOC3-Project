@@ -1292,8 +1292,8 @@ console.log("PASS: US-48A platform audit integrity.");
     "Ontbrekende prioriteit moet null blijven",
   );
   assert(
-    all.items.every((item) => item.slaStatus === null),
-    "SLA-status volgt uit US-08",
+    all.items.every((item) => item.slaStatus && item.deadline),
+    "De werkvoorraad toont de SLA-status en deadline voor demobeleid",
   );
 
   // Sortering en paginering op ontvangsttijd.
@@ -1601,17 +1601,28 @@ console.log("PASS: US-48A platform audit integrity.");
   assert.equal((await systemOwner.session.request(assignmentPath)).status, 403);
   const options = await assignmentCoordinator.ok(assignmentPath);
   assert(options.owners.some((owner) => owner.id === systemOwner.account.id));
+  const overrideDeadline = new Date(Date.parse(options.deadline) + 30 * 60 * 1000).toISOString();
   const result = await assignmentCoordinator.post(assignmentPath, {
     ownerId: systemOwner.account.id,
     priority: "High",
     rowVersion: options.rowVersion,
+    overrideDeadline,
+    overrideReason: "Extra tijd voor het onderzoek",
   });
   assert.equal(result.status, "UnderInvestigation");
-  assert.equal(result.deadline, options.deadline);
-  assert((await ok(systemOwner.session)).items.some((item) => item.id === candidate.id));
+  assert.equal(Date.parse(result.deadline), Date.parse(overrideDeadline));
+  const assignedRow = (await ok(systemOwner.session)).items.find((item) => item.id === candidate.id);
+  assert(assignedRow, "Toegewezen ticket ontbreekt in de werkvoorraad");
+  assert.equal(assignedRow.deadline, result.deadline);
+  assert(assignedRow.slaStatus);
   const assignedDetail = await systemOwner.session.ok(detailPath(candidate));
   assert.equal(assignedDetail.original, null);
-  assert.equal(assignedDetail.sla.resolution.deadline, options.deadline);
+  assert.equal(assignedDetail.description, null);
+  assert.equal(assignedDetail.classification, null);
+  assert.equal(assignedDetail.restricted, true);
+  assert.deepEqual(assignedDetail.history, []);
+  assert.equal(assignedDetail.sla.resolution.deadline, result.deadline);
+  assert.equal(assignedDetail.sla.resolution.policyDeadline, options.deadline);
   assert.equal(assignedDetail.sla.response.status, "Met");
 
   const reportQuery = "sla-report?from=2026-11-01T00:00:00Z&to=2026-12-01T00:00:00Z";

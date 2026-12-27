@@ -14,9 +14,10 @@ public sealed record SlaIndicatorMeasurementDto(
     DateTimeOffset? CompletedAt,
     DateTimeOffset? Deadline,
     double? RemainingSeconds,
-    SlaMeasurementStatus Status)
+    SlaMeasurementStatus Status,
+    DateTimeOffset? PolicyDeadline = null)
 {
     internal static SlaIndicatorMeasurementDto FromMeasurement(SlaMeasurement measurement) =>
         new(measurement.StartedAt, measurement.CompletedAt, measurement.Deadline,
-            measurement.Remaining?.TotalSeconds, measurement.Status);
+            measurement.Remaining?.TotalSeconds, measurement.Status, measurement.PolicyDeadline);
 }

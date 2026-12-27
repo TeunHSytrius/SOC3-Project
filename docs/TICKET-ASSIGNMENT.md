@@ -1,29 +1,51 @@
 # US-06 Ticket toewijzen
 
-De toewijzingsservice gebruikt de bestaande klant- en scopebinding, ticketstatus
-en `RowVersion`. De aanroepende feature levert een bevoegde scope en haalt
-op de server de deadline en beleidsversie uit US-08. Een afwijkende deadline
-vereist een motivatie. Toewijzing en audit worden samen opgeslagen.
+De Security Coordinator kiest een System Owner binnen de klant en scope
+van het ticket, een prioriteit en eventueel een afwijkende deadline. De
+server valideert de huidige `RowVersion` en slaat de wijziging en audit
+samen op. Na toewijzing staat het ticket op `UnderInvestigation`.
 
-Een ticket kan meerdere gekoppelde alerts hebben. De workflow levert
-server-side de alert-ID na controle van de volledige classificatie. De
-toewijzingsservice controleert de ticket- en scopebinding van die alert
-en accepteert `Investigate` en `ConfirmedIncident`. De audit bewaart de
-gekozen alert-ID. De deadline komt uit de afhandelmeting van het ticket. Toewijzing is beschikbaar voor open tickets en tickets in
-onderzoek. De service zet het ticket op `UnderInvestigation`.
+## Deadline en audit
 
-`TicketAssignmentValidationTests` controleert de bevoegdheden en
-`TicketAssignmentServiceTests` toetst de opslag, deadline, audit en
-versiecontrole met een beleidsfixture op SQL Server.
+Het klantbeleid levert de oorspronkelijke deadline. Het ticket bewaart
+de geldende deadline in `Cases.Deadline`. Bij een afwijking is een
+motivatie verplicht. De audit bewaart beide deadlines, de beleidsversie,
+de motivatie en de gebruikte alert-ID. De indicator en rapportage meten
+afhandeling tegen de deadline op het ticket. De indicator laat bij een
+afwijking ook de oorspronkelijke beleidsdeadline zien. Bij een nieuwe
+toewijzing zonder afwijking geldt de beleidsdeadline.
 
-De Coordinator kiest vanuit een geclassificeerde melding een beschikbare
-System Owner, prioriteit en eventueel een gemotiveerde afwijkende
-deadline. De server gebruikt de gekozen melding voor de gecontroleerde
-classificatie. In het huidige model geldt een opgeslagen triage-uitkomst
-`Investigate` of `ConfirmedIncident` als bewijs van classificatie. Er is
-nog geen afzonderlijk veld voor volledigheid.
+## Classificatiecontract ter bevestiging
 
-De SLA-deadline loopt vanaf ticketaanmaak, ongeacht welke gekoppelde alert
-de Coordinator opent. Een System Owner krijgt werkvoorraadtoegang voor
-eigen toegewezen tickets in bevoegde scopes. De bestaande lijst- en
-detailfilters handhaven die grens ook na overdracht.
+De alert waarmee de Coordinator de toewijzing opent moet aan dat ticket
+en dezelfde scope gekoppeld zijn. Op basis van de huidige gegevens
+controleren formulier en mutatie beide `FirstHandledAt` en een
+opgeslagen uitkomst `Investigate` of `ConfirmedIncident`. Ook als er
+meerdere alerts hangen, kan een andere alert de controles voor de
+geselecteerde alert niet overnemen. De afhandeldeadline blijft per
+ticket berekend.
+
+TO §4.2 vereist ook een toelichting. Het huidige alertmodel heeft geen
+veld voor die toelichting of een signaal dat de classificatie volledig
+is. Voor volledige acceptatie moeten US-07 en US-37 aangeven hoe de
+workflow dit verifieert en of de geselecteerde alert mag leiden bij
+meerdere gekoppelde alerts.
+
+## Toegang System Owner
+
+De werkvoorraad gebruikt de bestaande klant- en scopebinding en filtert
+op de actuele ticketeigenaar. De eigenaar krijgt nummer, klant, status,
+prioriteit, eigenaar, deadline en SLA-tijden van het eigen ticket.
+Alertbron, vrije tekst, payload en alert- en tickethistorie zitten
+buiten deze voorlopige toegang. US-45 en US-48 moeten de toegestane
+velden en historie bevestigen voordat die toegang kan worden uitgebreid.
+
+## Testbewijs
+
+| Kaarttest | Dekking in deze PR |
+| --- | --- |
+| US-06-T01 / AC01 | `TicketAssignmentValidationTests` controleert de Coordinator. `TicketAssignmentServiceTests` weigert onvolledig opgepakte of ongeldige alerts en toetst beide toegestane uitkomsten. De classificatietoelichting wacht op US-07/37. |
+| US-06-T02 / AC02 | `TicketAssignmentValidationTests` controleert zelftoewijzing, rol, klant en scope. |
+| US-06-T03 / AC03 | `TicketAssignmentServiceTests` verifieert de verplichte motivatie en de audit met beide deadlines. De SQL-workflowtest vergelijkt lijst, detail en rapportage. |
+| US-06-T04 / AC04 | `WorkQueueTests` en `tests/smoke.mjs` controleren toewijzing, uitvoeringsstatus en beperkte werkvoorraadtoegang. |
+| US-06-T05 / AC05 | `TicketAssignmentServiceTests` weigert een verouderde versie en verifieert dat geen extra auditregel wordt opgeslagen. |

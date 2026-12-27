@@ -21,8 +21,9 @@ Resterende tijd onder nul geeft de overschrijding weer.
   tot de eerste behandeling (`Alert.FirstHandledAt`), conform TO §9.1
   en de bevestigde afspraak. Tot de eerste behandeling loopt de
   meting door tot het peilmoment.
-- **Afhandeling.** De meting loopt vanaf ticketaanmaak tot afsluiten.
-  De afsluitactie in US-38 kan `InvestigationSlaHistory.StageAsync` aan op de tenantcontext
+- **Afhandeling.** De voorlopige meting loopt vanaf ticketaanmaak tot
+  afsluiten. De afsluitactie in US-38 kan
+  `InvestigationSlaHistory.StageAsync` aanroepen op de tenantcontext
   waarin het onderzoek wordt afgesloten. Gebruik de bevoegde scope en sla
   het onderzoek en resultaat samen op met `SaveChangesAsync`. Bij
   gelijktijdige wijzigingen beschermt de bestaande `RowVersion` beide.
@@ -45,17 +46,20 @@ wanneer betrouwbare lifecycle- en beleidsgegevens beschikbaar zijn.
 | Kaarttest | Dekking in `SlaCalculatorTests` | Resterende verificatie |
 | --- | --- | --- |
 | US-08-T01 | Twee organisaties, verschillende versies en onderscheiden startmomenten voor reactie en afhandeling. | Versiekeuze via `SlaPolicyCatalogTests` en de SQL-workflowtest. |
-| US-08-T02 | Ingevulde en ontbrekende tijdstippen, afzonderlijke deadlines, status en resterende tijd in de DTO. `slaIndicator.test.ts` controleert de weergavegegevens. | Werkvoorraaddetail toont beide metingen vanuit de API. |
-| US-08-T03 | Eén tick vóór, op en na grenzen, veranderde waarschuwingstijd en expliciete grensregels. | De applicatie gebruikt de inclusieve grenzen die hieronder zijn vastgelegd. |
+| US-08-T02 | Ingevulde en ontbrekende tijdstippen, afzonderlijke deadlines, status en resterende tijd in de DTO. `slaIndicator.test.ts` controleert de weergavegegevens. | De API-smoketest controleert de status in de lijst en beide metingen in het detail; de SQL-workflowtest controleert dezelfde afwijkende deadline in lijst, detail en rapportage. |
+| US-08-T03 | Eén tick vóór, op en na grenzen, veranderde waarschuwingstijd en expliciete grensregels. | De voorlopige grensregels hieronder wachten op bevestiging door US-39. |
 | US-08-T04 | Een eerder resultaat behoudt versie, deadline en status na berekening met ander beleid. `InvestigationSlaHistoryTests` controleert ook upgrade, opslag en teruglezen op SQL Server. | De daadwerkelijke afsluitactie valt onder US-38. |
 
-## Beleidsbron en lifecycle voor deze oplevering
+## Tijdelijke beleidsbron en meetcontract
 
 Zolang het klantcontract uit US-39 nog geen afzonderlijke termijnen en
 versies levert, leest de applicatie een versiegeschiedenis uit de
 deploymentconfiguratie. Er is geen beheerinterface. Voeg een nieuwe
 configuratieregel toe voor een beleidswijziging en behoud oudere regels.
-Het tijdstip waarop de meting begon bepaalt welke versie geldt.
+De tijdelijke bron kiest de versie op het startmoment van elke meting.
+Het toevoegen van een latere versie wijzigt eerdere metingen niet zolang
+de oorspronkelijke versies beschikbaar en ongewijzigd blijven. Vervang
+de configuratiebron zodra US-39 het klantbeleid levert.
 
 Voorbeeld van configuratie voor een synthetische klant:
 
@@ -83,12 +87,20 @@ versie meldt de rapportage de ontbrekende meting en biedt de werkvoorraad
 geen toewijzing met een verzonnen deadline aan. Demo gebruikt de
 bestaande reactietermijn per klant en één dag voor afhandeling.
 
-Reactietijd loopt vanaf ontvangst tot de eerste behandeling.
-Afhandeltijd loopt vanaf het aanmaken van het ticket tot het afsluiten
-van het onderzoek. Een bestaande sluitdatum van het ticket dient als
+TO §9.1 beschrijft reactietijd vanaf ontvangst tot de eerste behandeling.
+Voor deze PR meten we afhandeltijd vanaf het aanmaken van het ticket tot
+het afsluiten van het onderzoek. Een bestaande sluitdatum van het ticket dient als
 eindmoment bij oudere dossiers zonder onderzoeksafsluiting. De
 afhandeldeadline is één tijdstip per ticket, ook bij meerdere alerts.
 Waarschuwing en overschrijding gelden vanaf hun grens. Afronding exact op
 de deadline telt als op tijd. De rapportage gebruikt UTC en telt open
 overschrijdingen als te laat. Reeds vastgelegde onderzoeksresultaten
-behouden hun oorspronkelijke versie.
+behouden hun oorspronkelijke versie en geldende deadline. Voor open
+tickets gebruiken de indicator en rapportage de opgeslagen ticketdeadline
+als die er is, inclusief een gemotiveerde afwijking. De reactiemeting
+blijft per alert. De lijst toont reactie voor een losse alert en
+afhandeling voor een gekoppeld ticket.
+
+US-39 en de workflow moeten nog bevestigen welke start- en stopmomenten,
+grensregels en versieregels definitief gelden. De code en tests gebruiken
+de hierboven beschreven werkafspraken tot die bevestiging er is.

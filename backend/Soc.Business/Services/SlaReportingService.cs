@@ -12,8 +12,6 @@ public sealed record SlaReportCustomer(string Name, SlaAgreement? CurrentPolicy,
 
 public sealed class SlaReportingService(SocService platform, TenantDbFactory factory, SlaPolicyCatalog policies)
 {
-    internal static readonly SlaMeasurement NotStarted = new(null, null, null, null, null, SlaMeasurementStatus.NotStarted);
-
     public async Task<IReadOnlyList<SlaReportCustomer>> QueryAsync(
         AppUser user, Guid? organizationId, DateTimeOffset from, DateTimeOffset to, CancellationToken cancellationToken)
     {
@@ -42,21 +40,18 @@ public sealed class SlaReportingService(SocService platform, TenantDbFactory fac
                     var measurement = SlaCalculator.AssessAlertResponse(
                         tenant.Id, policy, SlaPolicyCatalog.Boundaries, alert, now);
                     rows.Add(new ScopedSlaAssessment(alert.ScopeId,
-                        new SlaAssessment(policy, SlaPolicyCatalog.Boundaries, now, measurement, NotStarted)));
+                        new SlaAssessment(policy, SlaPolicyCatalog.Boundaries, now, measurement, WorkflowSla.NotStarted)));
                 }
             }
 
             foreach (var ticket in tickets)
             {
-                if (ticket.Investigation?.HistoricalSlaResultJson is { } history)
+                var assessment = WorkflowSla.Resolution(policies, tenant,
+                    new SlaMilestones(ticket.CreatedAt, ticket.Investigation?.CompletedAt ?? ticket.ClosedAt),
+                    ticket.Deadline, ticket.Investigation?.HistoricalSlaResultJson, now);
+                if (assessment is not null)
                 {
-                    var assessment = InvestigationSlaHistory.Deserialize(history);
-                    Require(assessment.Policy.TenantId == tenant.Id, "De opgeslagen SLA-meting heeft een ongeldige klantbinding.", 409);
-                    rows.Add(new ScopedSlaAssessment(ticket.ScopeId, assessment with { Response = NotStarted }));
-                }
-                else if (policies.At(tenant, ticket.CreatedAt) is { } policy)
-                {
-                    rows.Add(new ScopedSlaAssessment(ticket.ScopeId, TicketWorkflow.Resolution(tenant, ticket, policy, now)));
+                    rows.Add(new ScopedSlaAssessment(ticket.ScopeId, assessment with { Response = WorkflowSla.NotStarted }));
                 }
             }
 

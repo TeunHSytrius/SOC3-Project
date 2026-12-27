@@ -81,6 +81,7 @@ export interface WorkQueueTicketDetail {
 
 export interface WorkQueueDetail {
   sla?: SlaIndicatorData | null;
+  restricted?: boolean;
   item: WorkQueueItem;
   description: string | null;
   classification: string | null;

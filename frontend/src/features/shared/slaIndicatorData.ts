@@ -4,6 +4,7 @@ interface SlaMeasurement {
   startedAt: string | null;
   completedAt: string | null;
   deadline: string | null;
+  policyDeadline?: string | null;
   remainingSeconds: number | null;
   status: SlaStatus;
 }
@@ -21,6 +22,10 @@ const statusLabels: Record<SlaStatus, string> = {
   Met: 'Op tijd afgerond',
   Breached: 'Te laat afgerond',
 };
+
+export function slaStatusLabel(status: string) {
+  return Object.hasOwn(statusLabels, status) ? statusLabels[status as SlaStatus] : status;
+}
 
 export function remainingTimeLabel(seconds: number | null) {
   if (seconds == null) return '—';
@@ -40,7 +45,7 @@ export function slaIndicatorSections(data: SlaIndicatorData) {
     title,
     completionLabel,
     ...measurement,
-    statusLabel: statusLabels[measurement.status],
+    statusLabel: slaStatusLabel(measurement.status),
     remainingLabel: remainingTimeLabel(measurement.remainingSeconds),
   }));
 }

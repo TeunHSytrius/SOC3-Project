@@ -16,8 +16,7 @@ public sealed record TicketAssignmentResult(
 
 public sealed class TicketAssignmentService(SocDbContext platform, TenantDbFactory factory)
 {
-    // The calling workflow supplies an alert after verifying its completed classification
-    // and calculates the applicable deadline on the server through US-08.
+    // The calling workflow supplies the selected alert and the policy deadline calculated on the server.
     public async Task<TicketAssignmentResult> AssignAsync(
         AppUser coordinator,
         Tenant tenant,
@@ -42,9 +41,9 @@ public sealed class TicketAssignmentService(SocDbContext platform, TenantDbFacto
 
         var triage = await db.Alerts
             .Where(alert => alert.Id == classifiedAlertId && alert.ScopeId == scopeId && alert.CaseId == ticket.Id)
-            .Select(alert => alert.Triage)
+            .Select(alert => new { alert.Triage, alert.FirstHandledAt })
             .SingleOrDefaultAsync(cancellationToken);
-        Require(triage is "Investigate" or "ConfirmedIncident",
+        Require(triage is not null && TicketAssignmentValidation.IsEligibleForAssignment(triage.Triage, triage.FirstHandledAt),
             "Het ticket heeft nog geen afgeronde classificatie voor onderzoek.", 409);
         Require(ticket.Status is TicketStatus.Open or TicketStatus.UnderInvestigation,
             "In deze ticketstatus is toewijzen niet mogelijk.", 409);

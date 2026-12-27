@@ -115,77 +115,79 @@ export default function WorkQueueDetails({
   return (
     <div className="fragment">
       <PageHeader
-        title={item.title ?? item.number}
+        title={item.title ?? item.ticketNumber ?? item.number}
         sub={`${item.number} · ${item.organizationName}`}
         action={<Button onClick={onBack}>Terug naar werkvoorraad</Button>}
       />
-      <Panel title="Melding" sub={item.organizationName}>
-        <div className="workqueue-detail">
-          <div className="workqueue-detail-status">
-            <Badge value={priorityLabel(item.priority)} kind={priorityKind(item.priority)} />
-            <Badge value={statusLabel(item.status)} kind={statusKind(item.status)} />
+      {!detail.restricted && (
+        <Panel title="Melding" sub={item.organizationName}>
+          <div className="workqueue-detail">
+            <div className="workqueue-detail-status">
+              <Badge value={priorityLabel(item.priority)} kind={priorityKind(item.priority)} />
+              <Badge value={statusLabel(item.status)} kind={statusKind(item.status)} />
+            </div>
+            <p>
+              <Value value={detail.description} />
+            </p>
+            <dl>
+              <dt>Bron</dt>
+              <dd>
+                <Value value={item.source} />
+              </dd>
+              <dt>Ontvangen</dt>
+              <dd>{fmt(item.receivedAt)}</dd>
+              <dt>Opgetreden bij de bron</dt>
+              <dd>
+                <Value value={detail.occurredAt && fmt(detail.occurredAt)} />
+              </dd>
+              <dt>Bron-IP</dt>
+              <dd>
+                {/* OCSF src_endpoint.ip from the normalized payload (US-02). */}
+                <Value value={detail.sourceIp} />
+              </dd>
+              <dt>Classificatie</dt>
+              <dd>
+                <Value value={detail.classification} />
+              </dd>
+              <dt>Verantwoordelijke</dt>
+              <dd>
+                <Value
+                  value={
+                    item.ownerName && `${item.ownerName} (${responsibleLabel(item.responsibleFor)})`
+                  }
+                />
+              </dd>
+              <dt>Deadline</dt>
+              <dd>
+                <Value value={item.deadline && fmt(item.deadline)} />
+              </dd>
+              {!detail.sla && (
+                <>
+                  <dt>SLA-status</dt>
+                  <dd>
+                    <Value value={item.slaStatus} />
+                  </dd>
+                </>
+              )}
+              <dt>Ticket</dt>
+              <dd>
+                <Value
+                  value={
+                    item.ticketNumber &&
+                    [item.ticketNumber, ticketStatusLabel(item.ticketStatus)]
+                      .filter(Boolean)
+                      .join(' · ')
+                  }
+                />
+              </dd>
+              <dt>Onderzoek</dt>
+              <dd>
+                <Value value={investigationStatusLabel(item.investigationStatus)} />
+              </dd>
+            </dl>
           </div>
-          <p>
-            <Value value={detail.description} />
-          </p>
-          <dl>
-            <dt>Bron</dt>
-            <dd>
-              <Value value={item.source} />
-            </dd>
-            <dt>Ontvangen</dt>
-            <dd>{fmt(item.receivedAt)}</dd>
-            <dt>Opgetreden bij de bron</dt>
-            <dd>
-              <Value value={detail.occurredAt && fmt(detail.occurredAt)} />
-            </dd>
-            <dt>Bron-IP</dt>
-            <dd>
-              {/* OCSF src_endpoint.ip from the normalized payload (US-02). */}
-              <Value value={detail.sourceIp} />
-            </dd>
-            <dt>Classificatie</dt>
-            <dd>
-              <Value value={detail.classification} />
-            </dd>
-            <dt>Verantwoordelijke</dt>
-            <dd>
-              <Value
-                value={
-                  item.ownerName && `${item.ownerName} (${responsibleLabel(item.responsibleFor)})`
-                }
-              />
-            </dd>
-            <dt>Deadline</dt>
-            <dd>
-              <Value value={item.deadline && fmt(item.deadline)} />
-            </dd>
-            {!detail.sla && (
-              <>
-                <dt>SLA-status</dt>
-                <dd>
-                  <Value value={item.slaStatus} />
-                </dd>
-              </>
-            )}
-            <dt>Ticket</dt>
-            <dd>
-              <Value
-                value={
-                  item.ticketNumber &&
-                  [item.ticketNumber, ticketStatusLabel(item.ticketStatus)]
-                    .filter(Boolean)
-                    .join(' · ')
-                }
-              />
-            </dd>
-            <dt>Onderzoek</dt>
-            <dd>
-              <Value value={investigationStatusLabel(item.investigationStatus)} />
-            </dd>
-          </dl>
-        </div>
-      </Panel>
+        </Panel>
+      )}
       {detail.ticket && <TicketPanel ticket={detail.ticket} />}
       {detail.sla && (
         <Panel title="SLA">
@@ -199,10 +201,14 @@ export default function WorkQueueDetails({
           onAssigned={onAssigned}
         />
       )}
-      <OriginalPanel detail={detail} />
-      <Panel title="Statusgeschiedenis" sub="Melding en ticket">
-        <AlertTimeline history={detail.history} />
-      </Panel>
+      {!detail.restricted && (
+        <>
+          <OriginalPanel detail={detail} />
+          <Panel title="Statusgeschiedenis" sub="Melding en ticket">
+            <AlertTimeline history={detail.history} />
+          </Panel>
+        </>
+      )}
     </div>
   );
 }

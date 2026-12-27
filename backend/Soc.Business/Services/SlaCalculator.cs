@@ -6,7 +6,7 @@ public sealed record SlaTarget(TimeSpan Duration, TimeSpan WarningTime);
 
 public sealed record SlaPolicyVersion(Guid TenantId, string Version, SlaTarget Response, SlaTarget Resolution);
 
-// These choices come from the agreed SLA contract and have no implicit defaults.
+// The policy integration supplies boundary choices explicitly.
 public sealed record SlaBoundaryRules(
     bool WarnAtThreshold, bool ExpireAtDeadline, bool CompletionAtDeadlineIsOnTime);
 
@@ -28,7 +28,8 @@ public sealed record SlaMeasurement(
     DateTimeOffset? Deadline,
     TimeSpan? Elapsed,
     TimeSpan? Remaining,
-    SlaMeasurementStatus Status);
+    SlaMeasurementStatus Status,
+    DateTimeOffset? PolicyDeadline = null);
 
 public sealed record SlaAssessment(
     SlaPolicyVersion Policy,
@@ -45,20 +46,28 @@ public static class SlaCalculator
         SlaBoundaryRules boundaries,
         SlaMilestones response,
         SlaMilestones resolution,
-        DateTimeOffset assessedAt)
+        DateTimeOffset assessedAt,
+        DateTimeOffset? effectiveResolutionDeadline = null)
     {
         ValidatePolicy(tenantId, policy);
 
         return new SlaAssessment(policy, boundaries, assessedAt,
             Measure(policy.Response, boundaries, response, assessedAt),
-            Measure(policy.Resolution, boundaries, resolution, assessedAt));
+            Measure(policy.Resolution, boundaries, resolution, assessedAt, effectiveResolutionDeadline));
     }
 
     public static SlaMeasurement AssessAlertResponse(
         Guid tenantId, SlaPolicyVersion policy, SlaBoundaryRules boundaries, Alert alert, DateTimeOffset assessedAt)
     {
+        return AssessAlertResponse(tenantId, policy, boundaries,
+            new SlaMilestones(alert.CreatedAt, alert.FirstHandledAt), assessedAt);
+    }
+
+    internal static SlaMeasurement AssessAlertResponse(
+        Guid tenantId, SlaPolicyVersion policy, SlaBoundaryRules boundaries, SlaMilestones milestones, DateTimeOffset assessedAt)
+    {
         ValidatePolicy(tenantId, policy);
-        return Measure(policy.Response, boundaries, new SlaMilestones(alert.CreatedAt, alert.FirstHandledAt), assessedAt);
+        return Measure(policy.Response, boundaries, milestones, assessedAt);
     }
 
     private static void ValidatePolicy(Guid tenantId, SlaPolicyVersion policy)
@@ -70,7 +79,8 @@ public static class SlaCalculator
     }
 
     private static SlaMeasurement Measure(
-        SlaTarget target, SlaBoundaryRules boundaries, SlaMilestones milestones, DateTimeOffset assessedAt)
+        SlaTarget target, SlaBoundaryRules boundaries, SlaMilestones milestones, DateTimeOffset assessedAt,
+        DateTimeOffset? effectiveDeadline = null)
     {
         if (target.Duration <= TimeSpan.Zero || target.WarningTime < TimeSpan.Zero || target.WarningTime > target.Duration)
         {
@@ -93,10 +103,17 @@ public static class SlaCalculator
             throw new ArgumentException("De SLA-tijdstippen vallen buiten de meetperiode.", nameof(milestones));
         }
 
-        var deadline = startedAt.ToUniversalTime().Add(target.Duration);
+        var policyDeadline = startedAt.ToUniversalTime().Add(target.Duration);
+        var deadline = effectiveDeadline?.ToUniversalTime() ?? policyDeadline;
+        if (deadline < startedAt)
+        {
+            throw new ArgumentException("De geldende SLA-deadline ligt voor het startmoment.", nameof(effectiveDeadline));
+        }
+
         var remaining = deadline - measuredUntil;
         return new SlaMeasurement(startedAt, milestones.CompletedAt, deadline,
-            measuredUntil - startedAt, remaining, Status(remaining, target.WarningTime, boundaries, milestones.CompletedAt.HasValue));
+            measuredUntil - startedAt, remaining, Status(remaining, target.WarningTime, boundaries, milestones.CompletedAt.HasValue),
+            deadline == policyDeadline ? null : policyDeadline);
     }
 
     private static SlaMeasurementStatus Status(

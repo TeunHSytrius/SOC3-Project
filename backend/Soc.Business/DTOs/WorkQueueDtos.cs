@@ -59,7 +59,7 @@ public sealed record WorkQueueItem
     /// <summary>Leading deadline: the ticket deadline once linked and set, otherwise the alert deadline.</summary>
     public DateTimeOffset? Deadline { get; init; }
 
-    /// <summary>Delivered by US-08. Null until the SLA indicator exists.</summary>
+    /// <summary>Response for an unlinked alert, resolution for a linked ticket. Null without an applicable SLA.</summary>
     public string? SlaStatus { get; init; }
 
     public Guid? TicketId { get; init; }
@@ -74,6 +74,7 @@ public sealed record WorkQueueDetail
 {
     public WorkQueueItem Item { get; init; } = new();
     public SlaIndicatorDto? Sla { get; init; }
+    public bool Restricted { get; init; }
     public string? Description { get; init; }
     public string? Classification { get; init; }
     public DateTimeOffset? OccurredAt { get; init; }

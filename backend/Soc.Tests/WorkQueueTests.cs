@@ -49,7 +49,7 @@ public sealed class WorkQueueTests
     [InlineData(SocRoles.TicketIntakeOfficer)]
     public async Task Query_RolesWithoutWorkQueue_AreForbiddenBeforeAnyDataAccess(string role)
     {
-        var service = new WorkQueueService(null!, null!, null!);
+        var service = new WorkQueueService(null!, null!, null!, null!);
 
         var exception = await Assert.ThrowsAsync<SocException>(
             () => service.Query(new AppUser { Role = role }, new WorkQueueQuery()));
@@ -179,6 +179,7 @@ public sealed class WorkQueueTests
             var foreignTicket = NewCase(south, owner.Id, null);
             var own = NewAlert(north, "OWN", T0, ticket: ownTicket);
             own.RawPayload = "private source payload";
+            own.History.Add(new AlertEvent { Text = "Private alert history" });
             var unrelated = NewAlert(north, "OTHER", T0.AddMinutes(1), ticket: otherTicket);
             var unlinked = NewAlert(north, "ALERT", T0.AddMinutes(2), owner: owner.Id);
             var foreign = NewAlert(south, "FOREIGN", T0, ticket: foreignTicket);
@@ -186,6 +187,7 @@ public sealed class WorkQueueTests
             {
                 context.Cases.AddRange(ownTicket, otherTicket);
                 context.Alerts.AddRange(own, unrelated, unlinked);
+                context.CaseEvents.Add(new CaseEvent { CaseId = ownTicket.Id, ScopeId = north.ScopeId, Text = "Private ticket history" });
             });
             await fixture.Seed(south, context =>
             {
@@ -195,7 +197,15 @@ public sealed class WorkQueueTests
 
             var queue = await fixture.Service.Query(owner, new WorkQueueQuery());
             Assert.Equal(own.Id, Assert.Single(queue.Items).Id);
-            Assert.Null((await fixture.Service.Detail(owner, north.Tenant.Id, own.Id)).Original);
+            Assert.Null(queue.Items.Single().Title);
+            Assert.Null(queue.Items.Single().Source);
+            var restricted = await fixture.Service.Detail(owner, north.Tenant.Id, own.Id);
+            Assert.True(restricted.Restricted);
+            Assert.Empty(restricted.History);
+            Assert.Null(restricted.Original);
+            Assert.Null(restricted.Description);
+            Assert.Null(restricted.Classification);
+            Assert.Null(restricted.Ticket!.Title);
             Assert.Equal(404, (await Assert.ThrowsAsync<SocException>(
                 () => fixture.Service.Detail(owner, north.Tenant.Id, unrelated.Id))).Status);
             Assert.Equal(404, (await Assert.ThrowsAsync<SocException>(
@@ -236,17 +246,32 @@ public sealed class WorkQueueTests
             Assert.NotNull(options);
             Assert.Equal(ticket.CreatedAt.AddDays(1), options.Deadline);
             Assert.Equal(owner.Id, Assert.Single(options.Owners).Id);
-            var request = new TicketAssignmentRequest(owner.Id, "High", options.RowVersion, null, null);
+            var overrideDeadline = options.Deadline.AddHours(2);
+            var request = new TicketAssignmentRequest(owner.Id, "High", options.RowVersion, overrideDeadline, "Extra onderzoek");
             var result = await workflow.AssignAsync(coordinator, north.Tenant.Id, northAlert.Id, request);
             Assert.Equal(TicketStatus.UnderInvestigation, result.Status);
-            var ownerQueue = await fixture.Service.Query(owner, new WorkQueueQuery());
-            Assert.Equal(northAlert.Id, Assert.Single(ownerQueue.Items).Id);
+            Assert.Equal(overrideDeadline, result.Deadline);
+            await using (var tenantDb = fixture.Factory.Open(north.Tenant))
+            {
+                var saved = await tenantDb.Cases.SingleAsync();
+                saved.ClosedAt = options.Deadline.AddHours(1);
+                saved.Status = TicketStatus.Closed;
+                await tenantDb.SaveChangesAsync();
+            }
 
-            var detail = await fixture.Service.Detail(coordinator, north.Tenant.Id, northAlert.Id);
-            var indicator = await workflow.IndicatorAsync(coordinator, detail);
-            Assert.NotNull(indicator);
-            Assert.Equal(northAlert.FirstHandledAt, indicator.Response.CompletedAt);
-            Assert.Equal(options.Deadline, indicator.Resolution.Deadline);
+            var queue = new WorkQueueService(fixture.Platform, fixture.Factory, fixture.Core, policies);
+            var ownerQueue = await queue.Query(owner, new WorkQueueQuery { Status = "New" });
+            var item = Assert.Single(ownerQueue.Items);
+            Assert.Equal(northAlert.Id, item.Id);
+            Assert.Equal(overrideDeadline, item.Deadline);
+            Assert.Equal("Met", item.SlaStatus);
+
+            var detail = await queue.Detail(coordinator, north.Tenant.Id, northAlert.Id);
+            Assert.NotNull(detail.Sla);
+            Assert.Equal(northAlert.FirstHandledAt, detail.Sla.Response.CompletedAt);
+            Assert.Equal(options.Deadline, detail.Sla.Resolution.PolicyDeadline);
+            Assert.Equal(overrideDeadline, detail.Sla.Resolution.Deadline);
+            Assert.Equal(SlaMeasurementStatus.Met, detail.Sla.Resolution.Status);
 
             var reporting = new SlaReportingService(fixture.Core, fixture.Factory, policies);
             var reports = await reporting.QueryAsync(teamLead, null, T0, T0.AddDays(1), default);
@@ -254,6 +279,8 @@ public sealed class WorkQueueTests
             Assert.Equal(north.Tenant.Id, report.Totals.OrganizationId);
             Assert.Equal(1, report.Totals.Response.CompletedOnTime);
             Assert.Equal(1, report.Totals.Resolution.Started);
+            Assert.Equal(1, report.Totals.Resolution.CompletedOnTime);
+            Assert.Equal(0, report.Totals.Resolution.CompletedLate);
             Assert.Equal(0, report.MissingPolicy);
             Assert.Equal(403, (await Assert.ThrowsAsync<SocException>(() =>
                 reporting.QueryAsync(teamLead, south.Tenant.Id, T0, T0.AddDays(1), default))).Status);
@@ -1046,6 +1073,7 @@ public sealed class WorkQueueTests
         registrations.AddScoped<IUserStore<AppUser>, ProtectedUserStore>();
         registrations.AddScoped<SocService>();
         registrations.AddScoped<OrganizationService>();
+        registrations.AddScoped<SlaPolicyCatalog>();
         registrations.AddScoped<WorkQueueService>();
 
         await using var services = registrations.BuildServiceProvider();

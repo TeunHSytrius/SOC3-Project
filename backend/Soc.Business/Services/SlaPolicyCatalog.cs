@@ -5,6 +5,7 @@ namespace Soc.Business.Services;
 
 public sealed class SlaPolicyCatalog(IConfiguration configuration)
 {
+    // Temporary rules documented in SLA-CALCULATION.md pending the US-39 contract.
     internal static readonly SlaBoundaryRules Boundaries = new(true, true, true);
 
     public SlaPolicyVersion? At(Tenant tenant, DateTimeOffset instant)

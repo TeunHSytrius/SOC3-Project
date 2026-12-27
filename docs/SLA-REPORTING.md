@@ -4,8 +4,9 @@
 de cijfers per organisatie en beleidsversie. De aanroepende service
 levert de toegestane scopes vanuit centrale autorisatie en levert
 per meting één resultaat. Voor afgesloten onderzoeken gebruikt de
-service het opgeslagen resultaat. Voor open werk gebruikt de service
-een meting met een gezamenlijk peilmoment.
+service het opgeslagen resultaat wanneer dat aanwezig is. Voor andere
+tickets gebruikt de service dezelfde afhandelmeting en dezelfde geldende
+deadline als de werkvoorraad, inclusief een opgeslagen afwijking.
 
 ## Werkafspraken voor de rapportage
 
@@ -29,3 +30,11 @@ verboden organisatie- en scopecombinaties. De SQL-workflowtest laat zien
 dat een teamleider cijfers voor de toegewezen klant krijgt en dat een
 vreemde klant wordt geweigerd. Het dashboard gebruikt de bestaande
 klantselectie en geeft grenzen van de gekozen kalenderdagen in UTC door.
+
+## Testbewijs
+
+| Onderdeel | Dekking in deze PR |
+| --- | --- |
+| Actuele afspraken per klant | De API-smoketest controleert de actieve versie en aparte meetgroepen. |
+| Periode, aantallen en percentages | `SlaReportTests` gebruikt een vooraf berekende dataset met periodegrenzen, open overschrijdingen en lege resultaten. |
+| Versies, klantgrenzen en afwijkende deadline | `SlaPolicyCatalogTests`, de SQL-workflowtest en `tests/smoke.mjs` toetsen het gekozen beleid, weigering van een vreemde klant en de afhandelmeting bij een afwijking. |
