@@ -162,6 +162,13 @@ public sealed class TenantDbContext : DbContext
         alerts.Property(alert => alert.Status).HasConversion<string>();
         alerts.Property(alert => alert.Priority).HasConversion<string>();
 
+        // Keep in sync with TenantDbFactory.Classification.cs, which upgrades existing schemas and shared tables (US-07).
+        alerts.Property(alert => alert.ClassificationCategory).HasMaxLength(50);
+        alerts.Property(alert => alert.ClassificationSeverity).HasMaxLength(50);
+        alerts.Property(alert => alert.ClassificationImpact).HasMaxLength(50);
+        alerts.Property(alert => alert.ClassificationFindings).HasMaxLength(4000);
+        alerts.Property(alert => alert.ClassificationReason).HasMaxLength(2000);
+
         if (SharedTenantId.HasValue)
         {
             alerts.HasIndex("TenantId", nameof(Alert.SourceIntegrationId), nameof(Alert.ExternalEventId))

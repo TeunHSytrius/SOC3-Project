@@ -80,6 +80,42 @@ public class Alert
         get; set;
     }
 
+    // US-07: classification next to the triage outcome; empty until an analyst classifies.
+    public string? ClassificationCategory
+    {
+        get; set;
+    }
+
+    public string? ClassificationSeverity
+    {
+        get; set;
+    }
+
+    public string? ClassificationImpact
+    {
+        get; set;
+    }
+
+    public string? ClassificationFindings
+    {
+        get; set;
+    }
+
+    public string? ClassificationReason
+    {
+        get; set;
+    }
+
+    public DateTimeOffset? ClassifiedAt
+    {
+        get; set;
+    }
+
+    public Guid? ClassifiedById
+    {
+        get; set;
+    }
+
     public Guid? CaseId
     {
         get; set;

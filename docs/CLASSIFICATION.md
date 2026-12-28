@@ -1,0 +1,41 @@
+# Classificatie van meldingen (US-07)
+
+Dit document beschrijft hoe een toegewezen analist een melding beoordeelt en een bevestigd incident doorzet naar de Security Coordinator. Het is bedoeld voor de frontend en voor US-06, US-10 en US-38, die op de classificatie aansluiten.
+
+## 1. Uitgangspunten
+
+| Bron                | Regel                                                                                                                                                 |
+| ------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
+| FO §4.1, TO §4.2    | Vier uitkomsten: false positive, verwacht gedrag, nader onderzoek en bevestigd incident.                                                              |
+| FO AC-04            | De uitkomst wordt niet opgeslagen zonder toelichting.                                                                                                 |
+| US-46B-datacontract | Classificeren gebeurt in `PendingReview` of `UnderReview`. Vanuit beoordeling kan een alert naar `Escalated`.                                         |
+| US-37               | Na de intake staat de melding op `PendingReview`, met de analist als eigenaar van de melding en van een open ticket. Classificatie begint pas daarna. |
+
+Niet in scope: een onderzoek aanmaken (US-10), prioriteren en toewijzen (US-06) en afsluiten (US-38).
+
+## 2. Velden en waarden
+
+Alle velden zijn verplicht. Waarden zijn hoofdlettergevoelig. De lijsten staan in `ClassificationRules.cs` en, voor de schermteksten, in `classification.ts`.
+
+| Veld        | Waarden                                                                                                               | Opslag op `Alert`        | Status                      |
+| ----------- | --------------------------------------------------------------------------------------------------------------------- | ------------------------ | --------------------------- |
+| Uitkomst    | `FalsePositive`, `ExpectedActivity`, `Investigate`, `ConfirmedIncident`                                               | `Triage`                 | Volgens FO en TO            |
+| Categorie   | `Malware`, `Phishing`, `UnauthorizedAccess`, `DataLeak`, `NetworkAttack`, `Vulnerability`, `PolicyViolation`, `Other` | `ClassificationCategory` | **Voorstel, te bevestigen** |
+| Ernst       | `Low`, `Medium`, `High`, `Critical`                                                                                   | `ClassificationSeverity` | **Voorstel, te bevestigen** |
+| Impact      | `None`, `Limited`, `Significant`, `Severe`                                                                            | `ClassificationImpact`   | **Voorstel, te bevestigen** |
+| Bevindingen | Tekst, maximaal 4000 tekens                                                                                           | `ClassificationFindings` | —                           |
+| Toelichting | Tekst, maximaal 2000 tekens                                                                                           | `ClassificationReason`   | Verplicht volgens FO AC-04  |
+
+`ClassifiedAt` en `ClassifiedById` leggen tijdstip en analist vast. Is `ClassifiedAt` leeg, dan is de classificatie niet volledig, ook als `Triage` uit oudere gegevens een waarde heeft. `Triage` blijft tekst met dezelfde waarden, zodat de controle van US-06 blijft werken.
+
+Ernst is het oordeel van de analist over de dreiging. De prioriteit bepaalt de coordinator in US-06; US-07 wijzigt die niet.
+
+Bestaande klantschema's krijgen de kolommen via de upgrade `004_AlertClassification`. Bestaande waarden blijven behouden. Nummer `003` is gereserveerd voor de observables van US-13.
+
+## 3. Open punten
+
+1. **Ruis afsluiten.** TO §4.2 sluit een melding bij `FalsePositive` of `ExpectedActivity`. US-07-AC04 vereist eerst bevestiging van die route. Tot die tijd blijft de melding open en is dit onderdeel van T04 geblokkeerd.
+2. **Waarden.** De lijsten voor categorie, ernst en impact moeten door het team of de opdrachtgever worden bevestigd.
+3. **Senior analist.** Bevestigen of een senior ook zonder toewijzing mag classificeren.
+4. **Nader onderzoek.** US-06 accepteert `Investigate` en `ConfirmedIncident` voor toewijzing. US-07 zet alleen `ConfirmedIncident` door, omdat US-10 het onderzoek start.
+5. **Statusnamen.** Het TO noemt `New`, `InProgress`, `LinkedToCase` en `Closed`; de code volgt het datacontract van US-46B.
