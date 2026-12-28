@@ -76,6 +76,27 @@
   min-height: 38px;
 }
 
+/* US-07: classification form in the detail view. */
+.workqueue-classification + .workqueue-classification {
+  margin-top: 24px;
+  padding-top: 20px;
+  border-top: 1px solid var(--line);
+}
+
+.workqueue-classification-choices {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 0 16px;
+}
+
+.workqueue-classification-text {
+  white-space: pre-wrap;
+}
+
+.workqueue-classification-error {
+  color: var(--danger-text);
+}
+
 /* Announces result changes to screen readers without showing duplicate text. */
 .workqueue-visually-hidden {
   position: absolute;

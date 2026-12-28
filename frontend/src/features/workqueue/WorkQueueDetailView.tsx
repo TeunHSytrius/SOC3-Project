@@ -34,7 +34,7 @@ export default function WorkQueueDetailView({ selected, onBack }: WorkQueueDetai
   const slow = useSlow(Boolean(selection) && state.status === 'loading');
 
   if (state.status === 'ready') {
-    return <WorkQueueDetails detail={state.data} onBack={onBack} />;
+    return <WorkQueueDetails detail={state.data} onBack={onBack} onChanged={retry} />;
   }
 
   const notFound = !selection || (state.status === 'error' && state.httpStatus === 404);

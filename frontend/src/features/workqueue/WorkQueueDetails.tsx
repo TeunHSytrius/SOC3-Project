@@ -1,6 +1,8 @@
 import { Badge, Button, PageHeader, Panel } from '../../components/Ui';
 import { fmt } from '../../types/domain';
 import AlertTimeline from './AlertTimeline';
+import ClassificationPanel from './ClassificationPanel';
+import { optionLabel, outcomes } from './classification';
 import {
   investigationStatusLabel,
   ocsfFieldLabel,
@@ -18,6 +20,7 @@ import {
 interface WorkQueueDetailsProps {
   detail: WorkQueueDetail;
   onBack: () => void;
+  onChanged: () => void;
 }
 
 // Missing values are shown as missing, never filled in (US-05A).
@@ -100,7 +103,7 @@ function OriginalPanel({ detail }: { detail: WorkQueueDetail }) {
   );
 }
 
-export default function WorkQueueDetails({ detail, onBack }: WorkQueueDetailsProps) {
+export default function WorkQueueDetails({ detail, onBack, onChanged }: WorkQueueDetailsProps) {
   const { item } = detail;
 
   return (
@@ -137,7 +140,7 @@ export default function WorkQueueDetails({ detail, onBack }: WorkQueueDetailsPro
             </dd>
             <dt>Classificatie</dt>
             <dd>
-              <Value value={detail.classification} />
+              <Value value={optionLabel(outcomes, detail.classification)} />
             </dd>
             <dt>Verantwoordelijke</dt>
             <dd>
@@ -174,6 +177,15 @@ export default function WorkQueueDetails({ detail, onBack }: WorkQueueDetailsPro
         </div>
       </Panel>
       {detail.ticket && <TicketPanel ticket={detail.ticket} />}
+      {/* Classification starts after the intake linked a ticket (US-37, US-07-AC01). */}
+      {detail.ticket && (
+        <ClassificationPanel
+          organizationId={item.organizationId}
+          alertId={item.id}
+          onChanged={onChanged}
+          onHandedOver={onBack}
+        />
+      )}
       <OriginalPanel detail={detail} />
       <Panel title="Statusgeschiedenis" sub="Melding en ticket">
         <AlertTimeline history={detail.history} />
