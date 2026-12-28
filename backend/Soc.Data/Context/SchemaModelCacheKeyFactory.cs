@@ -7,10 +7,10 @@ public sealed class SchemaModelCacheKeyFactory : IModelCacheKeyFactory
 {
     public object Create(DbContext context, bool designTime)
     {
-        // EF must cache a separate model for every tenant schema.
+        // Shared storage varies the query parameter, legacy storage varies the EF model.
         if (context is TenantDbContext tenantContext)
         {
-            return (context.GetType(), tenantContext.Schema, designTime);
+            return (context.GetType(), tenantContext.StorageSchema, designTime);
         }
 
         return (context.GetType(), designTime);

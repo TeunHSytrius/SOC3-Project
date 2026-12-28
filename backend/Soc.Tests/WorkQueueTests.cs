@@ -659,6 +659,105 @@ public sealed class WorkQueueTests
         });
     }
 
+    // US-04-T03: list and detail per role over two customers match a direct query on the tenant schemas
+    // under the approved rights matrix (TO §8.2): Analyst own leading work, scope roles their customers, others 403.
+    [SqlServerFact]
+    public async Task RightsMatrix_ListAndDetailMatchDirectQuery_ForEveryRoleOverTwoCustomers()
+    {
+        await RunAsync(async fixture =>
+        {
+            var north = await fixture.Tenant("Noord");
+            var south = await fixture.Tenant("Zuid");
+
+            var analyst = await fixture.User(SocRoles.Analist, north, south);
+            var otherAnalyst = await fixture.User(SocRoles.Analist, north, south);
+            var senior = await fixture.User(SocRoles.SeniorAnalist, north);
+            var coordinator = await fixture.User(SocRoles.SecurityCoordinator, north, south);
+            var lead = await fixture.User(SocRoles.SocTeamleider, south);
+            var denied = new[]
+            {
+                await fixture.User(SocRoles.TicketIntakeOfficer, north, south),
+                await fixture.User(SocRoles.SystemOwner, north, south),
+                await fixture.User(SocRoles.Klant, north),
+                await fixture.User(SocRoles.Accountmanager, north, south),
+                await fixture.User(SocRoles.Beheerder, north, south)
+            };
+
+            // The analyst leads N-OWN and, through the ticket, S-TICKET; the earlier alert owner no longer counts.
+            var southTicket = NewCase(south, analyst.Id, null);
+            await fixture.Seed(north, db => db.Alerts.AddRange(
+                NewAlert(north, "N-OWN", T0, owner: analyst.Id),
+                NewAlert(north, "N-OTHER", T0.AddMinutes(1), owner: otherAnalyst.Id),
+                NewAlert(north, "N-FREE", T0.AddMinutes(2))));
+            await fixture.Seed(south, db =>
+            {
+                db.Cases.Add(southTicket);
+                db.Alerts.AddRange(
+                    NewAlert(south, "S-TICKET", T0.AddMinutes(3), owner: otherAnalyst.Id, ticket: southTicket),
+                    NewAlert(south, "S-OTHER", T0.AddMinutes(4), owner: otherAnalyst.Id));
+            });
+
+            // Direct query, written independently of WorkQueueService: open alerts and their leading owner.
+            var stored = new List<(Guid Organization, Guid Id, string Number, Guid? Leading)>();
+            foreach (var tenant in new[] { north, south })
+            {
+                await using var db = fixture.Factory.Open(tenant.Tenant);
+                var rows = await db.Alerts.AsNoTracking()
+                    .Select(alert => new
+                    {
+                        alert.Id,
+                        alert.Number,
+                        Leading = alert.Case == null ? alert.OwnerId
+                            : alert.Case.Investigation != null && alert.Case.Investigation.OwnerId != null
+                                ? alert.Case.Investigation.OwnerId
+                                : alert.Case.OwnerId
+                    })
+                    .ToListAsync();
+                stored.AddRange(rows.Select(row => (tenant.Tenant.Id, row.Id, row.Number, row.Leading)));
+            }
+
+            string[] Expected(Func<(Guid Organization, Guid Id, string Number, Guid? Leading), bool> visible) =>
+                stored.Where(visible).Select(row => row.Number).Order().ToArray();
+
+            async Task AssertSees(AppUser user, string[] expected)
+            {
+                var listed = (await fixture.Service.Query(user, new WorkQueueQuery { PageSize = 100 })).Items;
+                Assert.Equal(expected, listed.Select(item => item.Number).Order().ToArray());
+
+                foreach (var row in stored)
+                {
+                    if (expected.Contains(row.Number))
+                    {
+                        Assert.Equal(row.Number, (await fixture.Service.Detail(user, row.Organization, row.Id)).Item.Number);
+                    }
+                    else
+                    {
+                        var exception = await Assert.ThrowsAsync<SocException>(() => fixture.Service.Detail(user, row.Organization, row.Id));
+                        Assert.Equal(404, exception.Status);
+                    }
+                }
+            }
+
+            Assert.Equal(["N-OWN", "S-TICKET"], Expected(row => row.Leading == analyst.Id));
+            await AssertSees(analyst, Expected(row => row.Leading == analyst.Id));
+            await AssertSees(otherAnalyst, Expected(row => row.Leading == otherAnalyst.Id));
+            await AssertSees(senior, Expected(row => row.Organization == north.Tenant.Id));
+            await AssertSees(coordinator, Expected(_ => true));
+            await AssertSees(lead, Expected(row => row.Organization == south.Tenant.Id));
+
+            foreach (var user in denied)
+            {
+                var list = await Assert.ThrowsAsync<SocException>(() => fixture.Service.Query(user, new WorkQueueQuery()));
+                Assert.Equal(403, list.Status);
+                foreach (var row in stored)
+                {
+                    var detail = await Assert.ThrowsAsync<SocException>(() => fixture.Service.Detail(user, row.Organization, row.Id));
+                    Assert.Equal(403, detail.Status);
+                }
+            }
+        });
+    }
+
     [SqlServerFact]
     public async Task QueryOverAllCustomers_IsAuditedPerCustomerAndScope()
     {

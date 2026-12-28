@@ -45,7 +45,7 @@ public sealed class WorkQueueService(
     private static readonly AlertStatus[] ClosedAlertStatuses = [AlertStatus.Dismissed, AlertStatus.Resolved];
     private static readonly TicketStatus[] ClosedTicketStatuses = [TicketStatus.Resolved, TicketStatus.Closed];
 
-    // Proposed mapping until the US-45 rights matrix is confirmed; see docs/WORKQUEUE.md.
+    // Rights matrix for the work queue as approved in TO §8.2; see docs/WORKQUEUE.md §3. Deny by default.
     public static WorkQueueView ViewFor(string role) => role switch
     {
         SocRoles.Analist => WorkQueueView.Own,
