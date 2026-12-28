@@ -29,7 +29,6 @@ public sealed partial class SocService
             if (former != null)
             {
                 former.IsActive = false;
-                db.Assignments.RemoveRange(db.Assignments.Where(assignment => assignment.UserId == former.Id));
                 var result = await users.UpdateSecurityStampAsync(former);
                 Require(result.Succeeded, string.Join(" ", result.Errors.Select(error => error.Description)), 500);
             }

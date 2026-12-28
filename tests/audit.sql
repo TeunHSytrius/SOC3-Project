@@ -356,14 +356,22 @@ IF NOT EXISTS (
 ) THROW 50010,
 'Klant is niet gedeactiveerd.',
 1;
+IF NOT EXISTS (
+    SELECT 1
+    FROM platform.Assignments
+    WHERE UserId = @RemovedUser
+        AND TenantId = @TemporaryTenant
+) THROW 50011,
+'Verwijderde gebruiker heeft geen bewaarde klantkoppeling.',
+1;
 IF EXISTS (
     SELECT 1
     FROM platform.Assignments
-    WHERE UserId IN (@RemovedUser, @UnassignedUser)
-) THROW 50011,
-'Verwijderde gebruikers hebben nog klantkoppelingen.',
+    WHERE UserId = @UnassignedUser
+) THROW 50015,
+'Gebruiker zonder klant heeft onverwachte klantkoppelingen.',
 1;
-PRINT 'PASS: historische auditregistraties en accountstatus.';
+PRINT 'PASS: historische auditregistraties, accountstatus en klantkoppeling.';
 -- Controle op tweefactorauthenticatie.
 DECLARE @TwoFactorAuditCount int;
 SELECT @TwoFactorAuditCount = COUNT(*)

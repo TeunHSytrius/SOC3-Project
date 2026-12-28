@@ -2,6 +2,12 @@ import { Field } from '../../components/Ui';
 import { roles } from '../../types/domain';
 import { text } from '../shared/dialogFields';
 import type { DialogDefinition, DialogProps } from '../shared/dialogTypes';
+import {
+  organizationFormDefaults,
+  organizationFormPayload,
+  userFormDefaults,
+  userFormPayload,
+} from './adminDialogModel';
 
 export function getAdminDialog({ state: currentState, run }: DialogProps): DialogDefinition | null {
   const account = currentState.users.find((item) => item.id === currentState.selected);
@@ -19,16 +25,15 @@ export function getAdminDialog({ state: currentState, run }: DialogProps): Dialo
       if (editing && !org) {
         return null;
       }
+      const defaults = organizationFormDefaults(editing ? org : undefined);
       title = editing ? 'Klant bewerken' : 'Klant toevoegen';
       fields = (
-        <div className="fragment">
-          {text('name', 'Organisatienaam', true, editing ? org.name : '')}
-        </div>
+        <div className="fragment">{text('name', 'Organisatienaam', true, defaults.name, 120)}</div>
       );
       submit = (values) =>
         run(
           editing ? `organizations/${org.id}` : 'organizations',
-          values,
+          organizationFormPayload(values),
           editing ? 'Klantinstellingen gewijzigd.' : 'Klant aangemaakt.',
         );
       break;
@@ -39,12 +44,19 @@ export function getAdminDialog({ state: currentState, run }: DialogProps): Dialo
       if (editing && !account) {
         return null;
       }
+      const defaults = userFormDefaults(editing ? account : undefined);
       title = editing ? 'Gebruiker bewerken' : 'Gebruiker toevoegen';
       fields = (
         <div className="fragment">
-          {text('name', 'Volledige naam', true, editing ? account.name : '')}
+          {text('name', 'Volledige naam', true, defaults.name, 120)}
           <Field label="E-mailadres">
-            <input name="email" type="email" required defaultValue={editing ? account.email : ''} />
+            <input
+              name="email"
+              type="email"
+              required
+              maxLength={120}
+              defaultValue={defaults.email}
+            />
           </Field>
           <Field
             label={editing ? 'Nieuw wachtwoord (optioneel)' : 'Wachtwoord (minimaal 8 tekens)'}
@@ -64,7 +76,7 @@ export function getAdminDialog({ state: currentState, run }: DialogProps): Dialo
             </small>
           )}
           <Field label="Rol">
-            <select name="role" defaultValue={editing ? account.role : 'Analist'}>
+            <select name="role" defaultValue={defaults.role}>
               {roles.map((role) => (
                 <option key={role}>{role}</option>
               ))}
@@ -72,7 +84,7 @@ export function getAdminDialog({ state: currentState, run }: DialogProps): Dialo
           </Field>
           {editing && (
             <Field label="Accountstatus">
-              <select name="isActive" defaultValue={account.isActive ? 'true' : 'false'}>
+              <select name="isActive" defaultValue={defaults.isActive ? 'true' : 'false'}>
                 <option value="true">Actief</option>
                 <option value="false">Inactief</option>
               </select>
@@ -85,7 +97,7 @@ export function getAdminDialog({ state: currentState, run }: DialogProps): Dialo
                 <input
                   type="checkbox"
                   name={'org_' + organization.id}
-                  defaultChecked={editing && account.organizationIds.includes(organization.id)}
+                  defaultChecked={defaults.organizationIds.includes(organization.id)}
                 />
                 {organization.name}
               </label>
@@ -98,21 +110,12 @@ export function getAdminDialog({ state: currentState, run }: DialogProps): Dialo
           )}
         </div>
       );
-      submit = (values) => {
-        const payload: Record<string, unknown> = {
-          ...values,
-          organizationIds: Object.keys(values)
-            .filter((fieldName) => fieldName.startsWith('org_'))
-            .map((fieldName) => fieldName.slice(4)),
-        };
-        Object.keys(payload)
-          .filter((fieldName) => fieldName.startsWith('org_'))
-          .forEach((fieldName) => delete payload[fieldName]);
-        if (editing) {
-          payload.isActive = values.isActive === 'true';
-        }
-        run(editing ? `users/${account.id}` : 'users', payload, 'Gebruikersgegevens opgeslagen.');
-      };
+      submit = (values) =>
+        run(
+          editing ? `users/${account.id}` : 'users',
+          userFormPayload(values, editing),
+          'Gebruikersgegevens opgeslagen.',
+        );
       break;
     }
     default:

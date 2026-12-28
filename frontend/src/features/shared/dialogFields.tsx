@@ -1,8 +1,14 @@
 import { Field, Select } from '../../components/Ui';
 
-export const text = (name: string, label: string, required = true, value?: string) => (
+export const text = (
+  name: string,
+  label: string,
+  required = true,
+  value?: string,
+  maxLength?: number,
+) => (
   <Field label={label}>
-    <input name={name} required={required} defaultValue={value} />
+    <input name={name} required={required} defaultValue={value} maxLength={maxLength} />
   </Field>
 );
 export const area = (name: string, label: string, required = true) => (

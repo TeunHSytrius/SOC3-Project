@@ -758,6 +758,85 @@ De API-sleutelintrekking is eveneens idempotent.
 
 Auditregistraties mogen geen wachtwoorden, volledige API-sleutels, API-sleutelhashes, 2FA-geheimen of herstelcodes bevatten.
 
+### 6.7 Klant- en gebruikersbeheer — US-47
+
+US-47 hergebruikt de bestaande `OrganizationsController`, `UsersController`,
+`OrganizationService`, `UserManagementService`, ASP.NET Core Identity en
+`SocService.Log`. De beheer-API's blijven beschermd door de bestaande
+server-side `Admin`-controle:
+
+| Actie | Endpoint |
+|---|---|
+| Klanten ophalen, aanmaken en wijzigen | `GET/POST /api/v1/organizations`, `PATCH /api/v1/organizations/{id}` |
+| Klant activeren of deactiveren | `POST /api/v1/organizations/{id}/activate` of `/deactivate` |
+| Gebruikers ophalen en aanmaken | `GET/POST /api/v1/users` |
+| Gebruiker wijzigen of deactiveren | `PATCH /api/v1/users/{id}` met `isActive` |
+| Gebruiker soft-verwijderen | `POST /api/v1/users/{id}/remove` |
+
+Gebruikersdeactivatie en soft delete verwijderen het Identity-account niet.
+Soft delete zet `IsActive` en `DeletedAt`; bestaande scope-/organisatie-,
+audit- en Identity-gegevens blijven behouden. De Identity-security-stamp wordt
+bij status-, e-mail- en wachtwoordwijzigingen vernieuwd en bij ieder verzoek
+gevalideerd, zodat bestaande sessies na zulke wijzigingen direct vervallen.
+Rol- en klanttoegangswijzigingen behouden de sessie; beschermde verzoeken lezen
+de actuele rechten uit de database. `IsActive` wordt bovendien bij beschermde
+verzoeken opnieuw gecontroleerd.
+
+Klantdeactivatie bewaart tenant, scope, API-bron en historische auditgegevens.
+De bestaande `ApiKeyValidator` weigert daarna sleutels van die tenant; andere
+actieve tenants blijven werken. Er is in `Soc.Api` nog geen alert-ingestendpoint,
+dus het end-to-endscenario dat bewijst dat een gedeactiveerde klant geen nieuwe
+alert kan opslaan, is afhankelijk van US-01. US-01 moet hiervoor het
+ingestendpoint en het request-/opslagcontract leveren dat een inkomende alert
+met de bestaande API-sleutelvalidator aan een actieve tenant koppelt en de alert
+opslaat. De huidige US-01-documentatie beschrijft alleen het doorgeven van de
+`X-API-Key`-header aan de validator; een HTTP `POST`-route, payloadschema,
+tenantresolutie/opslag en afwijzingsresponse ontbreken nog in `Soc.Api`. Deze
+contractdetails worden niet door US-47 verzonnen.
+
+De backend begrenst klantnaam, gebruikersnaam en e-mailadres op 120 tekens; de
+frontendformulieren hanteren dezelfde limiet. Dit is een applicatievalidatieregel,
+geen overeenkomstige kolomlimiet: de bestaande SQL-kolommen laten respectievelijk
+450 (`Tenants.Name`), onbeperkt (`AspNetUsers.Name`) en 256
+(`AspNetUsers.Email`) tekens toe. Er is geen aanvullende databaselimiet of
+bedrijfsregel geïntroduceerd.
+
+Totdat US-45 in deze productietak is geïntegreerd, gebruikt beheer de bestaande
+`AppUser.Role`-controle en de huidige klantkoppelingen. De nieuwe
+`ScopedRolePicker`, `GET /users/role-scopes`, `POST /users/{id}/scoped-roles`,
+`POST /users/{id}/platform-role` en `ManagePlatform`-/`CanReadAudit`-rechten
+zijn geen productiefunctionaliteit van deze branch. De definitieve
+multirol-/tenant-/scope-integratie blijft daarom open; er is geen tweede
+rollenmatrix of extra bevoegdheid toegevoegd.
+
+Deze wijziging voegt geen databasekolommen of migraties toe. Het bestaande
+klant-aanmaakpad gebruikt nog de huidige `TenantDbFactory`-schema-provisioning;
+de overgang naar het definitieve US-46-contract voor gedeelde operationele
+tabellen en `TenantId`-isolatie moet na bevestiging daarvan worden aangesloten.
+Auditregistraties gebruiken de huidige velden `Actor`, `Action`, `TenantId` en
+`Target`. De aanvullende auditvelden en het definitieve bewaarbeleid blijven
+afhankelijk van US-48 en afspraken met de opdrachtgever. De opdrachtgever moet
+nog de bewaartermijn, archivering/verwijdering na afloop, beleidsverantwoordelijke
+en eventuele contractuele of wettelijke bewaarplichten vaststellen; er is geen
+termijn of retentiebeleid verzonnen.
+
+Geautomatiseerde dekking op SQL Server en via HTTP:
+
+| Testmethode | Controle |
+|---|---|
+| `UserManagement_UpdatesAndDeactivatesAccountWithoutLosingSessionOrHistory` (`UserManagementIntegrationTests.cs`) | HTTP-aanmaak en wijziging, echte Identity-login, directe intrekking van de bestaande sessie, nieuwe login geweigerd, actief account blijft werken, password hash/2FA-/herstelcodegegevens en rolkoppeling behouden, en geheimen ontbreken in responses en audit. |
+| `OrganizationManagement_CreatesReadsRenamesAndDeactivatesWithDefaultScope` (`UserManagementIntegrationTests.cs`) | Klant via API aanmaken en uit SQL teruglezen, standaardscope `Algemeen`, gewijzigde naam teruglezen en deactivering controleren. |
+| `UserAccessChange_ImmediatelyRevokesAnOldTenantFromAnExistingSession` (`UserManagementIntegrationTests.cs`) | Bestaande sessie verliest direct de oude klanttoegang en krijgt de nieuw toegewezen klanttoegang; andere actieve klanttoegang blijft werken. |
+| `ManagementEndpoints_RejectAnonymousAndNonAdminRequestsWithoutChanges` (`UserManagementIntegrationTests.cs`) | 401 voor anoniem, 403 voor niet-beheerders bij ophalen/aanmaken/wijzigen/deactiveren, 400 voor ongeldige invoer en geen database-/auditwijziging na weigering. |
+| `OrganizationChanges_RollBackWhenAuditRegistrationFails` en `UserUpdate_RollsBackWhenRequiredAuditRegistrationFails` (`UserManagementIntegrationTests.cs`) | SQL-constraints laten auditopslag falen; organisatiehernoeming/-deactivering en gebruikersdeactivering worden teruggedraaid. |
+| `CreateOrganization_RollsBackWhenAuditFails` en `CreateUser_RollsBackWhenAuditFails` (`PlatformAuditIntegrationTests.cs`) | SQL Server-tests voor rollback van klant- en gebruikersaanmaak bij mislukte auditregistratie. |
+| `ValidateAsync_DeactivatedTenant_RejectsNextRequest` (`ApiKeyValidatorTests.cs`) | Bestaande echte SQL Server-test voor weigering van een sleutel van een inactieve tenant. |
+
+Frontendformulierdefaults en request-payloads worden getest in
+`frontend/tests/adminDialogModel.test.ts`. De huidige formulieren tonen status,
+voorkeuren en bestaande klantkoppelingen; meervoudige rollen per scope wachten
+op de echte US-45-component en API.
+
 ---
 
 ## 7. Testen en codekwaliteit

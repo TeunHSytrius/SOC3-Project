@@ -121,6 +121,8 @@ builder.Services.AddIdentity<AppUser, IdentityRole<Guid>>(options =>
 .AddEntityFrameworkStores<SocDbContext>()
 .AddDefaultTokenProviders()
 .AddTokenProvider<SocTwoFactorTokenProvider>(SocTwoFactorTokenProvider.ProviderName);
+builder.Services.Configure<SecurityStampValidatorOptions>(options =>
+    options.ValidationInterval = TimeSpan.Zero);
 builder.Services.AddScoped<IUserStore<AppUser>, ProtectedUserStore>();
 builder.Services.ConfigureApplicationCookie(options =>
 {

@@ -126,13 +126,6 @@ public sealed class UserManagementService(
             Required(input.Role, 30),
             input.OrganizationIds ?? []);
 
-        var securityStampResult = await users.UpdateSecurityStampAsync(account);
-
-        Require(
-            securityStampResult.Succeeded,
-            "Gebruikersrechten wijzigen mislukt.",
-            500);
-
         await platform.LogForTenants(
             currentUser,
             "Gebruikersrechten gewijzigd",
@@ -170,11 +163,6 @@ public sealed class UserManagementService(
 
         user.IsActive = false;
         user.DeletedAt = DateTimeOffset.UtcNow;
-
-        db.Assignments.RemoveRange(
-            await db.Assignments
-                .Where(assignment => assignment.UserId == id)
-                .ToListAsync());
 
         var result = await users.UpdateSecurityStampAsync(user);
 
@@ -273,10 +261,14 @@ public sealed class UserManagementService(
         tenantIds.AddRange(organizationIds);
 
         var statusChanged = user.IsActive != input.IsActive!.Value;
+        var emailChanged = !string.Equals(
+            user.Email,
+            email,
+            StringComparison.OrdinalIgnoreCase);
 
         user.Name = name;
 
-        if (!string.Equals(user.Email, email, StringComparison.OrdinalIgnoreCase))
+        if (emailChanged)
         {
             user.EmailConfirmed = false;
         }
@@ -312,12 +304,15 @@ public sealed class UserManagementService(
 
         await platform.SetGrants(user, role, organizationIds);
 
-        var stamp = await users.UpdateSecurityStampAsync(user);
+        if (statusChanged || emailChanged || !string.IsNullOrEmpty(input.Password))
+        {
+            var stamp = await users.UpdateSecurityStampAsync(user);
 
-        Require(
-            stamp.Succeeded,
-            string.Join(" ", stamp.Errors.Select(error => error.Description)),
-            500);
+            Require(
+                stamp.Succeeded,
+                string.Join(" ", stamp.Errors.Select(error => error.Description)),
+                500);
+        }
 
         await platform.LogForTenants(
             actor,
