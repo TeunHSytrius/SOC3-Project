@@ -347,6 +347,7 @@ AllowedHosts=soc.example.org
 Kestrel__Endpoints__Public__Url=https://0.0.0.0:8443
 Kestrel__Certificates__Default__Path=/run/secrets/soc-tls.pfx
 DataProtection__KeyPath=/var/lib/soc/keys
+DataProtection__KeyEncryptionCertificatePath=/run/secrets/soc-data-protection.pfx
 ```
 
 Kestrel gebruikt TLS 1.2 of 1.3. Laat endpoint-specifieke protocoloverrides weg.
@@ -367,25 +368,55 @@ een gedeeld of onvoldoende vertrouwd netwerk gaat. De applicatie kan de
 TLS-versie aan de publieke kant van de proxy niet zelf controleren. Verifieer
 TLS-instellingen en redirects daarom bij de deployment.
 
-**Secrets en sleutels.** Lever `ConnectionStrings__Soc` vanuit de
-geheimenopslag aan en gebruik voor een externe SQL Server een vertrouwd
-certificaat met `Encrypt=True;TrustServerCertificate=False`. Gebruik de
-demowachtwoorden uitsluitend in de lokale demo. Zet geen echte
-verbindingsgegevens, wachtwoorden of sleutels in Git of CI-uitvoer.
-Gebruik voor Data Protection een blijvende map met toegang voor alleen
-het serviceaccount. Bij meerdere instanties moeten die instanties dezelfde
-sleutelset kunnen lezen. Om nieuwe sleutels bij opslag te versleutelen
-kan de omgeving `DataProtection__KeyEncryptionCertificatePath` instellen
-op een PFX-bestand met een RSA-privésleutel. Lever het wachtwoord aan via
-`DataProtection__KeyEncryptionCertificatePassword` vanuit de geheimenopslag.
-Alle instanties gebruiken voor dezelfde sleutelset hetzelfde certificaat.
+**SQL Server-certificaat.** Lever `ConnectionStrings__Soc` vanuit de
+geheimenopslag aan met `Encrypt=True;TrustServerCertificate=False`.
+Buiten de demo weigert de applicatie optionele SQL-versleuteling en
+`TrustServerCertificate=True`. Maak de uitgevende certificaatautoriteit
+vertrouwd op de applicatiehost en gebruik de servernaam uit het certificaat.
+[Microsoft Learn over SQL-certificaatvalidatie](https://learn.microsoft.com/en-us/sql/connect/ado-net/encryption-and-certificate-validation)
 
-Bestaande sleutelbestanden behouden hun oorspronkelijke beveiliging.
-Bewaar de sleutelopslag, het certificaat en hun back-ups in versleutelde
-opslag met afzonderlijke toegangsrechten. Test herstel van de oude
-sleutelset en lees bestaande 2FA-gegevens terug vóór een verandering van
-het certificaat. Verlies van deze sleutels kan sessies en met Data
-Protection beveiligde 2FA-gegevens onbruikbaar maken.
+**Databaseopslag vóór ingebruikname.** Schakel TDE in volgens de
+SQL Server-procedure. Laat de deployment stoppen als deze controle
+tegen de uiteindelijke SOC-database faalt. Gebruik de ODBC-versie van
+`sqlcmd` met betrouwbare certificaatvalidatie. Lever zo nodig
+`SQLCMDPASSWORD` vanuit de geheimenopslag aan het deploymentproces.
+
+```bash
+sqlcmd -S "$SOC_SQL_HOST" -d "$SOC_SQL_DATABASE" -U "$SOC_SQL_DEPLOY_USER" -N -b -i scripts/verify-database-storage.sql
+```
+
+De controle vereist de volledig versleutelde status `3`. Gebruik een
+bevoegd deploymentaccount dat de TDE-status mag lezen, bij SQL Server
+2022 `VIEW SERVER SECURITY STATE`. Archiveer de testuitkomst bij de
+release. Voor bewijsbestanden en hun back-ups geldt een aparte
+herstelcontrole op de gekozen opslag.
+[Microsoft Learn over de TDE-status en rechten](https://learn.microsoft.com/en-us/sql/relational-databases/system-dynamic-management-objects/sys-dm-database-encryption-keys-transact-sql)
+
+**Data Protection-sleutels.** Buiten de demo zijn een persistente
+sleutelmap en een PFX met RSA-privésleutel verplicht. Lever het wachtwoord
+via `DataProtection__KeyEncryptionCertificatePassword` vanuit de
+geheimenopslag. Gebruik een sleutelmap met toegang voor het
+serviceaccount, met dezelfde sleutelset en hetzelfde certificaat voor
+alle instanties van de deployment. Houd de opslag en back-ups
+versleuteld en lever echte geheimen buiten Git aan.
+
+Upgrade bestaande onversleutelde sleutels vóór de nieuwe app start.
+Stop alle instanties die naar de map schrijven en maak een apart
+beveiligde, herstelbare back-up van de sleutelmap. Gebruik dezelfde
+sleutelmap, applicatienaam en certificaatconfiguratie voor het commando:
+
+```bash
+dotnet run --project backend/Soc.Api --no-launch-profile -- protect-data-protection-keys
+```
+
+Het commando versleutelt de bestaande sleutelwaarden met het
+geconfigureerde certificaat en bewaart de sleutel-ID's en geldigheidsdatums.
+Het kan veilig opnieuw worden uitgevoerd. Verifieer na een herstart
+een bestaande 2FA-aanmelding met een testaccount. Bewaar ook het
+certificaat en de privésleutel in de afgesproken herstelopslag. Als in de
+sleutelmap bestanden onder een ander certificaat staan, houd dat
+certificaat beschikbaar en test de rotatieprocedure vóór vervanging.
+De applicatie weigert buiten de demo nog onversleutelde sleutelbestanden.
 [Microsoft Learn over sleutelversleuteling](https://learn.microsoft.com/en-us/aspnet/core/security/data-protection/implementation/key-encryption-at-rest?view=aspnetcore-10.0)
 
 De niet-demo-app stuurt HSTS op HTTPS en gebruikt een Content Security Policy
@@ -401,7 +432,8 @@ dotnet test backend/Soc.Tests/Soc.Tests.csproj --filter FullyQualifiedName~Trans
 
 Deze tests gebruiken een tijdelijke Kestrel-host en een testcertificaat.
 Ze controleren directe TLS 1.2, de proxy-instellingen, HTTP-afwijzing en
-de headers en cookies. De bestaande native en Docker-smoketests oefenen
+beveiligde cookies. De SQL-integratietests gebruiken een SQL Server met
+een certificaat dat de testhost vertrouwt. De bestaande native en Docker-smoketests oefenen
 de lokale demo uit.
 
 [ASP.NET Core achter een proxy](https://learn.microsoft.com/en-us/aspnet/core/host-and-deploy/proxy-load-balancer?view=aspnetcore-10.0)

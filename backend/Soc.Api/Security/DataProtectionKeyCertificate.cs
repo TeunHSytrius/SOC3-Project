@@ -5,12 +5,14 @@ namespace Soc.Api.Security;
 
 internal static class DataProtectionKeyCertificate
 {
-    internal static X509Certificate2? Load(IConfiguration configuration)
+    internal static X509Certificate2? Load(IConfiguration configuration, bool required = false)
     {
         var path = configuration["DataProtection:KeyEncryptionCertificatePath"];
         if (string.IsNullOrWhiteSpace(path))
         {
-            return null;
+            return required
+                ? throw new InvalidOperationException("DataProtection:KeyEncryptionCertificatePath is verplicht buiten de demo.")
+                : null;
         }
 
         X509Certificate2 certificate;

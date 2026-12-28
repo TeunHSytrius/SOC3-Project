@@ -31,6 +31,10 @@ internal static class TransportSecurity
         {
             throw new InvalidOperationException("ConnectionStrings:Soc moet buiten de demo SQL-versleuteling vereisen (Encrypt=True of Strict).");
         }
+        if (settings.TrustServerCertificate)
+        {
+            throw new InvalidOperationException("ConnectionStrings:Soc moet buiten de demo het SQL Server-certificaat valideren. Gebruik TrustServerCertificate=False.");
+        }
     }
 
     public static ForwardedHeadersOptions? Configure(WebApplicationBuilder builder, bool demo)

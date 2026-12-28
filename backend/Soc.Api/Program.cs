@@ -16,8 +16,19 @@ var adoptBaseline = args is ["adopt-baseline"];
 var upgradeTenantSchemas = args is ["upgrade-tenant-schemas"];
 var recoverInvestigation = args is ["recover-tenant-investigation", _, _];
 var importDomain = args is ["import-domain", _];
+var protectExistingKeys = args is ["protect-data-protection-keys"];
 var bindingFile = args is ["plan-domain-import" or "import-domain", var path] ? path : null;
-var builder = WebApplication.CreateBuilder(adoptBaseline || upgradeTenantSchemas || recoverInvestigation || bindingFile is not null ? [] : args);
+var builder = WebApplication.CreateBuilder(adoptBaseline || upgradeTenantSchemas || recoverInvestigation || protectExistingKeys || bindingFile is not null ? [] : args);
+if (protectExistingKeys)
+{
+    var directory = DataProtectionKeyRing.ReadPath(builder.Configuration, required: true)!;
+    using var certificate = DataProtectionKeyCertificate.Load(builder.Configuration, required: true)!;
+    var count = DataProtectionKeyRing.ProtectExistingKeys(directory, certificate);
+    Console.WriteLine($"Data Protection-sleutels opnieuw versleuteld: {count}.");
+    return;
+}
+
+
 var connection = builder.Configuration.GetConnectionString("Soc") ?? throw new InvalidOperationException("ConnectionStrings:Soc ontbreekt.");
 var demo = builder.Configuration.GetValue<bool>("Demo:Enabled");
 if (!demo || !builder.Environment.IsDevelopment())
@@ -88,11 +99,18 @@ if (upgradeTenantSchemas || recoverInvestigation)
 
 var forwardedHeaders = TransportSecurity.Configure(builder, demo);
 var dataProtection = builder.Services.AddDataProtection().SetApplicationName("SOC3");
-if (builder.Configuration["DataProtection:KeyPath"] is string keyPath)
+var keyDirectory = DataProtectionKeyRing.ReadPath(builder.Configuration, required: !demo);
+using var keyEncryptionCertificate = DataProtectionKeyCertificate.Load(builder.Configuration, required: !demo);
+if (keyDirectory is not null)
 {
-    dataProtection.PersistKeysToFileSystem(new DirectoryInfo(keyPath));
+    if (!demo)
+    {
+        DataProtectionKeyRing.RequireEncryptedKeys(keyDirectory);
+    }
+
+    dataProtection.PersistKeysToFileSystem(keyDirectory);
 }
-using var keyEncryptionCertificate = DataProtectionKeyCertificate.Load(builder.Configuration);
+
 if (keyEncryptionCertificate is not null)
 {
     dataProtection.ProtectKeysWithCertificate(keyEncryptionCertificate);

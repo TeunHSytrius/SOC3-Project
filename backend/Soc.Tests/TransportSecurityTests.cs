@@ -18,14 +18,20 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Hosting;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Data.SqlClient;
+using Soc.Api.Security;
 using Soc.Data.Context;
 using Soc.Data.Entities;
 
 namespace Soc.Tests;
 
-public class TransportSecurityTests
+public class TransportSecurityTests : IDisposable
 {
     private const string CsrfPath = "/api/v1/auth/csrf";
+    private const string CertificatePassword = "synthetic-pfx-password";
+    private readonly DirectoryInfo testDirectory = Directory.CreateTempSubdirectory("soc-key-config");
+
+    public void Dispose() => testDirectory.Delete(recursive: true);
 
     [Theory]
     [InlineData(null)]
@@ -134,6 +140,83 @@ public class TransportSecurityTests
         Assert.DoesNotContain(passwordMarker, exception.ToString());
     }
 
+    [Fact]
+    public async Task NonDemoRefusesToBypassSqlCertificateValidation()
+    {
+        const string passwordMarker = "SyntheticSql41Password";
+        await using var application = CreateApplication(connectionString:
+            $"Server=127.0.0.1;Database=TransportTest;User Id=fixture;Password={passwordMarker};Encrypt=True;TrustServerCertificate=True");
+
+        var exception = Assert.Throws<InvalidOperationException>(() => _ = application.Services);
+        Assert.Contains("TrustServerCertificate=False", exception.Message);
+        Assert.DoesNotContain(passwordMarker, exception.ToString());
+    }
+
+    [Theory]
+    [InlineData("DataProtection:KeyPath")]
+    [InlineData("DataProtection:KeyEncryptionCertificatePath")]
+    public async Task NonDemoRequiresPersistentProtectedKeyStorage(string requiredSetting)
+    {
+        await using var application = CreateApplication(extraConfiguration: new Dictionary<string, string?>
+        {
+            [requiredSetting] = ""
+        });
+
+        var exception = Assert.Throws<InvalidOperationException>(() => _ = application.Services);
+        Assert.Contains(requiredSetting, exception.Message);
+    }
+
+    [Fact]
+    public async Task ExistingPlaintextKeysMustBeRewrappedAndRemainUsable()
+    {
+        var path = testDirectory.CreateSubdirectory("legacy-keys");
+        var oldProvider = DataProtectionProvider.Create(path, configuration => configuration.SetApplicationName("SOC3"));
+        var protectedValue = oldProvider.CreateProtector("synthetic-existing-2fa").Protect("existing-synthetic-value");
+        var keyFile = Assert.Single(path.GetFiles("key-*.xml"));
+        var originalId = (string?)XElement.Load(keyFile.FullName).Attribute("id");
+        Assert.NotNull(originalId);
+
+        var settings = KeySettings(path.FullName);
+        await using (var insecure = CreateApplication(extraConfiguration: settings))
+        {
+            var exception = Assert.Throws<InvalidOperationException>(() => _ = insecure.Services);
+            Assert.Contains("protect-data-protection-keys", exception.Message);
+        }
+
+        using var certificate = DataProtectionKeyCertificate.Load(
+            new ConfigurationBuilder().AddInMemoryCollection(settings).Build(), required: true)!;
+        Assert.Equal(1, DataProtectionKeyRing.ProtectExistingKeys(path, certificate));
+        Assert.Equal(0, DataProtectionKeyRing.ProtectExistingKeys(path, certificate));
+        var rewrapped = XElement.Load(keyFile.FullName);
+        Assert.Equal(originalId, (string?)rewrapped.Attribute("id"));
+        Assert.Contains(rewrapped.Descendants(), element => element.Name.LocalName == "EncryptedData");
+        Assert.DoesNotContain(rewrapped.Descendants(), element => element.Name.LocalName == "masterKey");
+
+        await using var application = CreateApplication(extraConfiguration: settings);
+        var recovered = application.Services.GetRequiredService<IDataProtectionProvider>()
+            .CreateProtector("synthetic-existing-2fa").Unprotect(protectedValue);
+        Assert.Equal("existing-synthetic-value", recovered);
+    }
+
+    [SqlServerFact]
+    public async Task SqlConnectionRejectsCertificateForAnotherHost()
+    {
+        var settings = new SqlConnectionStringBuilder(SqlServerTestDatabase.CreateConnectionString())
+        {
+            InitialCatalog = "master",
+            TrustServerCertificate = false
+        };
+
+        await using (var verified = new SqlConnection(settings.ConnectionString))
+        {
+            await verified.OpenAsync();
+        }
+
+        settings.HostNameInCertificate = "wrong-host.soc.test";
+        await using var wrongHost = new SqlConnection(settings.ConnectionString);
+        await Assert.ThrowsAsync<SqlException>(() => wrongHost.OpenAsync());
+    }
+
     [SqlServerFact]
     public async Task ProductionIdentityPersistsAHashAndAProtectedAuthenticatorKey()
     {
@@ -217,10 +300,37 @@ public class TransportSecurityTests
         }
     }
 
-    private static WebApplicationFactory<Program> CreateApplication(
+    private WebApplicationFactory<Program> CreateApplication(
         string? proxy = null, bool demo = false, bool automaticForwarding = false,
-        string? connectionString = null, IReadOnlyDictionary<string, string?>? extraConfiguration = null) =>
-        new TransportApplication(proxy, demo, automaticForwarding, connectionString, extraConfiguration);
+        string? connectionString = null, IReadOnlyDictionary<string, string?>? extraConfiguration = null)
+    {
+        var configuration = KeySettings(Path.Combine(testDirectory.FullName, "keys"));
+        foreach (var (key, value) in extraConfiguration ?? new Dictionary<string, string?>())
+        {
+            configuration[key] = value;
+        }
+
+        return new TransportApplication(proxy, demo, automaticForwarding, connectionString, configuration);
+    }
+
+    private Dictionary<string, string?> KeySettings(string keyPath)
+    {
+        var certificatePath = Path.Combine(testDirectory.FullName, "test-storage.pfx");
+        if (!File.Exists(certificatePath))
+        {
+            using var rsa = RSA.Create(2048);
+            var request = new CertificateRequest("CN=soc-storage-test", rsa, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
+            using var cert = request.CreateSelfSigned(DateTimeOffset.UtcNow.AddMinutes(-5), DateTimeOffset.UtcNow.AddHours(1));
+            File.WriteAllBytes(certificatePath, cert.Export(X509ContentType.Pfx, CertificatePassword));
+        }
+
+        return new Dictionary<string, string?>
+        {
+            ["DataProtection:KeyPath"] = keyPath,
+            ["DataProtection:KeyEncryptionCertificatePath"] = certificatePath,
+            ["DataProtection:KeyEncryptionCertificatePassword"] = CertificatePassword
+        };
+    }
 
     // Supply startup settings before Program reads them and before the host is built.
     private sealed class TransportApplication(

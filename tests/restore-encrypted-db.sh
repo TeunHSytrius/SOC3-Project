@@ -48,6 +48,12 @@ counts='SET NOCOUNT ON;
   SELECT COUNT_BIG(*) FROM platform.Tenants;
   SELECT COUNT_BIG(*) FROM dbo.__EFMigrationsHistory;'
 before="$(sql "$source_id" -d Soc3NativeCi -h -1 -W -Q "$counts")"
+if sql "$source_id" -d Soc3NativeCi < scripts/verify-database-storage.sql > "$temp_dir/unencrypted.log" 2>&1; then
+  echo 'The deployment gate accepted an unencrypted database.' >&2
+  exit 1
+fi
+grep -q 'SOC database must be fully encrypted' "$temp_dir/unencrypted.log"
+echo 'Verified that the deployment gate rejects an unencrypted database.'
 
 sql "$source_id" <<SQL
 USE master;
@@ -74,6 +80,8 @@ BACKUP DATABASE [Soc3NativeCi] TO DISK = '/var/opt/mssql/data/soc-ci-encrypted.b
     WITH COPY_ONLY, CHECKSUM, INIT;
 SQL
 
+sql "$source_id" -d Soc3NativeCi < scripts/verify-database-storage.sql
+
 for item in soc-ci-tde.cer soc-ci-tde.pvk soc-ci-encrypted.bak; do
   docker cp "$source_id:/var/opt/mssql/data/$item" "$temp_dir/$item"
   docker cp "$temp_dir/$item" "$target_name:/var/opt/mssql/data/$item"
@@ -91,12 +99,10 @@ RESTORE DATABASE [Soc3RestoredCi] FROM DISK = '/var/opt/mssql/data/soc-ci-encryp
          MOVE 'Soc3NativeCi_log' TO '/var/opt/mssql/data/Soc3RestoredCi_log.ldf',
          CHECKSUM, RECOVERY;
 GO
-IF NOT EXISTS (SELECT 1 FROM sys.dm_database_encryption_keys
-               WHERE database_id = DB_ID(N'Soc3RestoredCi') AND encryption_state = 3)
-    THROW 51001, 'Restored database is not encrypted.', 1;
 DBCC CHECKDB ([Soc3RestoredCi]) WITH NO_INFOMSGS;
 SQL
 
+sql "$target_name" -d Soc3RestoredCi < scripts/verify-database-storage.sql
 after="$(sql "$target_name" -d Soc3RestoredCi -h -1 -W -Q "$counts")"
 [[ "$before" == "$after" ]] || { echo 'Restored record counts differ.'; exit 1; }
 echo 'Verified encrypted backup and recovery on a separate SQL Server instance.'

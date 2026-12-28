@@ -95,18 +95,21 @@ jobs:
           cache: npm
           cache-dependency-path: frontend/package-lock.json
 
+      - name: Configure a trusted SQL Server test certificate
+        run: bash tests/configure-sql-tls.sh
+
       - name: Start SQL Server only
         run: docker compose up -d --wait --wait-timeout 360 sqlserver
 
       - name: Configure local development database
         run: |
-          dotnet user-secrets set "ConnectionStrings:Soc" 'Server=127.0.0.1,14333;Database=Soc3NativeCi;User Id=sa;Password=SocDemo!2026Local;Encrypt=True;TrustServerCertificate=True' --project backend/Soc.Api/Soc.Api.csproj
+          dotnet user-secrets set "ConnectionStrings:Soc" 'Server=127.0.0.1,14333;Database=Soc3NativeCi;User Id=sa;Password=SocDemo!2026Local;Encrypt=True;TrustServerCertificate=False' --project backend/Soc.Api/Soc.Api.csproj
           dotnet restore SOC3.slnx
           dotnet build SOC3.slnx --no-restore
 
       - name: Run all backend and SQL Server integration tests
         env:
-          SOC_SQL_TEST_CONNECTION: "Server=127.0.0.1,14333;User Id=sa;Password=SocDemo!2026Local;Encrypt=True;TrustServerCertificate=True"
+          SOC_SQL_TEST_CONNECTION: "Server=127.0.0.1,14333;User Id=sa;Password=SocDemo!2026Local;Encrypt=True;TrustServerCertificate=False"
         run: dotnet test backend/Soc.Tests/Soc.Tests.csproj --no-build
 
       - name: Install and build native frontend
@@ -170,12 +173,15 @@ jobs:
               -i /tmp/soc-audit.sql
           ' sh "$SOC_AUDIT_RUN_ID"
 
+      - name: Restore encrypted SOC backup on an empty SQL Server
+        run: bash tests/restore-encrypted-db.sh
+
       - name: Verify the production build over HTTPS in Chromium
         shell: bash
         env:
           ASPNETCORE_ENVIRONMENT: Production
           Demo__Enabled: 'false'
-          ConnectionStrings__Soc: 'Server=127.0.0.1,14333;Database=Soc3NativeCi;User Id=sa;Password=SocDemo!2026Local;Encrypt=True;TrustServerCertificate=True'
+          ConnectionStrings__Soc: 'Server=127.0.0.1,14333;Database=Soc3NativeCi;User Id=sa;Password=SocDemo!2026Local;Encrypt=True;TrustServerCertificate=False'
           SOC_HTTPS_URL: https://localhost:8443
         run: |
           set -euo pipefail
@@ -194,6 +200,19 @@ jobs:
           export Kestrel__Endpoints__Https__Url="$SOC_HTTPS_URL"
           export ASPNETCORE_WEBROOT="$PWD/frontend/dist"
 
+          umask 077
+          dp_dir="$RUNNER_TEMP/soc-ci-data-protection"
+          mkdir -p "$dp_dir"
+          export DataProtection__KeyPath="$dp_dir/keys"
+          export DataProtection__KeyEncryptionCertificatePath="$dp_dir/protection.pfx"
+          export DataProtection__KeyEncryptionCertificatePassword="$(openssl rand -hex 24)"
+          openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj '/CN=SOC CI key protection' \
+            -keyout "$dp_dir/protection.key" -out "$dp_dir/protection.crt" >/dev/null 2>&1
+          openssl pkcs12 -export -in "$dp_dir/protection.crt" -inkey "$dp_dir/protection.key" \
+            -out "$DataProtection__KeyEncryptionCertificatePath" \
+            -passout env:DataProtection__KeyEncryptionCertificatePassword
+          rm "$dp_dir/protection.key"
+
           # The preceding native smoke test initialized this isolated database with demo fixtures.
           dotnet run --project backend/Soc.Api/Soc.Api.csproj --no-launch-profile --no-build > "$RUNNER_TEMP/soc-https-api.log" 2>&1 &
           api_pid=$!
@@ -207,9 +226,6 @@ jobs:
           done
           curl -kfsS --max-time 5 "$SOC_HTTPS_URL/api/v1/health" >/dev/null
           node "$browser_test/https-smoke.mjs"
-      - name: Restore encrypted SOC backup on an empty SQL Server
-        run: bash tests/restore-encrypted-db.sh
-
       - name: Print native diagnostics on failure
         if: failure()
         run: |
