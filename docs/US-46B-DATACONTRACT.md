@@ -1,5 +1,11 @@
 # US-46B — Datacontract voor alerts, tickets en onderzoeken
 
+Dit document beschrijft het klantschemamodel uit US-46B en de bron voor
+de migratie. Voor nieuwe workflowcode is het gedeelde schema
+`workflow` met `TenantId` per record leidend.
+[Datamodel en overgang](INSTALLATIE.md#workflowgegevens-overzetten-naar-gedeelde-tabellen)
+
+
 Nieuwe workflowfuncties gebruiken het GUID-model in `TenantDbContext`. Elke tenant heeft een eigen schema in dezelfde SQL Server-database. `ResearchCase` blijft de EF-entiteit voor het ticket in de bestaande tabel `Cases`. Onderzoek krijgt een eigen entiteit `Investigation`.
 
 ## Bestaande modellen en identificatie
