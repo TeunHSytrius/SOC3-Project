@@ -13,7 +13,8 @@ using Soc.Data.Entities.Enums;
 
 namespace Soc.Tests;
 
-// US-07 on SQL Server. Intake (US-37) is not on develop yet; the fixture stores the state its handover leaves behind.
+// US-07 on SQL Server with the shared workflow tables (US-46). Intake (US-37) is not on develop yet;
+// the fixture stores the state its handover leaves behind.
 public sealed class ClassificationServiceTests
 {
     [SqlServerFact]
@@ -178,6 +179,60 @@ public sealed class ClassificationServiceTests
         });
     }
 
+    [SqlServerFact]
+    public async Task SharedStorageFromBeforeClassificationIsUpgraded()
+    {
+        var connection = SqlServerTestDatabase.CreateConnectionString();
+        await using var platform = new SocDbContext(
+            new DbContextOptionsBuilder<SocDbContext>().UseSqlServer(connection).Options);
+        try
+        {
+            await platform.Database.MigrateAsync();
+            var tenant = new Tenant { Name = "Before US-07" };
+            tenant.SchemaName = $"tenant_{tenant.Id:N}";
+            var factory = new TenantDbFactory(connection, useSharedTables: true);
+            await factory.ProvisionAsync(tenant);
+            Assert.Equal(7, await ClassificationColumnCount(platform));
+
+            // Shared storage as US-46 created it, before the classification fields existed.
+            await platform.Database.ExecuteSqlRawAsync(
+                """
+                ALTER TABLE [workflow].[Alerts] DROP COLUMN [ClassificationCategory], [ClassificationSeverity],
+                    [ClassificationImpact], [ClassificationFindings], [ClassificationReason], [ClassifiedAt], [ClassifiedById];
+                DELETE FROM [workflow].[__SocWorkflowMigrations] WHERE [MigrationId] = N'002_AlertClassification';
+                """);
+            Assert.Equal(0, await ClassificationColumnCount(platform));
+
+            Assert.Equal(0, await factory.MigrateSharedStorageAsync(platform));
+            Assert.Equal(0, await factory.MigrateSharedStorageAsync(platform));
+            Assert.Equal(7, await ClassificationColumnCount(platform));
+            Assert.Equal(1, await platform.Database.SqlQuery<int>(
+                $"SELECT COUNT(*) AS [Value] FROM [workflow].[__SocWorkflowMigrations] WHERE [MigrationId] = N'002_AlertClassification'")
+                .SingleAsync());
+
+            platform.Tenants.Add(tenant);
+            platform.Scopes.Add(new Scope { TenantId = tenant.Id });
+            await platform.SaveChangesAsync();
+            var scopeId = await platform.Scopes.Where(scope => scope.TenantId == tenant.Id).Select(scope => scope.Id).SingleAsync();
+            await using var db = factory.Open(tenant);
+            db.Alerts.Add(new Alert { ScopeId = scopeId, Number = "ALT-1", ClassificationReason = "Bewaard" });
+            await db.SaveChangesAsync();
+            Assert.Equal("Bewaard", (await db.Alerts.AsNoTracking().SingleAsync()).ClassificationReason);
+        }
+        finally
+        {
+            await platform.Database.EnsureDeletedAsync();
+        }
+    }
+
+    private static Task<int> ClassificationColumnCount(SocDbContext platform) => platform.Database.SqlQuery<int>(
+        $"""
+        SELECT COUNT(*) AS [Value] FROM sys.columns
+        WHERE object_id = OBJECT_ID(N'workflow.Alerts')
+          AND name IN (N'ClassificationCategory', N'ClassificationSeverity', N'ClassificationImpact',
+                       N'ClassificationFindings', N'ClassificationReason', N'ClassifiedAt', N'ClassifiedById')
+        """).SingleAsync();
+
     private static ClassifyAlertRequest Request(byte[] version) => new(
         TriageOutcomes.ConfirmedIncident, "Malware", "High", "Significant",
         "Onbekend proces maakt verbinding met een extern adres.", "Bevestigd op het werkstation.",
@@ -290,7 +345,7 @@ public sealed class ClassificationServiceTests
         registrations.AddSingleton<IConfiguration>(new ConfigurationBuilder().Build());
         registrations.AddDataProtection().UseEphemeralDataProtectionProvider();
         registrations.AddDbContext<SocDbContext>(options => options.UseSqlServer(connectionString));
-        registrations.AddSingleton(new TenantDbFactory(connectionString));
+        registrations.AddSingleton(new TenantDbFactory(connectionString, useSharedTables: true));
         registrations.AddSingleton<TimeProvider>(TimeProvider.System);
         registrations.AddIdentityCore<AppUser>(options => options.User.RequireUniqueEmail = true)
             .AddRoles<IdentityRole<Guid>>()

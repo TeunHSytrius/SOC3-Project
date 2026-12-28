@@ -47,10 +47,12 @@ docker compose --profile test run --rm smoke
 
 | Onderdeel                 | Resultaat                       |
 | ------------------------- | ------------------------------- |
-| Volledige backendsuite    | 248 van 249 geslaagd (zie noot) |
+| Volledige backendsuite    | 254 van 255 geslaagd (zie noot) |
 | Frontendtests             | 78 van 78 geslaagd              |
 | Frontendbuild en Prettier | Geslaagd                        |
 | Smoke-test                | Geslaagd, inclusief US-07       |
 | Browsercontrole           | 6 van 6 stappen geslaagd        |
+
+De SQL-tests van US-07 draaien op de gedeelde workflowtabellen van US-46, net als de API. `ClassificationServiceTests.SharedStorageFromBeforeClassificationIsUpgraded` controleert dat gedeelde opslag van vóór US-07 de classificatiekolommen krijgt en dat een herhaling niets wijzigt.
 
 Noot: de enige fout is `TransportSecurityTests.DirectTls12SetsHeadersAndSecureCookies`. Die test faalt lokaal ook zonder deze wijzigingen en hangt niet samen met US-07.

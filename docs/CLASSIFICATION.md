@@ -32,6 +32,8 @@ Ernst is het oordeel van de analist over de dreiging. De prioriteit bepaalt de c
 
 Bestaande klantschema's krijgen de kolommen via de upgrade `004_AlertClassification`. Bestaande waarden blijven behouden. Nummer `003` is gereserveerd voor de observables van US-13.
 
+De gedeelde workflowtabellen van US-46 krijgen de kolommen via `002_AlertClassification` in `workflow.__SocWorkflowMigrations`. Een nieuwe database maakt `workflow.Alerts` direct met deze kolommen aan. Een database die al vóór US-07 naar gedeelde opslag is overgezet, wordt bijgewerkt bij de volgende start van de demo of met `migrate-shared-tenant-storage` (zie [INSTALLATIE.md](INSTALLATIE.md)). De upgrade is idempotent en voegt alleen ontbrekende kolommen toe.
+
 ## 3. Overgangen
 
 | Uitkomst                        | Alertstatus na opslaan | Vervolg                                                                                                |

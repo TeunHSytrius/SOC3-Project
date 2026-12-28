@@ -36,6 +36,7 @@ public sealed partial class TenantDbFactory
     {
         if (await IsSharedStorageReadyAsync(platformDb))
         {
+            await UpgradeSharedStorageAsync(platformDb);
             return 0;
         }
 
@@ -49,6 +50,7 @@ public sealed partial class TenantDbFactory
         await LockSharedStorageAsync(platformDb);
         if (await IsSharedStorageReadyAsync(platformDb))
         {
+            await ApplySharedClassificationAsync(platformDb);
             await transaction.CommitAsync();
             return 0;
         }
@@ -62,6 +64,7 @@ public sealed partial class TenantDbFactory
         }
 
         await RegisterSharedStorageAsync(platformDb);
+        await ApplySharedClassificationAsync(platformDb);
         await transaction.CommitAsync();
         return tenants.Count;
     }
@@ -107,6 +110,7 @@ public sealed partial class TenantDbFactory
         await using var target = Open(tenant, shared: true);
         await CreateSharedTablesAsync(database, target);
         await RegisterSharedStorageAsync(database);
+        await ApplySharedClassificationAsync(database);
     }
 
     private static Tenant NewModelTenant()
