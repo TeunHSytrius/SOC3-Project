@@ -1,0 +1,320 @@
+using Microsoft.AspNetCore.DataProtection;
+using Microsoft.AspNetCore.Identity;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using Soc.Api.Security;
+using Soc.Business.DTOs;
+using Soc.Business.Models;
+using Soc.Business.Services;
+using Soc.Data.Context;
+using Soc.Data.Entities;
+using Soc.Data.Entities.Enums;
+
+namespace Soc.Tests;
+
+// US-07 on SQL Server. Intake (US-37) is not on develop yet; the fixture stores the state its handover leaves behind.
+public sealed class ClassificationServiceTests
+{
+    [SqlServerFact]
+    public async Task T01_OnlyTheAssignedAnalystClassifiesAfterIntake()
+    {
+        await RunAsync(async fixture =>
+        {
+            var atlas = await fixture.CreateTenant("Atlas");
+            var delta = await fixture.CreateTenant("Delta");
+            var officer = await fixture.CreateUser(SocRoles.TicketIntakeOfficer, atlas);
+            var analyst = await fixture.CreateUser(SocRoles.Analist, atlas);
+            var colleague = await fixture.CreateUser(SocRoles.Analist, atlas);
+            var senior = await fixture.CreateUser(SocRoles.SeniorAnalist, atlas);
+            var coordinator = await fixture.CreateUser(SocRoles.SecurityCoordinator, atlas);
+            var foreign = await fixture.CreateUser(SocRoles.SeniorAnalist, delta);
+
+            var untouched = await fixture.CreateAlert(atlas);
+            await RejectAsync(409, () => fixture.Service.Classify(
+                senior, atlas.Tenant.Id, untouched.Id, Request(untouched.RowVersion)));
+
+            var alert = await fixture.Intake(atlas, analyst);
+            var request = Request(alert.RowVersion);
+            await RejectAsync(404, () => fixture.Service.Classify(colleague, atlas.Tenant.Id, alert.Id, request));
+            await RejectAsync(403, () => fixture.Service.Classify(senior, atlas.Tenant.Id, alert.Id, request));
+            await RejectAsync(403, () => fixture.Service.Classify(coordinator, atlas.Tenant.Id, alert.Id, request));
+            await RejectAsync(403, () => fixture.Service.Classify(officer, atlas.Tenant.Id, alert.Id, request));
+            await RejectAsync(404, () => fixture.Service.Classify(foreign, atlas.Tenant.Id, alert.Id, request));
+
+            await using (var db = fixture.Factory.Open(atlas.Tenant))
+            {
+                var stored = await db.Alerts.AsNoTracking().SingleAsync(item => item.Id == alert.Id);
+                Assert.Null(stored.Triage);
+                Assert.Null(stored.ClassifiedAt);
+                Assert.Equal(AlertStatus.PendingReview, stored.Status);
+                Assert.False(await db.Audit.AnyAsync(entry => entry.Action == ClassificationService.ClassifyAuditAction));
+            }
+
+            var result = await fixture.Service.Classify(analyst, atlas.Tenant.Id, alert.Id, request);
+            Assert.Equal(TriageOutcomes.ConfirmedIncident, result.Outcome);
+        });
+    }
+
+    [SqlServerFact]
+    public async Task T02_T05_ClassificationHistoryAndAuditAreStored()
+    {
+        await RunAsync(async fixture =>
+        {
+            var atlas = await fixture.CreateTenant("Atlas");
+            var analyst = await fixture.CreateUser(SocRoles.Analist, atlas);
+            var alert = await fixture.Intake(atlas, analyst);
+            var request = Request(alert.RowVersion);
+
+            await RejectAsync(400, () => fixture.Service.Classify(
+                analyst, atlas.Tenant.Id, alert.Id, request with { Reason = " " }));
+            await RejectAsync(400, () => fixture.Service.Classify(
+                analyst, atlas.Tenant.Id, alert.Id, request with { AlertRowVersion = null }));
+
+            var before = DateTimeOffset.UtcNow.AddSeconds(-1);
+            var result = await fixture.Service.Classify(analyst, atlas.Tenant.Id, alert.Id, request);
+            // The version from before the first classification is stale.
+            await RejectAsync(409, () => fixture.Service.Classify(analyst, atlas.Tenant.Id, alert.Id, request));
+
+            await using var db = fixture.Factory.Open(atlas.Tenant);
+            var stored = await db.Alerts.AsNoTracking().SingleAsync(item => item.Id == alert.Id);
+            Assert.Equal(
+                (request.Outcome, request.Category, request.Severity, request.Impact, request.Findings, request.Reason),
+                (stored.Triage, stored.ClassificationCategory, stored.ClassificationSeverity,
+                    stored.ClassificationImpact, stored.ClassificationFindings, stored.ClassificationReason));
+            Assert.Equal<Guid?>(analyst.Id, stored.ClassifiedById);
+            Assert.InRange(stored.ClassifiedAt!.Value, before, DateTimeOffset.UtcNow.AddSeconds(1));
+            Assert.Equal(AlertStatus.UnderReview, stored.Status);
+            Assert.Equal(result.AlertRowVersion, Convert.ToBase64String(stored.RowVersion));
+            Assert.Equal(analyst.Name, result.ClassifiedBy);
+
+            var history = await db.CaseEvents.AsNoTracking().SingleAsync(entry => entry.Kind == "Classification");
+            Assert.Equal((stored.CaseId, analyst.Name), (history.CaseId, history.Actor));
+            Assert.Equal("Melding geclassificeerd als bevestigd incident: " + request.Reason, history.Text);
+
+            var audit = await db.Audit.AsNoTracking()
+                .SingleAsync(entry => entry.Action == ClassificationService.ClassifyAuditAction);
+            Assert.Equal((atlas.ScopeId, analyst.Id.ToString(), alert.Id.ToString()),
+                (audit.ScopeId, audit.Actor, audit.Target));
+        });
+    }
+
+    [SqlServerFact]
+    public async Task T03_IncidentGoesToTheCoordinatorAndInvestigationNeedIsKept()
+    {
+        await RunAsync(async fixture =>
+        {
+            var atlas = await fixture.CreateTenant("Atlas");
+            var delta = await fixture.CreateTenant("Delta");
+            var analyst = await fixture.CreateUser(SocRoles.Analist, atlas);
+            var senior = await fixture.CreateUser(SocRoles.SeniorAnalist, atlas);
+            var coordinator = await fixture.CreateUser(SocRoles.SecurityCoordinator, atlas);
+            var foreign = await fixture.CreateUser(SocRoles.SecurityCoordinator, delta);
+
+            var alert = await fixture.Intake(atlas, analyst);
+            var investigate = await fixture.Service.Classify(analyst, atlas.Tenant.Id, alert.Id,
+                Request(alert.RowVersion) with { Outcome = TriageOutcomes.Investigate });
+            Assert.False(investigate.CanHandover);
+            Assert.Equal("Bevestigd op het werkstation.", investigate.Reason);
+            await RejectAsync(409, () => fixture.Service.Handover(analyst, atlas.Tenant.Id, alert.Id,
+                Handover(investigate, coordinator)));
+
+            var incident = await fixture.Service.Classify(analyst, atlas.Tenant.Id, alert.Id,
+                Request(Convert.FromBase64String(investigate.AlertRowVersion)));
+            Assert.True(incident.CanHandover);
+            Assert.Equal(coordinator.Id, Assert.Single(incident.Coordinators).Id);
+
+            var handover = Handover(incident, coordinator);
+            await RejectAsync(400, () => fixture.Service.Handover(
+                analyst, atlas.Tenant.Id, alert.Id, handover with { Explanation = "" }));
+            await RejectAsync(403, () => fixture.Service.Handover(
+                analyst, atlas.Tenant.Id, alert.Id, handover with { CoordinatorId = foreign.Id }));
+            await RejectAsync(403, () => fixture.Service.Handover(
+                analyst, atlas.Tenant.Id, alert.Id, handover with { CoordinatorId = senior.Id }));
+            await RejectAsync(403, () => fixture.Service.Handover(senior, atlas.Tenant.Id, alert.Id, handover));
+
+            await fixture.Service.Handover(analyst, atlas.Tenant.Id, alert.Id, handover);
+
+            await using var db = fixture.Factory.Open(atlas.Tenant);
+            var stored = await db.Alerts.AsNoTracking().Include(item => item.Case).SingleAsync(item => item.Id == alert.Id);
+            Assert.Equal(AlertStatus.Escalated, stored.Status);
+            Assert.Equal(TicketStatus.Open, stored.Case!.Status);
+            Assert.Equal<Guid?>(coordinator.Id, stored.Case.OwnerId);
+            Assert.Equal<Guid?>(analyst.Id, stored.OwnerId);
+            Assert.True(await db.CaseEvents.AnyAsync(entry => entry.Kind == "Handover" &&
+                entry.Actor == analyst.Name && entry.Text.Contains("Graag prioriteren.")));
+            Assert.Equal(1, await db.Audit.CountAsync(entry => entry.Action == ClassificationService.HandoverAuditAction));
+
+            // The coordinator reads the classification; the analyst no longer leads the ticket.
+            var seen = await fixture.Service.Get(coordinator, atlas.Tenant.Id, alert.Id);
+            Assert.Equal((TriageOutcomes.ConfirmedIncident, false, false), (seen.Outcome, seen.CanClassify, seen.CanHandover));
+            await RejectAsync(404, () => fixture.Service.Get(analyst, atlas.Tenant.Id, alert.Id));
+        });
+    }
+
+    [SqlServerFact]
+    public async Task T04_NoiseIsKeptAndNotClosed()
+    {
+        await RunAsync(async fixture =>
+        {
+            var atlas = await fixture.CreateTenant("Atlas");
+            var analyst = await fixture.CreateUser(SocRoles.Analist, atlas);
+            var coordinator = await fixture.CreateUser(SocRoles.SecurityCoordinator, atlas);
+
+            foreach (var outcome in new[] { TriageOutcomes.FalsePositive, TriageOutcomes.ExpectedActivity })
+            {
+                var alert = await fixture.Intake(atlas, analyst);
+                var result = await fixture.Service.Classify(analyst, atlas.Tenant.Id, alert.Id,
+                    Request(alert.RowVersion) with { Outcome = outcome });
+                await RejectAsync(409, () => fixture.Service.Handover(
+                    analyst, atlas.Tenant.Id, alert.Id, Handover(result, coordinator)));
+
+                await using var db = fixture.Factory.Open(atlas.Tenant);
+                var stored = await db.Alerts.AsNoTracking().Include(item => item.Case)
+                    .SingleAsync(item => item.Id == alert.Id);
+                Assert.Equal((AlertStatus.UnderReview, TicketStatus.Open), (stored.Status, stored.Case!.Status));
+                Assert.Null(stored.Case.ClosedAt);
+            }
+        });
+    }
+
+    private static ClassifyAlertRequest Request(byte[] version) => new(
+        TriageOutcomes.ConfirmedIncident, "Malware", "High", "Significant",
+        "Onbekend proces maakt verbinding met een extern adres.", "Bevestigd op het werkstation.",
+        Convert.ToBase64String(version));
+
+    private static HandoverToCoordinatorRequest Handover(AlertClassification current, AppUser coordinator) =>
+        new(coordinator.Id, "Graag prioriteren.", current.AlertRowVersion, current.TicketRowVersion);
+
+    private static async Task RejectAsync(int expectedStatus, Func<Task> action)
+    {
+        var exception = await Assert.ThrowsAsync<SocException>(action);
+        Assert.Equal(expectedStatus, exception.Status);
+    }
+
+    private sealed record TenantFixture(Tenant Tenant, Guid ScopeId);
+
+    private sealed class Fixture(IServiceProvider services, AppUser administrator)
+    {
+        private readonly SocDbContext platform = services.GetRequiredService<SocDbContext>();
+
+        public TenantDbFactory Factory { get; } = services.GetRequiredService<TenantDbFactory>();
+        public ClassificationService Service { get; } = services.GetRequiredService<ClassificationService>();
+
+        public async Task<TenantFixture> CreateTenant(string name)
+        {
+            var tenant = await services.GetRequiredService<OrganizationService>()
+                .CreateOrganization(administrator, new CreateOrganizationRequest { Name = name });
+            var scope = await platform.Scopes.SingleAsync(item => item.TenantId == tenant.Id);
+            return new TenantFixture(tenant, scope.Id);
+        }
+
+        public async Task<AppUser> CreateUser(string role, TenantFixture tenant)
+        {
+            var user = NewUser(role);
+            var result = await services.GetRequiredService<UserManager<AppUser>>().CreateAsync(user);
+            Assert.True(result.Succeeded, string.Join(" ", result.Errors.Select(error => error.Description)));
+
+            platform.Assignments.Add(new RoleAssignment
+            {
+                UserId = user.Id,
+                TenantId = tenant.Tenant.Id,
+                ScopeId = tenant.ScopeId
+            });
+            await platform.SaveChangesAsync();
+            return user;
+        }
+
+        public async Task<Alert> CreateAlert(TenantFixture tenant)
+        {
+            await using var db = Factory.Open(tenant.Tenant);
+            var alert = new Alert
+            {
+                ScopeId = tenant.ScopeId,
+                Number = $"ALT-{Guid.NewGuid():N}",
+                Title = "Verdachte uitvoering",
+                Description = "Onbekend proces gestart.",
+                Source = "Defender"
+            };
+            db.Alerts.Add(alert);
+            await db.SaveChangesAsync();
+            return alert;
+        }
+
+        // The state after intake and handover to an analyst (US-37): an open ticket, and the alert
+        // in PendingReview with the analyst as owner of both. Replace with the real intake once US-37 is merged.
+        public async Task<Alert> Intake(TenantFixture tenant, AppUser analyst)
+        {
+            var alert = await CreateAlert(tenant);
+            await using var db = Factory.Open(tenant.Tenant);
+            var ticket = new ResearchCase
+            {
+                ScopeId = tenant.ScopeId,
+                Number = $"TKT-{Guid.NewGuid():N}",
+                Title = alert.Title,
+                Status = TicketStatus.Open,
+                OwnerId = analyst.Id,
+                Owner = analyst.Name
+            };
+            db.Cases.Add(ticket);
+            var stored = await db.Alerts.SingleAsync(item => item.Id == alert.Id);
+            stored.CaseId = ticket.Id;
+            stored.Status = AlertStatus.PendingReview;
+            stored.OwnerId = analyst.Id;
+            stored.Owner = analyst.Name;
+            await db.SaveChangesAsync();
+            return stored;
+        }
+    }
+
+    private static AppUser NewUser(string role)
+    {
+        var email = $"{Guid.NewGuid():N}@example.test";
+        return new AppUser
+        {
+            Id = Guid.NewGuid(),
+            Name = role,
+            UserName = email,
+            Email = email,
+            EmailConfirmed = true,
+            Role = role,
+            IsActive = true
+        };
+    }
+
+    private static async Task RunAsync(Func<Fixture, Task> test)
+    {
+        var connectionString = SqlServerTestDatabase.CreateConnectionString();
+        var registrations = new ServiceCollection();
+        registrations.AddLogging();
+        registrations.AddSingleton<IConfiguration>(new ConfigurationBuilder().Build());
+        registrations.AddDataProtection().UseEphemeralDataProtectionProvider();
+        registrations.AddDbContext<SocDbContext>(options => options.UseSqlServer(connectionString));
+        registrations.AddSingleton(new TenantDbFactory(connectionString));
+        registrations.AddSingleton<TimeProvider>(TimeProvider.System);
+        registrations.AddIdentityCore<AppUser>(options => options.User.RequireUniqueEmail = true)
+            .AddRoles<IdentityRole<Guid>>()
+            .AddEntityFrameworkStores<SocDbContext>();
+        registrations.AddScoped<IUserStore<AppUser>, ProtectedUserStore>();
+        registrations.AddScoped<SocService>();
+        registrations.AddScoped<OrganizationService>();
+        registrations.AddScoped<ClassificationService>();
+
+        await using var services = registrations.BuildServiceProvider();
+        await using var scope = services.CreateAsyncScope();
+        var database = scope.ServiceProvider.GetRequiredService<SocDbContext>();
+        try
+        {
+            await PlatformDomainBaseline.MigrateForStartupAsync(database);
+            var administrator = NewUser(SocRoles.Beheerder);
+            var result = await scope.ServiceProvider.GetRequiredService<UserManager<AppUser>>()
+                .CreateAsync(administrator);
+            Assert.True(result.Succeeded);
+            await test(new Fixture(scope.ServiceProvider, administrator));
+        }
+        finally
+        {
+            await database.Database.EnsureDeletedAsync();
+        }
+    }
+}
