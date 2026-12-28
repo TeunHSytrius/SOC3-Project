@@ -32,10 +32,46 @@ Ernst is het oordeel van de analist over de dreiging. De prioriteit bepaalt de c
 
 Bestaande klantschema's krijgen de kolommen via de upgrade `004_AlertClassification`. Bestaande waarden blijven behouden. Nummer `003` is gereserveerd voor de observables van US-13.
 
-## 3. Open punten
+## 3. Overgangen
+
+| Uitkomst                        | Alertstatus na opslaan | Vervolg                                                                                                |
+| ------------------------------- | ---------------------- | ------------------------------------------------------------------------------------------------------ |
+| Bevestigd incident              | `UnderReview`          | De analist kan doorzetten. De alert wordt `Escalated` en de coordinator wordt eigenaar van het ticket. |
+| Nader onderzoek                 | `UnderReview`          | De toelichting is de onderzoeksbehoefte voor US-10.                                                    |
+| False positive, verwacht gedrag | `UnderReview`          | De melding blijft bewaard en open, zie §6.                                                             |
+
+Zolang de melding niet is doorgezet, kan de analist de classificatie aanpassen. Iedere keer komt er een regel in de tickethistorie en de audit.
+
+## 4. Rechten
+
+| Situatie                                              | Resultaat                        |
+| ----------------------------------------------------- | -------------------------------- |
+| Toegewezen `Analist` of `Senior analist`, na intake   | Classificeren en doorzetten      |
+| Senior analist die niet is toegewezen                 | Lezen; classificeren geeft `403` |
+| Coordinator of teamleider binnen de scope             | Lezen; classificeren geeft `403` |
+| Niet-toegewezen analist, andere klant of andere scope | `404`                            |
+| Nog niet door de intake doorgezet, of al doorgezet    | `409`                            |
+
+Toegewezen betekent dat de gebruiker eigenaar is van de alert én het ticket. Na het doorzetten leidt de coordinator het ticket en verliest een analist de toegang, volgens [WORKQUEUE.md](WORKQUEUE.md) §3.
+
+## 5. Endpoints
+
+Alle paden beginnen met `/api/v1/workqueue/{organizationId}/{alertId}/classification`.
+
+| Methode | Pad         | Resultaat                                                                                                                |
+| ------- | ----------- | ------------------------------------------------------------------------------------------------------------------------ |
+| `GET`   | —           | De classificatie, `canClassify`, `canHandover`, beschikbare coordinators en de versies                                   |
+| `POST`  | —           | Slaat de classificatie op. `400` bij ongeldige invoer, `409` bij een verouderde `alertRowVersion`                        |
+| `POST`  | `/handover` | Zet een bevestigd incident door met `coordinatorId`, `explanation`, `alertRowVersion` en `ticketRowVersion`. Geeft `204` |
+
+De classificatie, de tickethistorie en de klantaudit worden samen opgeslagen. Auditacties: `Classificatie geraadpleegd`, `Melding geclassificeerd` en `Ticket overgedragen naar coordinator`.
+
+## 6. Open punten
 
 1. **Ruis afsluiten.** TO §4.2 sluit een melding bij `FalsePositive` of `ExpectedActivity`. US-07-AC04 vereist eerst bevestiging van die route. Tot die tijd blijft de melding open en is dit onderdeel van T04 geblokkeerd.
 2. **Waarden.** De lijsten voor categorie, ernst en impact moeten door het team of de opdrachtgever worden bevestigd.
 3. **Senior analist.** Bevestigen of een senior ook zonder toewijzing mag classificeren.
 4. **Nader onderzoek.** US-06 accepteert `Investigate` en `ConfirmedIncident` voor toewijzing. US-07 zet alleen `ConfirmedIncident` door, omdat US-10 het onderzoek start.
-5. **Statusnamen.** Het TO noemt `New`, `InProgress`, `LinkedToCase` en `Closed`; de code volgt het datacontract van US-46B.
+5. **Rechten US-45.** Zodra `RolePolicy` op `develop` staat, vervangt die de rolcontrole in `ClassificationService`.
+6. **Workflowcontract US-37.** US-37 staat nog niet op `develop`. De controles op status, eigenaar en ontvanger staan daarom in `ClassificationService` en volgen hetzelfde contract. De SQL-tests leggen de toestand na de intake vast met een fixture. Na de merge van US-37 gebruiken service en tests het gedeelde `WorkflowTransitionService` en de echte intake.
+7. **Statusnamen.** Het TO noemt `New`, `InProgress`, `LinkedToCase` en `Closed`; de code volgt het datacontract van US-46B.

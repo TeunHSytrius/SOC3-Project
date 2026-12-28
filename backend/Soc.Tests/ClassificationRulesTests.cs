@@ -1,11 +1,14 @@
 using Microsoft.EntityFrameworkCore;
 using Soc.Business.DTOs;
+using Soc.Business.Models;
 using Soc.Business.Services;
 using Soc.Data.Context;
+using Soc.Data.Entities;
+using Soc.Data.Entities.Enums;
 
 namespace Soc.Tests;
 
-// US-07-T02 without a database: allowed values and required fields.
+// US-07-T01 and T02 without a database: allowed values, required fields and who may classify when.
 public sealed class ClassificationRulesTests
 {
     private static readonly ClassifyAlertRequest Valid = new(
@@ -58,6 +61,65 @@ public sealed class ClassificationRulesTests
         Assert.True(exception.Status == 400, scenario);
     }
 
+    [Theory]
+    [InlineData(AlertStatus.PendingReview, true)]
+    [InlineData(AlertStatus.UnderReview, true)]
+    [InlineData(AlertStatus.New, false)]
+    [InlineData(AlertStatus.Escalated, false)]
+    [InlineData(AlertStatus.Dismissed, false)]
+    [InlineData(AlertStatus.Resolved, false)]
+    public void Classification_IsOnlyPossibleDuringReview(AlertStatus status, bool allowed)
+    {
+        var analyst = User(SocRoles.Analist);
+        var alert = Assigned(analyst, status);
+
+        Assert.Equal(allowed, ClassificationService.IsAssignedAnalysis(analyst, alert));
+        if (allowed)
+        {
+            ClassificationService.RequireAssignedAnalysis(analyst, alert);
+        }
+        else
+        {
+            Assert.Equal(409, Rejected(analyst, alert));
+        }
+    }
+
+    [Fact]
+    public void Classification_RequiresIntakeAndAssignment()
+    {
+        var analyst = User(SocRoles.Analist);
+
+        var withoutTicket = Assigned(analyst, AlertStatus.PendingReview);
+        withoutTicket.Case = null;
+        Assert.Equal(409, Rejected(analyst, withoutTicket));
+
+        var closedTicket = Assigned(analyst, AlertStatus.UnderReview);
+        closedTicket.Case!.Status = TicketStatus.Closed;
+        Assert.Equal(409, Rejected(analyst, closedTicket));
+
+        // Senior analysts see the whole scope but do not classify the work of a colleague.
+        var alert = Assigned(analyst, AlertStatus.PendingReview);
+        Assert.Equal(403, Rejected(User(SocRoles.SeniorAnalist), alert));
+        Assert.Equal(403, Rejected(User(SocRoles.Analist), alert));
+
+        var senior = User(SocRoles.SeniorAnalist);
+        Assert.True(ClassificationService.IsAssignedAnalysis(senior, Assigned(senior, AlertStatus.PendingReview)));
+    }
+
+    [Theory]
+    [InlineData(SocRoles.TicketIntakeOfficer)]
+    [InlineData(SocRoles.SecurityCoordinator)]
+    [InlineData(SocRoles.SystemOwner)]
+    [InlineData(SocRoles.SocTeamleider)]
+    [InlineData(SocRoles.Beheerder)]
+    [InlineData(SocRoles.Klant)]
+    [InlineData(SocRoles.Accountmanager)]
+    public void OtherRoles_CannotClassify_EvenWhenAssigned(string role)
+    {
+        var user = User(role);
+        Assert.Equal(403, Rejected(user, Assigned(user, AlertStatus.PendingReview)));
+    }
+
     // The upgrade script in TenantDbFactory.Classification.cs must describe the same columns as the model.
     [Theory]
     [InlineData("ClassificationCategory", "nvarchar(50)")]
@@ -75,4 +137,16 @@ public sealed class ClassificationRulesTests
 
         Assert.Contains($"[{column}] {type} NULL", db.Database.GenerateCreateScript());
     }
+
+    private static int Rejected(AppUser user, Alert alert) =>
+        Assert.Throws<SocException>(() => ClassificationService.RequireAssignedAnalysis(user, alert)).Status;
+
+    private static AppUser User(string role) => new() { Id = Guid.NewGuid(), Role = role, IsActive = true };
+
+    private static Alert Assigned(AppUser user, AlertStatus status) => new()
+    {
+        Status = status,
+        OwnerId = user.Id,
+        Case = new ResearchCase { OwnerId = user.Id, Status = TicketStatus.Open }
+    };
 }

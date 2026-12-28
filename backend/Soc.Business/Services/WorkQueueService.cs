@@ -261,7 +261,7 @@ public sealed class WorkQueueService(
         };
     }
 
-    private static IQueryable<Alert> Visible(
+    internal static IQueryable<Alert> Visible(
         IQueryable<Alert> alerts,
         WorkQueueView view,
         Guid userId,
