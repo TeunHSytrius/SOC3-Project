@@ -25,6 +25,11 @@ public sealed class SharedTenantWorkflowTests
         var alert = new Alert();
         firstDb.Alerts.Add(alert);
         Assert.Equal(first.Id, firstDb.Entry(alert).Property<Guid>("TenantId").CurrentValue);
+        Assert.False(firstDb.Entry(alert).Property<Guid>("TenantId").IsTemporary);
+        var ticket = new ResearchCase { ScopeId = Guid.NewGuid() };
+        firstDb.Cases.Add(ticket);
+        Assert.Equal(first.Id, firstDb.Entry(ticket).Property<Guid>("TenantId").CurrentValue);
+        Assert.False(firstDb.Entry(ticket).Property<Guid>("TenantId").IsTemporary);
 
         var ddl = firstDb.Database.GenerateCreateScript();
         Assert.Contains("REFERENCES [platform].[Scopes] ([TenantId], [Id])", ddl);

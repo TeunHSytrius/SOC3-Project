@@ -133,6 +133,7 @@ public sealed class TenantDbContext : DbContext
     private sealed class TenantIdGenerator : ValueGenerator<Guid>
     {
         public override bool GeneratesTemporaryValues => false;
+        public override bool GeneratesStableValues => true;
         public override Guid Next(EntityEntry entry) => ((TenantDbContext)entry.Context).SharedTenantId!.Value;
     }
 
