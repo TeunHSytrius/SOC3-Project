@@ -122,7 +122,7 @@ Iedere klant heeft een eigen schema, dus er is geen enkele SQL-query over alle k
 - Wie voorbij 10.000 resultaten wil bladeren, verfijnt de filters.
 - De frontend biedt geen pagina's aan buiten dit venster (`pageCount()`) en toont dan een melding.
 
-Groeit de data, dan kan dit worden vervangen door keyset-paginering (`receivedAt` en `id` als cursor) of een gezamenlijke view over de klantschema's.
+Groeit de data, dan kan dit worden vervangen door keyset-paginering (`receivedAt` en `id` als cursor) of een gezamenlijke query over de toegestane tenants.
 
 ## 5. Audit
 
@@ -156,7 +156,7 @@ Het klantfilter is de klantkeuze in de kop van de app (`state.org`). De selectie
 
 ## 8. Compatibiliteit met bestaande databases
 
-De werkvoorraad gebruikt het workflowmodel van US-46B, waaronder `Investigations`. US-04 bouwt daar bewust geen eigen migratie voor; bestaande klantschema's worden bijgewerkt door de US-46-integratie (PR #85).
+De werkvoorraad gebruikt de gedeelde workflowtabellen, waaronder `Investigations`. De backend haalt de bevoegde klant en scopes op en opent vervolgens een context die de gedeelde gegevens filtert op `TenantId`. De migratie van bestaande klantschema's staat in de [installatiehandleiding](INSTALLATIE.md#workflowgegevens-overzetten-naar-gedeelde-tabellen).
 
 Getest op 15 december 2026, op `develop` met #85 en #88:
 

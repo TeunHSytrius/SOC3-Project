@@ -33,6 +33,10 @@ jobs:
         run: |
           docker compose exec -T sqlserver sh -c 'exec /opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -P "$MSSQL_SA_PASSWORD" -C -b -d Soc3Demo -Q "$1"' sh "IF OBJECT_ID(N'domain.Alerts', N'U') IS NULL OR OBJECT_ID(N'domain.Tickets', N'U') IS NULL OR OBJECT_ID(N'domain.Researches', N'U') IS NULL OR OBJECT_ID(N'platform.AspNetUsers', N'U') IS NULL THROW 50000, 'Combined database tables missing', 1; IF NOT EXISTS (SELECT 1 FROM dbo.__EFMigrationsHistory WHERE MigrationId LIKE N'%InitialPlatformAndDomain') THROW 50001, 'App startup did not apply the EF baseline', 1;"
 
+      - name: Verify shared workflow storage across customers
+        run: |
+          docker compose exec -T sqlserver sh -c 'exec /opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -P "$MSSQL_SA_PASSWORD" -C -b -d Soc3Demo -Q "$1"' sh "IF (SELECT COUNT(DISTINCT TenantId) FROM workflow.Alerts) < 2 THROW 51000, 'Expected multiple customers in the same alerts table', 1;"
+
       - name: Run API smoke test and SQL audit verification
         shell: bash
         run: |
