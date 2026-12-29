@@ -7,16 +7,18 @@ using Soc.Data.Entities;
 
 namespace Soc.Data.Context;
 
-public sealed partial class TenantDbFactory(string connectionString)
+public sealed partial class TenantDbFactory(string connectionString, bool useSharedTables = false)
 {
-    public TenantDbContext Open(Tenant tenant)
+    public TenantDbContext Open(Tenant tenant) => Open(tenant, useSharedTables);
+
+    private TenantDbContext Open(Tenant tenant, bool shared)
     {
         var options = new DbContextOptionsBuilder<TenantDbContext>()
             .UseSqlServer(connectionString)
             .ReplaceService<IModelCacheKeyFactory, SchemaModelCacheKeyFactory>()
             .Options;
 
-        return new TenantDbContext(options, tenant.SchemaName);
+        return new TenantDbContext(options, tenant.SchemaName, shared ? tenant.Id : null);
     }
 
     private static async Task ApplyLegacySchemaUpgradesAsync(TenantDbContext db)
@@ -71,6 +73,12 @@ public sealed partial class TenantDbFactory(string connectionString)
         Tenant tenant,
         SocDbContext? platformDb = null)
     {
+        if (useSharedTables)
+        {
+            await ProvisionSharedAsync(tenant, platformDb);
+            return;
+        }
+
         await using var tenantDb = Open(tenant);
 
         if (platformDb is null)

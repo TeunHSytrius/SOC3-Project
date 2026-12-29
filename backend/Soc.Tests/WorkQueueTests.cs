@@ -284,7 +284,7 @@ public sealed class WorkQueueTests
             Assert.Equal(0, report.MissingPolicy);
             Assert.Equal(403, (await Assert.ThrowsAsync<SocException>(() =>
                 reporting.QueryAsync(teamLead, south.Tenant.Id, T0, T0.AddDays(1), default))).Status);
-        });
+        }, useSharedTables: true);
     }
 
     [SqlServerFact]
@@ -1057,7 +1057,7 @@ public sealed class WorkQueueTests
         }
     }
 
-    private static async Task RunAsync(Func<Fixture, Task> test)
+    private static async Task RunAsync(Func<Fixture, Task> test, bool useSharedTables = false)
     {
         var connectionString = SqlServerTestDatabase.CreateConnectionString();
         var registrations = new ServiceCollection();
@@ -1066,7 +1066,7 @@ public sealed class WorkQueueTests
         registrations.AddSingleton<IConfiguration>(new ConfigurationBuilder().Build());
         registrations.AddDataProtection().UseEphemeralDataProtectionProvider();
         registrations.AddDbContext<SocDbContext>(options => options.UseSqlServer(connectionString));
-        registrations.AddSingleton(new TenantDbFactory(connectionString));
+        registrations.AddSingleton(new TenantDbFactory(connectionString, useSharedTables));
         registrations.AddIdentityCore<AppUser>(options => options.User.RequireUniqueEmail = true)
             .AddRoles<IdentityRole<Guid>>()
             .AddEntityFrameworkStores<SocDbContext>();

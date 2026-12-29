@@ -15,7 +15,7 @@ public static class InvestigationSlaHistory
         SlaAssessment assessment,
         CancellationToken cancellationToken = default)
     {
-        if (db.Schema != $"tenant_{assessment.Policy.TenantId:N}")
+        if (db.TenantId != assessment.Policy.TenantId)
         {
             throw new ArgumentException("The SLA policy belongs to a different tenant.", nameof(assessment));
         }

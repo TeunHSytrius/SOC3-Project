@@ -88,7 +88,7 @@ Raadpleeg Trello en GitHub voor de actuele voortgang.
 
 Het huidige platform- en domeinmodel bestaan naast elkaar. De verdere integratie van de operationele domeinentiteiten wordt uitgewerkt binnen US-46.
 
-De werkvoorraad leest echte alerts uit de klantschema's; in de demo komen die uit de demo-initialisatie. Alert ingest, SLA-bewaking (US-08) en de actieformulieren van het SOC-proces zijn vervolgwerk.
+De werkvoorraad leest alerts uit de gedeelde workflowtabellen per bevoegde klant; in de demo komen die uit de demo-initialisatie. Alert ingest, SLA-bewaking (US-08) en de actieformulieren van het SOC-proces zijn vervolgwerk.
 
 ---
 
@@ -252,7 +252,7 @@ Voor automatische herstart bij codewijzigingen:
 dotnet watch --project backend/Soc.Api/Soc.Api.csproj run --launch-profile "Local Development"
 ```
 
-Het ontwikkelprofiel activeert de demo-initialisatie. De backend past de EF Core-migraties toe en initialiseert daarna de klantschema's en demoaccounts.
+Het ontwikkelprofiel activeert de demo-initialisatie. De backend past de EF Core-migraties toe en initialiseert daarna de gedeelde workflowopslag en demoaccounts.
 
 Controleer:
 
@@ -350,7 +350,7 @@ De applicatie gebruikt één SQL Server-database met meerdere schema's:
 | --------------------------- | --------------------------------------------------------------------------------------- |
 | `platform`                  | Identity, gebruikers, tenants, scopes, rolkoppelingen, securitybronnen en platformaudit |
 | `domain`                    | Geïntegreerde domeinentiteiten voor het operationele SOC-proces                         |
-| `tenant_...`                | Klantgebonden schema's uit de bestaande implementatie                                   |
+| `workflow`                  | Gedeelde alert-, ticket- en onderzoekstabellen met `TenantId` per record                 |
 | `dbo.__EFMigrationsHistory` | EF Core-migratiegeschiedenis                                                            |
 
 De platformtabellen worden gebruikt door de huidige beheerfunctionaliteit. De verdere integratie van de domeinentiteiten volgt binnen US-46.
@@ -686,7 +686,7 @@ De gebruikersbeheeracties gebruiken databasetransacties voor samenhangende wijzi
 
 Bij het aanmaken van gebruikers worden het gebruikersaccount, de klantkoppelingen en auditregistraties gezamenlijk verwerkt.
 
-Bij het aanmaken van klanten worden het klantschema, de klantregistratie, de standaardscope en de auditregistratie binnen dezelfde database-transactie verwerkt.
+Bij het aanmaken van klanten worden de klantregistratie, de standaardscope en de auditregistratie binnen dezelfde database-transactie verwerkt. Workflowrecords gebruiken de klant-ID in de gedeelde tabellen.
 
 Bij het mislukken van auditopslag wordt de betreffende transactie niet gecommit.
 

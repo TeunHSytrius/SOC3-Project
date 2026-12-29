@@ -35,11 +35,11 @@ Resterende tijd onder nul geeft de overschrijding weer.
   berekende resultaat om naar `SlaIndicatorData` voor `SlaIndicator`.
   Toegang en tenantselectie blijven bij de aanroepende feature.
 
-De tenantupgrade voegt met `003_InvestigationSlaHistory` een nullable
-opslagveld toe. Voer bij bestaande installaties de
-`upgrade-tenant-schemas`-procedure uit vóór de applicatie de bijgewerkte
-tenantmodellen gebruikt. Oude onderzoeken krijgen pas een resultaat
-wanneer betrouwbare lifecycle- en beleidsgegevens beschikbaar zijn.
+SLA-resultaten staan in `workflow.Investigations.HistoricalSlaResultJson`.
+Volg voor bestaande installaties de
+[workflowmigratie](INSTALLATIE.md#workflowgegevens-overzetten-naar-gedeelde-tabellen).
+Bestaande resultaten worden overgenomen. Oude onderzoeken zonder resultaat
+krijgen er pas een als betrouwbare lifecycle- en beleidsgegevens beschikbaar zijn.
 
 ## Testbewijs
 

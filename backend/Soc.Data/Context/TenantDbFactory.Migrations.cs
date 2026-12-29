@@ -9,7 +9,7 @@ public sealed partial class TenantDbFactory
 
     public async Task<IReadOnlyList<Guid>> UpgradeSchemaAsync(Tenant tenant, Guid? recoverCaseId = null)
     {
-        await using var db = Open(tenant);
+        await using var db = Open(tenant, shared: false);
         await using var transaction = await db.Database.BeginTransactionAsync();
         var resource = $"SocTenantMigration:{db.Schema}";
         await db.Database.ExecuteSqlInterpolatedAsync(
