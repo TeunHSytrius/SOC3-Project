@@ -7,6 +7,8 @@ import { SLOW_LOAD_MS, detailLoadingLabel, parseSelection } from './workQueue';
 
 interface WorkQueueDetailViewProps {
   selected: string;
+  mayAssign: boolean;
+  refreshQueue: () => void;
   onBack: () => void;
 }
 
@@ -28,13 +30,28 @@ function useSlow(loading: boolean): boolean {
 
 // Loads one record by customer and ID, independent of the list filters and paging.
 // The backend enforces object authorization; unknown and unauthorized both give 404.
-export default function WorkQueueDetailView({ selected, onBack }: WorkQueueDetailViewProps) {
+export default function WorkQueueDetailView({
+  selected,
+  mayAssign,
+  refreshQueue,
+  onBack,
+}: WorkQueueDetailViewProps) {
   const selection = parseSelection(selected);
   const { state, retry } = useWorkQueueDetail(selection);
   const slow = useSlow(Boolean(selection) && state.status === 'loading');
 
   if (state.status === 'ready') {
-    return <WorkQueueDetails detail={state.data} onBack={onBack} />;
+    return (
+      <WorkQueueDetails
+        detail={state.data}
+        onBack={onBack}
+        mayAssign={mayAssign}
+        onAssigned={() => {
+          retry();
+          refreshQueue();
+        }}
+      />
+    );
   }
 
   const notFound = !selection || (state.status === 'error' && state.httpStatus === 404);
