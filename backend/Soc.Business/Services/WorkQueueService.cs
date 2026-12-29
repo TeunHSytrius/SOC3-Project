@@ -32,7 +32,7 @@ public enum WorkQueueSort
     Priority
 }
 
-// US-04: one shared query over the tenant schemas the user is assigned to.
+// US-04: one shared query over the assigned tenants in workflow storage.
 // One row per alert; a linked ticket and investigation lead responsibility (docs/WORKQUEUE.md §2).
 public sealed class WorkQueueService(
     SocDbContext db,

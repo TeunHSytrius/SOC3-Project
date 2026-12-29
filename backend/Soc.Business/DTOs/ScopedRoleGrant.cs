@@ -5,11 +5,20 @@ public sealed record RoleScopeOption(Guid TenantId, string TenantName, Guid Scop
 
 public sealed class ChangeScopedRolesRequest
 {
-    public ScopedRoleGrant[]? Grants { get; init; }
+    public ScopedRoleGrant[]? Grants
+    {
+        get; init;
+    }
 }
 
 public sealed class ChangePlatformRoleRequest
 {
-    public bool? ManagePlatform { get; init; }
-    public bool? CanReadAudit { get; init; }
+    public bool? ManagePlatform
+    {
+        get; init;
+    }
+    public bool? CanReadAudit
+    {
+        get; init;
+    }
 }

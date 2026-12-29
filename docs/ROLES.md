@@ -20,9 +20,9 @@ De rolwaarden blijven hoofdlettergevoelig. De backend weigert onbekende waarden 
 
 De waarden staan centraal in `backend/Soc.Business/Models/SocRoles.cs` (`SocRoles.All` en `SocRoles.InternalRoles`). In de frontend staan ze in `frontend/src/types/soc.ts` (type `Role`) en `frontend/src/types/domain.ts` (keuzelijst in gebruikersbeheer). Wijzig deze drie plekken altijd samen.
 
-`@soc.demo`-accounts zijn in demo-modus vrijgesteld van de 2FA-plicht. Voor alle andere accounts met een interne rol is 2FA verplicht voordat ze klantgegevens kunnen zien.
+`@soc.demo`-accounts zijn in demo-modus vrijgesteld van de 2FA-plicht. Buiten die uitzondering verplicht iedere effectieve interne rol of platformtoewijzing het account tot 2FA, ook in combinatie met een externe rol. Zolang de instelling ontbreekt, geeft `auth/me` de vlag `requiresTwoFactorSetup` terug en weigert `SocService.UserAsync` beschermde verzoeken met `403`.
 
-## 2. Mapping van de procesrollen (te bevestigen teamkeuze)
+## 2. Mapping van de procesrollen
 
 US-45A noemt zes procesrollen. Vier daarvan zijn nieuwe rolwaarden. Twee vallen samen met een bestaande rol, zodat er geen dubbele rollen met dezelfde rechten ontstaan.
 
@@ -35,7 +35,7 @@ US-45A noemt zes procesrollen. Vier daarvan zijn nieuwe rolwaarden. Twee vallen 
 | SOC-teamleider | `SOC-teamleider` | Nieuwe rolwaarde |
 | Systeembeheerder | `Beheerder` | Bestaande beheerrol. Er is geen aparte waarde `Systeembeheerder`; die wordt geweigerd. |
 
-**Status:** deze mapping is een voorstel en moet nog door het team worden bevestigd. Wordt een van de twee samengevoegde rollen toch een aparte waarde, voeg die dan toe aan `SocRoles` en aan de frontendtypes, en pas deze tabel aan.
+Deze mapping en de onderstaande rechtenmatrix beschrijven de geldende implementatie van US-45.
 
 ## 3. Wat iedere rol nu mag
 
@@ -45,14 +45,14 @@ De centrale `RolePolicy` kent de volgende handelingen toe binnen een geldige ten
 | --- | --- | --- |
 | Intake | `Ticket Intake Officer` | Meldingen registreren en doorzetten naar analyse |
 | Analyse | `Analist`, `Senior analist` | Onderzoek lezen, classificeren, bevindingen vastleggen en oplossingen valideren |
-| Werkvoorraad openen | `Analist`, `Senior analist` | Toegang binnen een toegewezen tenant en scope |
+| Werkvoorraad openen | `Analist`, `Senior analist` | Eigen werk voor `Analist`, al het werk in de toegewezen scope voor `Senior analist` |
 | Coördinatie | `Security Coordinator` | Prioriteren en een System Owner toewijzen |
 | Uitvoering | `System Owner` | Toegewezen werk uitvoeren en resultaten vastleggen |
 | Vrijgegeven informatie lezen | `Klant`, `Accountmanager`, `Analist`, `Senior analist` | Vrijgegeven informatie binnen expliciet toegewezen scopes |
 | Platformbeheer | Expliciete `PlatformRoleAssignment` | Gebruikers, klantorganisaties, toegang, bronnen en API-sleutels beheren |
 | Platformaudit lezen | Platformtoewijzing met `CanReadAudit` | Bestaand auditendpoint |
 
-Voor SOC-teamleider en heropening blijven de onbevestigde bevoegdheden gesloten. Objecttoewijzing, vrijgave van individuele objecten en SLA-controle horen bij de operationele endpoints.
+`SOC-teamleider` heeft geen eigen procesrechten. Geen enkele rol verleent het recht om te heropenen. Voor handelingen buiten de matrix geeft `RolePolicy.Allows` geen toestemming. Operationele endpoints controleren daarnaast de objecttoewijzing en eventuele vrijgave.
 
 Een rolwijziging door een beheerder werkt direct, ook in een bestaande sessie, omdat de backend de rol bij ieder verzoek uit de database leest.
 
@@ -67,15 +67,19 @@ Een rolwijziging door een beheerder werkt direct, ook in een bestaande sessie, o
 - dat een rolwijziging via `PATCH users/{id}` en `POST users/{id}/access` direct zichtbaar is in een bestaande sessie;
 - `400` voor onbekende waarden (`SecurityAnalyst`, `Security Analyst`, `Systeembeheerder`, `ticket intake officer`, `admin`) via `POST users`, `PATCH users/{id}` en `POST users/{id}/access`.
 
+De sectie US-45 van `tests/smoke.mjs` controleert ook CSRF, ongeldige toewijzingen en de 2FA-plicht bij het toevoegen en intrekken van een interne rol in een bestaande sessie.
+
 `backend/Soc.Tests/RoleValidationTests.cs` controleert de catalogus, zorgvuldig gescheiden procesrechten en de expliciete platformtoewijzing.
 
 ## 5. Meerdere rollen (US-45)
 
-De vervolgmigratie `ExplicitRoleAssignments` zet de bekende oude accountrol en eventuele tussenliggende `ScopedRoles` om naar expliciete `RoleAssignment`-rijen. De oorspronkelijke rij-ID, tenant en scope blijven bewaard. Een onbekende oude rol behoudt de oorspronkelijke koppeling zonder rechten. Een samengestelde foreign key controleert dat de scope bij de tenant hoort. Als een oude koppeling daarmee strijdig is, stopt de migratie zodat de eigenaar die koppeling kan corrigeren. De migratie behoudt Identity-accounts, hashes en 2FA-gegevens. Gebruik een back-up van vóór de migratie voor terugval.
+Een gebruiker kan meerdere rollen hebben, ook binnen dezelfde scope. `RolePolicy.AllowsAsync` geeft toestemming zodra één effectieve rol de handeling toestaat voor precies die combinatie van `TenantId` en `ScopeId`. Een analistrol in scope A geeft dus geen analyserechten in scope B. `Beheerder` is uitsluitend een platformrol.
 
-Bestaande actieve beheerders krijgen een aparte platformtoewijzing zonder auditrecht. Toekenning en intrekking lopen via `POST /api/v1/users/{id}/platform-role` met `{ "managePlatform": true, "canReadAudit": true }`. Een bevoegd beheerder kan dit voor een ander account instellen en het bestaande auditlog registreert de wijziging. Alleen het expliciet geconfigureerde rooktestaccount krijgt auditinzage bij een verse demo-installatie.
+De vervolgmigratie `ExplicitRoleAssignments` zet de bekende oude accountrol en eventuele tussenliggende `ScopedRoles` om naar expliciete `RoleAssignment`-rijen. De oorspronkelijke koppeling in `platform.Assignments` behoudt haar ID, tenant en scope. Aanvullende rollen krijgen een eigen rij. Een onbekende oude rol behoudt de oorspronkelijke koppeling zonder rechten. Een samengestelde foreign key controleert dat de scope bij de tenant hoort. Als een oude koppeling daarmee strijdig is, stopt de migratie zodat de eigenaar die koppeling kan corrigeren. De migratie behoudt Identity-accounts, hashes en 2FA-gegevens. Gebruik een back-up van vóór de migratie voor terugval.
 
-`RolePolicy.EffectiveRolesAsync` leest de rollen voor de opgegeven tenant en scope. Bij een inactief account, een inactieve tenant of ontbrekende/onjuiste scopekoppeling is die verzameling leeg. Iedere effectieve interne rol en iedere platformtoewijzing verplicht 2FA volgens het bestaande beleid, ook naast een externe rol. Bestaande sessies lezen de rollen bij API-aanroepen opnieuw.
+Bestaande actieve beheerders krijgen een aparte platformtoewijzing zonder auditrecht. Toekenning en intrekking lopen via `POST /api/v1/users/{id}/platform-role` met `{ "managePlatform": true, "canReadAudit": true }`. Beide velden zijn verplicht. Gebruik `true` en `false` voor beheer zonder auditinzage en tweemaal `false` voor intrekking. Auditinzage zonder beheer wordt geweigerd. De backend registreert wijzigingen in de platformaudit. Alleen het expliciet geconfigureerde rooktestaccount krijgt auditinzage bij een verse demo-installatie.
+
+`RolePolicy.EffectiveRolesAsync` leest de rollen voor de opgegeven tenant en scope. Bij een inactief account, een inactieve tenant of ontbrekende/onjuiste scopekoppeling is die verzameling leeg.
 
 Een beheerder vervangt alle scopegebonden rollen van een ander actief account via `POST /api/v1/users/{id}/scoped-roles`:
 
@@ -87,26 +91,28 @@ Een beheerder vervangt alle scopegebonden rollen van een ander actief account vi
 }
 ```
 
-Stuur de volledige gewenste lijst, of `{ "grants": [] }` om alle scopegebonden rollen in te trekken. Gebruik de bestaande sessiecookie en `X-CSRF-TOKEN` van `GET /api/v1/auth/csrf`. Het oude gebruikersbeheer behoudt eerder gekoppelde scopes en gebruikt bij een nieuwe klant uitsluitend de eenduidige standaardscope `Algemeen`. US-47 kan beide expliciete toewijzingsendpoints gebruiken via `frontend/src/services/scopedRoleService.ts`.
+Stuur de volledige gewenste lijst voor alle tenants en scopes, of `{ "grants": [] }` om alle scopegebonden rollen in te trekken. Een toewijzing moet een geldige scoperol en een bij de actieve tenant horende scope bevatten. Identieke toewijzingen zijn ongeldig. De rol `Klant` mag in meerdere scopes van maximaal één tenant voorkomen.
 
-US-47 kan actieve tenant- en scopeopties laden via `GET /api/v1/users/role-scopes`. Gebruik `ScopedRolePicker` met die opties en de huidige rollen als gecontroleerde waarde. Geef de bijgewerkte lijst aan `replaceScopedRoles` om hem op te slaan. Platformrechten blijven een afzonderlijk contract.
+Beide POST-endpoints vereisen platformbeheer, de sessiecookie en `X-CSRF-TOKEN` van `GET /api/v1/auth/csrf`. Eigen rechten wijzigen en ongeldige invoer geven `400`. Een ontbrekend, verwijderd of inactief doelaccount geeft `404`. Bij succes ontvangt de client de bijgewerkte gebruiker met `scopedRoles`.
+
+Het bestaande gebruikersbeheer behoudt scopes van behouden klanten en gebruikt voor een nieuwe klant de eenduidige standaardscope `Algemeen`. Bij een nieuw beheerdersaccount of een rolwijziging naar `Beheerder` maakt de backend zo nodig een platformtoewijzing zonder auditrecht aan. Bij een overstap van `Beheerder` naar een andere rol verwijdert het die toewijzing.
+
+US-47 gebruikt het contract in `frontend/src/services/scopedRoleService.ts`. Met `loadRoleScopes` kan een platformbeheerder de scopes van actieve tenants ophalen via `GET /api/v1/users/role-scopes`. Gebruik `ScopedRolePicker` met die opties en de huidige rollen als gecontroleerde waarde. Geef de bijgewerkte lijst aan `replaceScopedRoles` om hem op te slaan. Gebruik `changePlatformRole` afzonderlijk voor platformrechten.
 
 US-48 kan een via `SocService.UserAsync` gecontroleerde gebruiker combineren met `RolePolicy.AllowsAsync` en daarna de object- en toewijzingscontrole toepassen. `GET /api/v1/me/access/{tenantId}/{scopeId}` levert dezelfde scopegebonden rechten aan clients. Een ontbrekende scope of scope zonder toewijzing geeft `404`.
 
-Voor US-04 is `ScopePermission.ViewWorkQueue` beschikbaar via dezelfde matrix. `GET /api/v1/me/access/{tenantId}/{scopeId}/work-queue` geeft `204` bij toestemming, `403` als de rol of vereiste 2FA ontbreekt en `404` zonder toegang tot de scope. Een niet-ingelogde gebruiker krijgt `401`. `auth/me` levert `permissions.workQueueScopes` voor de UI. Daarmee zijn de toegangscontrole en navigatie zelfstandig te testen.
+Voor US-04 is `ScopePermission.ViewWorkQueue` beschikbaar via dezelfde matrix. `GET /api/v1/me/access/{tenantId}/{scopeId}/work-queue` geeft `204` bij toestemming, `403` bij een toegewezen scope zonder werkvoorraadrecht of bij ontbrekende verplichte 2FA en `404` zonder toegang tot de scope. Een niet-ingelogde gebruiker krijgt `401`. `auth/me` levert `permissions.workQueueScopes` voor de UI. Daarmee zijn de toegangscontrole en navigatie zelfstandig te testen.
 
-Alle roltoewijzingen staan in gedeelde platformtabellen in dezelfde SQL Server-database. US-46 is geïntegreerd. Het opgeleverde upgrade- en importpad schrijft operationele alerts, tickets en onderzoeken naar bestaande klantschema's binnen die database. Het platform koppelt de scope aan de tenant en het importsregister bewaart beide ID's. Dit is de feitelijke repositoryarchitectuur. Het FO/TO-uitgangspunt van gedeelde operationele tabellen met `TenantId` per record wijkt hiervan af.
-
-De operationele werkvoorraad gebruikt het actuele rollenbeleid voor lijst en detail. API-sleutelbeheer gebruikt de actuele platformtoewijzing, inclusief de directe endpoints en de scopekeuze.
+De roltoewijzingen staan in het SQL Server-schema `platform`. Zie [Werkvoorraad](WORKQUEUE.md#3-rol--en-objecttoegang) voor de toepassing op de gedeelde workflowtabellen en [Installatie](INSTALLATIE.md#workflowgegevens-overzetten-naar-gedeelde-tabellen) voor het migratiepad.
 
 ## 6. Geautomatiseerde acceptatietests
 
 | Test | Bestand en methode | Verwacht |
 | --- | --- | --- |
-| T01 / AC01 | `RoleValidationTests` · `AllValidRoles_AreAcceptedByRoleValidation`, `UnknownRoles_AreRejectedByRoleValidation`, `ProcessPermissions_GrantOnlyDefinedActions` | Alleen de bestaande rolwaarden en vastgelegde handelingen worden geaccepteerd. De definitieve mapping blijft een teambesluit. |
+| T01 / AC01 | `RoleValidationTests` · `AllValidRoles_AreAcceptedByRoleValidation`, `UnknownRoles_AreRejectedByRoleValidation`, `ProcessPermissions_GrantOnlyDefinedActions` | Alleen de bestaande rolwaarden en vastgelegde handelingen worden geaccepteerd. |
 | T02 / AC02 | `ScopedRoleTests.UpgradePreservesIdentityAndAuthorizesRolesOnlyInTheirScope` | Rollen blijven gescheiden per klant en scope. SQL weigert een dubbel, onbekend of niet-passend record. |
-| T03 / AC03 | `RoleValidationTests.WorkQueuePermission_IsLimitedToAnalysts`, `RoleAuthorizationIntegrationTests.WorkQueueAccess_FollowsEachRoleAfterIdentityLogin`, `RoleAuthorizationIntegrationTests.CurrentAssignmentsProtectScopeManagementAndAuditEndpoints`, `frontend/tests/navigation.test.ts` | De werkvoorraad is uitsluitend bereikbaar met de juiste rol, tenant, scope en 2FA. Navigeer met dezelfde serverrechten en controleer wijzigingen in een bestaande sessie. |
-| T04 / AC04 | `RoleAuthorizationIntegrationTests.CurrentAssignmentsProtectScopeManagementAndAuditEndpoints` | Beschermde HTTP-aanroepen geven de juiste status. Geweigerde wijzigingen laten de databaserijen intact. |
+| T03 / AC03 | `RoleValidationTests.WorkQueuePermission_FollowsTheRoleMatrix`, `RoleAuthorizationIntegrationTests.WorkQueueAccess_FollowsEachRoleAfterIdentityLogin`, `RoleAuthorizationIntegrationTests.CurrentAssignmentsProtectScopeManagementAndAuditEndpoints`, `frontend/tests/navigation.test.ts` | De werkvoorraad is uitsluitend bereikbaar voor Analist en Senior analist binnen de toegewezen tenant/scope en met de vereiste 2FA. Navigeer met dezelfde serverrechten en controleer wijzigingen in een bestaande sessie. |
+| T04 / AC04 | `RoleAuthorizationIntegrationTests.PlatformAccountWithoutTwoFactorCannotAccessProtectedEndpoints`, `RoleAuthorizationIntegrationTests.CurrentAssignmentsProtectScopeManagementAndAuditEndpoints` | Beschermde HTTP-aanroepen geven de juiste status. Geweigerde wijzigingen laten de databaserijen intact. |
 | T05 / AC05 | `ScopedRoleTests.UpgradePreservesIdentityAndAuthorizesRolesOnlyInTheirScope` | De echte migratie behoudt Identity, wachtwoord, 2FA en geldige koppelingen. |
 
 `frontend/tests/scopedRoleSelection.test.ts` controleert de gedeelde rolkeuze op combineren, verwijderen en voorkomen van dubbelen binnen één scope. Rollen in andere scopes blijven behouden.

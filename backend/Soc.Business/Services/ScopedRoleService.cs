@@ -59,7 +59,10 @@ public sealed class ScopedRoleService(
             !desired.Contains(new ScopedRoleGrant(assignment.TenantId, assignment.ScopeId, assignment.Role))));
         db.Assignments.AddRange(desired.Except(previous).Select(grant => new RoleAssignment
         {
-            UserId = userId, TenantId = grant.TenantId, ScopeId = grant.ScopeId, Role = grant.Role
+            UserId = userId,
+            TenantId = grant.TenantId,
+            ScopeId = grant.ScopeId,
+            Role = grant.Role
         }));
         await db.SaveChangesAsync();
         await platform.LogForTenants(actor, "Gebruikersrechten gewijzigd",

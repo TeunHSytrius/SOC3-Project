@@ -1,5 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
+using System.Security.Cryptography;
+using System.Security.Cryptography.X509Certificates;
 using System.Text.Json;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc.Testing;
@@ -31,8 +33,11 @@ public sealed class ScopedRoleTests
             const string password = "FictitiousTest2026!";
             var user = new AppUser
             {
-                Id = Guid.NewGuid(), UserName = "legacy@example.test", Role = SocRoles.Accountmanager,
-                SecurityStamp = "legacy-stamp", TwoFactorEnabled = true
+                Id = Guid.NewGuid(),
+                UserName = "legacy@example.test",
+                Role = SocRoles.Accountmanager,
+                SecurityStamp = "legacy-stamp",
+                TwoFactorEnabled = true
             };
             await using var application = new IdentityApplication(db.Database.GetConnectionString()!);
             string recoveryCode = await CreateLegacyAccountAsync(application, user, password);
@@ -77,7 +82,9 @@ public sealed class ScopedRoleTests
             Assert.False(await policy.AllowsAsync(migratedAdmin, first.Id, firstScope.Id, ScopePermission.ReadInvestigation));
             db.Assignments.Add(new RoleAssignment
             {
-                UserId = account.Id, TenantId = second.Id, ScopeId = secondScope.Id,
+                UserId = account.Id,
+                TenantId = second.Id,
+                ScopeId = secondScope.Id,
                 Role = SocRoles.SecurityCoordinator
             });
             await db.SaveChangesAsync();
@@ -161,18 +168,42 @@ public sealed class ScopedRoleTests
         var csrf = await client.GetFromJsonAsync<JsonElement>("/api/v1/auth/csrf");
         client.DefaultRequestHeaders.Add("X-CSRF-TOKEN", csrf.GetProperty("token").GetString());
         using var passwordOnly = await client.PostAsJsonAsync("/api/v1/auth/login",
-            new { username = user.UserName, password });
+            new
+            {
+                username = user.UserName,
+                password
+            });
         Assert.Equal(HttpStatusCode.Unauthorized, passwordOnly.StatusCode);
         Assert.True((await passwordOnly.Content.ReadFromJsonAsync<JsonElement>())
             .GetProperty("requiresTwoFactor").GetBoolean());
-        using var verified = await client.PostAsJsonAsync("/api/v1/auth/2fa", new { code = recoveryCode });
+        using var verified = await client.PostAsJsonAsync("/api/v1/auth/2fa", new
+        {
+            code = recoveryCode
+        });
         Assert.Equal(HttpStatusCode.OK, verified.StatusCode);
         var current = await client.GetFromJsonAsync<JsonElement>("/api/v1/auth/me");
         Assert.Equal(user.Id, current.GetProperty("id").GetGuid());
     }
 
-    internal sealed class IdentityApplication(string connectionString) : WebApplicationFactory<Program>
+    internal sealed class IdentityApplication : WebApplicationFactory<Program>
     {
+        private const string CertificatePassword = "synthetic-role-test-password";
+        private readonly DirectoryInfo testDirectory = Directory.CreateTempSubdirectory("soc-role-test");
+        private readonly string connectionString;
+        private readonly string certificatePath;
+
+        public IdentityApplication(string connectionString)
+        {
+            this.connectionString = connectionString;
+            certificatePath = Path.Combine(testDirectory.FullName, "key-encryption.pfx");
+            using var rsa = RSA.Create(2048);
+            var request = new CertificateRequest(
+                "CN=soc-role-test", rsa, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
+            using var certificate = request.CreateSelfSigned(
+                DateTimeOffset.UtcNow.AddMinutes(-5), DateTimeOffset.UtcNow.AddHours(1));
+            File.WriteAllBytes(certificatePath, certificate.Export(X509ContentType.Pfx, CertificatePassword));
+        }
+
         protected override IHost CreateHost(IHostBuilder builder)
         {
             builder.ConfigureHostConfiguration(configuration => configuration.AddInMemoryCollection(
@@ -182,9 +213,27 @@ public sealed class ScopedRoleTests
                     ["ConnectionStrings:Soc"] = connectionString,
                     ["AllowedHosts"] = "soc.test",
                     ["Demo:Enabled"] = "false",
-                    ["ForwardedHeaders_Enabled"] = "false"
+                    ["ForwardedHeaders_Enabled"] = "false",
+                    ["DataProtection:KeyPath"] = Path.Combine(testDirectory.FullName, "keys"),
+                    ["DataProtection:KeyEncryptionCertificatePath"] = certificatePath,
+                    ["DataProtection:KeyEncryptionCertificatePassword"] = CertificatePassword
                 }));
             return base.CreateHost(builder);
+        }
+
+        protected override void Dispose(bool disposing)
+        {
+            try
+            {
+                base.Dispose(disposing);
+            }
+            finally
+            {
+                if (disposing)
+                {
+                    testDirectory.Delete(recursive: true);
+                }
+            }
         }
     }
 }

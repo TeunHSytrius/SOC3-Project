@@ -160,7 +160,13 @@ public sealed partial class SocService
         var permissions = Enum.GetValues<ScopePermission>()
             .Where(permission => roles.Any(role => RolePolicy.Allows(role, permission)))
             .ToArray();
-        return new { tenantId, scopeId, roles, permissions };
+        return new
+        {
+            tenantId,
+            scopeId,
+            roles,
+            permissions
+        };
     }
 
     public async Task RequireWorkQueueAccess(AppUser user, Guid tenantId, Guid scopeId)

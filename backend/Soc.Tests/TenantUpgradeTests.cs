@@ -179,7 +179,10 @@ public class TenantUpgradeTests
             platform.Add(replacement);
             platform.Assignments.Add(new RoleAssignment
             {
-                UserId = replacement.Id, TenantId = tenant.Id, ScopeId = scope.Id, Role = replacement.Role
+                UserId = replacement.Id,
+                TenantId = tenant.Id,
+                ScopeId = scope.Id,
+                Role = replacement.Role
             });
             await platform.SaveChangesAsync();
 

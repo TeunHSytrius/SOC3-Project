@@ -24,7 +24,10 @@ public sealed class RoleAuthorizationIntegrationTests
         try
         {
             await PlatformDomainBaseline.MigrateForStartupAsync(db);
-            var tenant = new Tenant { Name = "Queue customer", SchemaName = "tenant_queue" };
+            var factory = new TenantDbFactory(connection, useSharedTables: true);
+            await factory.MigrateSharedStorageAsync(db);
+            var tenant = new Tenant { Name = "Queue customer" };
+            tenant.SchemaName = $"tenant_{tenant.Id:N}";
             var workspace = new Scope { TenantId = tenant.Id, Name = "Queue scope" };
             db.AddRange(tenant, workspace);
             await db.SaveChangesAsync();
@@ -58,18 +61,28 @@ public sealed class RoleAuthorizationIntegrationTests
                     {
                         db.Assignments.Add(new RoleAssignment
                         {
-                            UserId = account.Id, TenantId = tenant.Id, ScopeId = workspace.Id, Role = scenario.Role
+                            UserId = account.Id,
+                            TenantId = tenant.Id,
+                            ScopeId = workspace.Id,
+                            Role = scenario.Role
                         });
                         await db.SaveChangesAsync();
                     }
                     using var client = Client(application);
                     Assert.Equal(HttpStatusCode.Unauthorized, (await client.GetAsync(path)).StatusCode);
-                    using var login = await Post(client, "auth/login", new { username = account.UserName, password = Password });
+                    using var login = await Post(client, "auth/login", new
+                    {
+                        username = account.UserName,
+                        password = Password
+                    });
                     if (scenario.RequiresTwoFactor)
                     {
                         Assert.Equal(HttpStatusCode.Unauthorized, login.StatusCode);
                         Assert.Equal(HttpStatusCode.Unauthorized, (await client.GetAsync(path)).StatusCode);
-                        Assert.Equal(HttpStatusCode.OK, (await Post(client, "auth/2fa", new { code })).StatusCode);
+                        Assert.Equal(HttpStatusCode.OK, (await Post(client, "auth/2fa", new
+                        {
+                            code
+                        })).StatusCode);
                     }
                     else
                     {
@@ -86,6 +99,39 @@ public sealed class RoleAuthorizationIntegrationTests
     }
 
     [SqlServerFact]
+    public async Task PlatformAccountWithoutTwoFactorCannotAccessProtectedEndpoints()
+    {
+        var connection = SqlServerTestDatabase.CreateConnectionString();
+        await using var db = new SocDbContext(new DbContextOptionsBuilder<SocDbContext>().UseSqlServer(connection).Options);
+        try
+        {
+            await PlatformDomainBaseline.MigrateForStartupAsync(db);
+            await using var application = new ScopedRoleTests.IdentityApplication(connection);
+            var account = Account("platform-without-two-factor", SocRoles.Accountmanager);
+            account.PlatformRole = new PlatformRoleAssignment { UserId = account.Id };
+            await ScopedRoleTests.CreateLegacyAccountAsync(application, account, Password);
+
+            using var client = Client(application);
+            Assert.Equal(HttpStatusCode.OK, (await Post(client, "auth/login", new
+            {
+                username = account.UserName,
+                password = Password
+            })).StatusCode);
+            var current = await client.GetFromJsonAsync<JsonElement>("/api/v1/auth/me");
+            Assert.True(current.GetProperty("requiresTwoFactorSetup").GetBoolean());
+
+            foreach (var endpoint in new[] { "users", "keys/scopes", "audit", "workqueue" })
+            {
+                Assert.Equal(HttpStatusCode.Forbidden, (await client.GetAsync($"/api/v1/{endpoint}")).StatusCode);
+            }
+        }
+        finally
+        {
+            await db.Database.EnsureDeletedAsync();
+        }
+    }
+
+    [SqlServerFact]
     public async Task CurrentAssignmentsProtectScopeManagementAndAuditEndpoints()
     {
         var connection = SqlServerTestDatabase.CreateConnectionString();
@@ -93,6 +139,8 @@ public sealed class RoleAuthorizationIntegrationTests
         try
         {
             await PlatformDomainBaseline.MigrateForStartupAsync(db);
+            var factory = new TenantDbFactory(connection, useSharedTables: true);
+            await factory.MigrateSharedStorageAsync(db);
             await using var application = new ScopedRoleTests.IdentityApplication(connection);
             var admin = Account("admin", SocRoles.Beheerder);
             admin.PlatformRole = new PlatformRoleAssignment { UserId = admin.Id };
@@ -119,11 +167,13 @@ public sealed class RoleAuthorizationIntegrationTests
             db.AddRange(first, second, a1, a2, b1);
             db.Assignments.Add(new RoleAssignment
             {
-                UserId = viewer.Id, TenantId = first.Id, ScopeId = a1.Id, Role = SocRoles.Accountmanager
+                UserId = viewer.Id,
+                TenantId = first.Id,
+                ScopeId = a1.Id,
+                Role = SocRoles.Accountmanager
             });
             await db.SaveChangesAsync();
 
-            var factory = new TenantDbFactory(connection);
             await factory.ProvisionAsync(first);
             await factory.ProvisionAsync(second);
             var visible = new Alert { ScopeId = a1.Id, Number = "OWN", OwnerId = admin.Id };
@@ -144,31 +194,58 @@ public sealed class RoleAuthorizationIntegrationTests
             using var auditorClient = Client(application);
             using var viewerClient = Client(application);
             Assert.Equal(HttpStatusCode.Unauthorized, (await viewerClient.GetAsync("/api/v1/users")).StatusCode);
-            Assert.Equal(HttpStatusCode.Unauthorized, (await Post(adminClient, "auth/login", new { username = admin.UserName, password = Password })).StatusCode);
+            Assert.Equal(HttpStatusCode.Unauthorized, (await Post(adminClient, "auth/login", new
+            {
+                username = admin.UserName,
+                password = Password
+            })).StatusCode);
             Assert.Equal(HttpStatusCode.Unauthorized, (await adminClient.GetAsync("/api/v1/users")).StatusCode);
             Assert.Equal(HttpStatusCode.Unauthorized, (await adminClient.GetAsync("/api/v1/workqueue")).StatusCode);
             Assert.Equal(HttpStatusCode.Unauthorized, (await adminClient.GetAsync("/api/v1/keys/scopes")).StatusCode);
-            Assert.Equal(HttpStatusCode.OK, (await Post(adminClient, "auth/2fa", new { code = adminCode })).StatusCode);
+            Assert.Equal(HttpStatusCode.OK, (await Post(adminClient, "auth/2fa", new
+            {
+                code = adminCode
+            })).StatusCode);
             Assert.Equal(HttpStatusCode.OK, (await adminClient.GetAsync("/api/v1/keys/scopes")).StatusCode);
             Assert.Equal(HttpStatusCode.Forbidden, (await adminClient.GetAsync("/api/v1/workqueue")).StatusCode);
             Assert.Equal(HttpStatusCode.OK, (await adminClient.GetAsync("/api/v1/users")).StatusCode);
             Assert.Equal(HttpStatusCode.Forbidden, (await adminClient.GetAsync("/api/v1/audit")).StatusCode);
             Assert.Equal(3, (await adminClient.GetFromJsonAsync<JsonElement>("/api/v1/users/role-scopes")).GetArrayLength());
 
-            Assert.Equal(HttpStatusCode.OK, (await Post(viewerClient, "auth/login", new { username = viewer.UserName, password = Password })).StatusCode);
+            Assert.Equal(HttpStatusCode.OK, (await Post(viewerClient, "auth/login", new
+            {
+                username = viewer.UserName,
+                password = Password
+            })).StatusCode);
             foreach (var endpoint in new[] { "users", "keys", "keys/scopes", "audit", "workqueue" })
             {
                 Assert.Equal(HttpStatusCode.Forbidden, (await viewerClient.GetAsync($"/api/v1/{endpoint}")).StatusCode);
             }
-            Assert.Equal(HttpStatusCode.Forbidden, (await Post(viewerClient, "organizations", new { name = "Forbidden" })).StatusCode);
+            Assert.Equal(HttpStatusCode.Forbidden, (await Post(viewerClient, "organizations", new
+            {
+                name = "Forbidden"
+            })).StatusCode);
             var target = $"users/{viewer.Id}/scoped-roles";
             var initial = new ScopedRoleGrant(first.Id, a1.Id, SocRoles.Accountmanager);
-            var analyst = initial with { Role = SocRoles.Analist };
-            Assert.Equal(HttpStatusCode.Forbidden, (await Post(viewerClient, target, new { grants = new[] { analyst } })).StatusCode);
+            var analyst = initial with
+            {
+                Role = SocRoles.Analist
+            };
+            Assert.Equal(HttpStatusCode.Forbidden, (await Post(viewerClient, target, new
+            {
+                grants = new[] { analyst }
+            })).StatusCode);
             Assert.Equal(HttpStatusCode.Forbidden, (await Post(viewerClient, $"users/{viewer.Id}/access",
-                new { role = SocRoles.Beheerder })).StatusCode);
+                new
+                {
+                    role = SocRoles.Beheerder
+                })).StatusCode);
             Assert.Equal(HttpStatusCode.BadRequest, (await Post(adminClient, $"users/{admin.Id}/platform-role",
-                new { managePlatform = true, canReadAudit = true })).StatusCode);
+                new
+                {
+                    managePlatform = true,
+                    canReadAudit = true
+                })).StatusCode);
             foreach (var grants in new[]
             {
                 new[] { initial, initial },
@@ -177,7 +254,10 @@ public sealed class RoleAuthorizationIntegrationTests
                 new[] { initial with { ScopeId = Guid.Empty } }
             })
             {
-                Assert.Equal(HttpStatusCode.BadRequest, (await Post(adminClient, target, new { grants })).StatusCode);
+                Assert.Equal(HttpStatusCode.BadRequest, (await Post(adminClient, target, new
+                {
+                    grants
+                })).StatusCode);
             }
             Assert.Equal(SocRoles.Accountmanager, (await db.Assignments.AsNoTracking().SingleAsync()).Role);
             Assert.Equal(2, await db.PlatformRoleAssignments.CountAsync());
@@ -193,7 +273,10 @@ public sealed class RoleAuthorizationIntegrationTests
             Assert.Equal(HttpStatusCode.NotFound, (await viewerClient.GetAsync($"/api/v1/me/access/{second.Id}/{b1.Id}")).StatusCode);
             Assert.Equal(HttpStatusCode.NotFound, (await viewerClient.GetAsync($"/api/v1/me/access/{first.Id}/{a2.Id}")).StatusCode);
             Assert.Equal(HttpStatusCode.OK, (await viewerClient.GetAsync(path)).StatusCode);
-            Assert.Equal(HttpStatusCode.OK, (await Post(adminClient, target, new { grants = new[] { initial, analyst } })).StatusCode);
+            Assert.Equal(HttpStatusCode.OK, (await Post(adminClient, target, new
+            {
+                grants = new[] { initial, analyst }
+            })).StatusCode);
             Assert.Equal(2, await db.Assignments.CountAsync());
             var current = await viewerClient.GetFromJsonAsync<JsonElement>("/api/v1/auth/me");
             Assert.True(current.GetProperty("requiresTwoFactorSetup").GetBoolean());
@@ -203,17 +286,30 @@ public sealed class RoleAuthorizationIntegrationTests
             Assert.Equal(HttpStatusCode.Forbidden, (await viewerClient.GetAsync(path)).StatusCode);
             Assert.Equal(HttpStatusCode.Forbidden, (await viewerClient.GetAsync(queue)).StatusCode);
             Assert.Equal(HttpStatusCode.Forbidden, (await viewerClient.GetAsync("/api/v1/workqueue")).StatusCode);
-            Assert.Equal(HttpStatusCode.OK, (await Post(adminClient, target, new { grants = Array.Empty<ScopedRoleGrant>() })).StatusCode);
+            Assert.Equal(HttpStatusCode.OK, (await Post(adminClient, target, new
+            {
+                grants = Array.Empty<ScopedRoleGrant>()
+            })).StatusCode);
             Assert.Equal(HttpStatusCode.NotFound, (await viewerClient.GetAsync(path)).StatusCode);
             Assert.Empty(await db.Assignments.AsNoTracking().ToListAsync());
 
-            Assert.Equal(HttpStatusCode.Unauthorized, (await Post(auditorClient, "auth/login", new { username = auditor.UserName, password = Password })).StatusCode);
-            Assert.Equal(HttpStatusCode.OK, (await Post(auditorClient, "auth/2fa", new { code = auditorCode })).StatusCode);
+            Assert.Equal(HttpStatusCode.Unauthorized, (await Post(auditorClient, "auth/login", new
+            {
+                username = auditor.UserName,
+                password = Password
+            })).StatusCode);
+            Assert.Equal(HttpStatusCode.OK, (await Post(auditorClient, "auth/2fa", new
+            {
+                code = auditorCode
+            })).StatusCode);
             Assert.Equal(HttpStatusCode.NotFound, (await adminClient.GetAsync(queue)).StatusCode);
             string adminGrants = $"users/{admin.Id}/scoped-roles";
             var otherCustomer = new ScopedRoleGrant(second.Id, b1.Id, SocRoles.Accountmanager);
             Assert.Equal(HttpStatusCode.OK, (await Post(auditorClient, adminGrants,
-                new { grants = new[] { analyst, otherCustomer } })).StatusCode);
+                new
+                {
+                    grants = new[] { analyst, otherCustomer }
+                })).StatusCode);
             Assert.Equal(HttpStatusCode.NoContent, (await adminClient.GetAsync(queue)).StatusCode);
             var workQueue = await adminClient.GetFromJsonAsync<JsonElement>("/api/v1/workqueue");
             Assert.Equal(visible.Id, Assert.Single(workQueue.GetProperty("items").EnumerateArray())
@@ -229,21 +325,41 @@ public sealed class RoleAuthorizationIntegrationTests
             Assert.Equal(HttpStatusCode.Forbidden, (await adminClient.GetAsync($"/api/v1/me/access/{second.Id}/{b1.Id}/work-queue")).StatusCode);
             Assert.Equal(HttpStatusCode.NotFound, (await adminClient.GetAsync($"/api/v1/me/access/{first.Id}/{a2.Id}/work-queue")).StatusCode);
             Assert.Equal(HttpStatusCode.OK, (await Post(auditorClient, adminGrants,
-                new { grants = new[] { initial, otherCustomer } })).StatusCode);
+                new
+                {
+                    grants = new[] { initial, otherCustomer }
+                })).StatusCode);
             Assert.Equal(HttpStatusCode.Forbidden, (await adminClient.GetAsync(queue)).StatusCode);
             Assert.Equal(HttpStatusCode.Forbidden, (await adminClient.GetAsync("/api/v1/workqueue")).StatusCode);
             string auditGrant = $"users/{auditor.Id}/platform-role";
             Assert.Equal(HttpStatusCode.Forbidden, (await auditorClient.GetAsync("/api/v1/audit")).StatusCode);
-            Assert.Equal(HttpStatusCode.OK, (await Post(adminClient, auditGrant, new { managePlatform = true, canReadAudit = true })).StatusCode);
+            Assert.Equal(HttpStatusCode.OK, (await Post(adminClient, auditGrant, new
+            {
+                managePlatform = true,
+                canReadAudit = true
+            })).StatusCode);
             Assert.Equal(HttpStatusCode.OK, (await auditorClient.GetAsync("/api/v1/audit")).StatusCode);
-            Assert.Equal(HttpStatusCode.OK, (await Post(adminClient, auditGrant, new { managePlatform = true, canReadAudit = false })).StatusCode);
+            Assert.Equal(HttpStatusCode.OK, (await Post(adminClient, auditGrant, new
+            {
+                managePlatform = true,
+                canReadAudit = false
+            })).StatusCode);
             Assert.Equal(HttpStatusCode.Forbidden, (await auditorClient.GetAsync("/api/v1/audit")).StatusCode);
             Assert.Equal(2, await db.Audit.CountAsync(entry => entry.Action == "Platformrechten gewijzigd"));
             Assert.Equal(HttpStatusCode.OK, (await Post(auditorClient, $"users/{admin.Id}/platform-role",
-                new { managePlatform = false, canReadAudit = false })).StatusCode);
+                new
+                {
+                    managePlatform = false,
+                    canReadAudit = false
+                })).StatusCode);
             Assert.Equal(HttpStatusCode.Forbidden, (await adminClient.GetAsync("/api/v1/keys/scopes")).StatusCode);
             Assert.Equal(HttpStatusCode.Forbidden, (await Post(adminClient, "keys",
-                new { tenantId = first.Id, scopeId = a1.Id, name = "Forbidden" })).StatusCode);
+                new
+                {
+                    tenantId = first.Id,
+                    scopeId = a1.Id,
+                    name = "Forbidden"
+                })).StatusCode);
             Assert.Empty(await db.Sources.ToListAsync());
         }
         finally
@@ -254,8 +370,12 @@ public sealed class RoleAuthorizationIntegrationTests
 
     private static AppUser Account(string name, string role) => new()
     {
-        Id = Guid.NewGuid(), Name = name, Role = role,
-        UserName = $"{name}@example.test", Email = $"{name}@example.test", EmailConfirmed = true
+        Id = Guid.NewGuid(),
+        Name = name,
+        Role = role,
+        UserName = $"{name}@example.test",
+        Email = $"{name}@example.test",
+        EmailConfirmed = true
     };
 
     private static HttpClient Client(WebApplicationFactory<Program> application) =>

@@ -1259,16 +1259,56 @@ const scopedAccount = await admin.post("users", {
   organizationIds: [north.id, delta.id],
 });
 const scopedClient = new Client();
-await scopedClient.post("auth/login", { username: scopedEmail, password: scopedPassword });
+await scopedClient.post("auth/login", {
+  username: scopedEmail,
+  password: scopedPassword,
+});
 const initialScopedRoles = (await scopedClient.ok("auth/me")).scopedRoles;
 const scopedPath = `users/${scopedAccount.id}/scoped-roles`;
-const scopedGrant = { tenantId: north.id, scopeId: northScope.scopeId, role: "Analist" };
+const scopedGrant = {
+  tenantId: north.id,
+  scopeId: northScope.scopeId,
+  role: "Analist",
+};
 
-assert.equal((await guest.request(scopedPath, { method: "POST", body: { grants: [scopedGrant] } })).status, 401);
-assert.equal((await scopedClient.request(scopedPath, { method: "POST", body: { grants: [scopedGrant] } })).status, 403);
-assert.equal((await admin.request(scopedPath, { method: "POST", body: { grants: [scopedGrant] }, csrf: false })).status, 400);
+assert.equal(
+  (
+    await guest.request(scopedPath, {
+      method: "POST",
+      body: { grants: [scopedGrant] },
+    })
+  ).status,
+  401,
+);
+assert.equal(
+  (
+    await scopedClient.request(scopedPath, {
+      method: "POST",
+      body: { grants: [scopedGrant] },
+    })
+  ).status,
+  403,
+);
+assert.equal(
+  (
+    await admin.request(scopedPath, {
+      method: "POST",
+      body: { grants: [scopedGrant] },
+      csrf: false,
+    })
+  ).status,
+  400,
+);
 const scopedAdministrator = await admin.ok("auth/me");
-assert.equal((await admin.request(`users/${scopedAdministrator.id}/scoped-roles`, { method: "POST", body: { grants: [] } })).status, 400);
+assert.equal(
+  (
+    await admin.request(`users/${scopedAdministrator.id}/scoped-roles`, {
+      method: "POST",
+      body: { grants: [] },
+    })
+  ).status,
+  400,
+);
 for (const grants of [
   [scopedGrant, scopedGrant],
   [{ ...scopedGrant, role: "analist" }],
@@ -1276,24 +1316,38 @@ for (const grants of [
   [{ ...scopedGrant, tenantId: delta.id }],
   [{ ...scopedGrant, scopeId: unknownId }],
 ]) {
-  assert.equal((await admin.request(scopedPath, { method: "POST", body: { grants } })).status, 400);
+  assert.equal(
+    (await admin.request(scopedPath, { method: "POST", body: { grants } }))
+      .status,
+    400,
+  );
 }
 assert.equal((await scopedClient.ok("auth/me")).requiresTwoFactorSetup, false);
-assert.equal((await scopedClient.ok("auth/me")).permissions.managePlatform, false);
+assert.equal(
+  (await scopedClient.ok("auth/me")).permissions.managePlatform,
+  false,
+);
 assert.equal((await scopedClient.request("users")).status, 403);
 
-const scopedResult = await admin.post(scopedPath, { grants: [...initialScopedRoles, scopedGrant] });
-assert(scopedResult.scopedRoles.some((grant) =>
-  grant.tenantId === scopedGrant.tenantId &&
-  grant.scopeId === scopedGrant.scopeId &&
-  grant.role === scopedGrant.role,
-));
+const scopedResult = await admin.post(scopedPath, {
+  grants: [...initialScopedRoles, scopedGrant],
+});
+assert(
+  scopedResult.scopedRoles.some(
+    (grant) =>
+      grant.tenantId === scopedGrant.tenantId &&
+      grant.scopeId === scopedGrant.scopeId &&
+      grant.role === scopedGrant.role,
+  ),
+);
 assert.equal((await scopedClient.ok("auth/me")).requiresTwoFactorSetup, true);
 assert.equal((await scopedClient.request("organizations")).status, 403);
 await admin.post(scopedPath, { grants: initialScopedRoles });
 assert.equal((await scopedClient.ok("auth/me")).requiresTwoFactorSetup, false);
 assert.equal((await scopedClient.ok("organizations")).length, 2);
-console.log("PASS: US-45 scoped roles, CSRF, authorization and mandatory 2FA in an existing session.");
+console.log(
+  "PASS: US-45 scoped roles, CSRF, authorization and mandatory 2FA in an existing session.",
+);
 
 // ============================================================
 // US-04 Werkvoorraad
@@ -1483,7 +1537,7 @@ console.log("PASS: US-45 scoped roles, CSRF, authorization and mandatory 2FA in 
   );
   assert.equal((await queue(lead, `?organizationId=${delta.id}`)).status, 403);
 
-  // US-04-T03: rechtenmatrix uit TO §8.2 tegen de echte API.
+  // US-04-T03: current safe work queue role matrix against the real API.
   const processUser = async (role, organizationIds) => {
     const email = `werkvoorraad-${role.replace(/\W+/g, "-").toLowerCase()}-${unique}@soc.demo`;
     await admin.post("users", {
@@ -1501,38 +1555,18 @@ console.log("PASS: US-45 scoped roles, CSRF, authorization and mandatory 2FA in 
     return client;
   };
 
-  // Security Coordinator ziet precies het werk van de toegewezen klanten.
-  const coordinator = await processUser("Security Coordinator", [
-    north.id,
-    delta.id,
-  ]);
-  const coordinatorQueue = await ok(coordinator, "?pageSize=100");
-  const allowed = new Set([north.id, delta.id]);
-  assert(coordinatorQueue.totalCount > 0, "Coordinator ziet geen werk");
-  assert(
-    coordinatorQueue.items.every((item) => allowed.has(item.organizationId)),
-    "Coordinator ziet een niet-toegewezen klant",
-  );
-  assert.deepEqual(
-    coordinatorQueue.items.map((item) => item.id).sort(),
-    all.items
-      .filter((item) => allowed.has(item.organizationId))
-      .map((item) => item.id)
-      .sort(),
-    "Coordinator ziet niet hetzelfde werk als de senior analist voor dezelfde klanten",
-  );
-  const otherCustomer = all.items.find(
-    (item) => !allowed.has(item.organizationId),
-  );
-  if (otherCustomer) {
+  // Coordinator and team leader rights stay closed until the team confirms them.
+  for (const role of ["Security Coordinator", "SOC-teamleider"]) {
+    const client = await processUser(role, [north.id, delta.id]);
+    assert.equal((await queue(client)).status, 403, `${role}: lijst`);
     assert.equal(
-      (await coordinator.request(detailPath(otherCustomer))).status,
-      404,
-      "Coordinator opent detail van een niet-toegewezen klant",
+      (await client.request(detailPath(all.items[0]))).status,
+      403,
+      `${role}: detail`,
     );
   }
 
-  // Ticket Intake Officer en System Owner hebben geen werkvoorraad (TO §8.2).
+  // Other process roles also have no work queue access.
   for (const role of ["Ticket Intake Officer", "System Owner"]) {
     const client = await processUser(role, [north.id]);
     assert.equal((await queue(client)).status, 403, `${role}: lijst`);

@@ -20,8 +20,8 @@ public sealed class WorkQueueTests
     [Theory]
     [InlineData(SocRoles.Analist, WorkQueueView.Own)]
     [InlineData(SocRoles.SeniorAnalist, WorkQueueView.Scope)]
-    [InlineData(SocRoles.SecurityCoordinator, WorkQueueView.Scope)]
-    [InlineData(SocRoles.SocTeamleider, WorkQueueView.Scope)]
+    [InlineData(SocRoles.SecurityCoordinator, WorkQueueView.None)]
+    [InlineData(SocRoles.SocTeamleider, WorkQueueView.None)]
     [InlineData(SocRoles.Beheerder, WorkQueueView.None)]
     [InlineData(SocRoles.Klant, WorkQueueView.None)]
     [InlineData(SocRoles.Accountmanager, WorkQueueView.None)]
@@ -38,7 +38,7 @@ public sealed class WorkQueueTests
     {
         var scopeOrOwn = SocRoles.All.Where(role => RolePolicy.WorkQueueViewFor(role) != WorkQueueView.None);
         Assert.Equal(
-            new[] { SocRoles.Analist, SocRoles.SeniorAnalist, SocRoles.SecurityCoordinator, SocRoles.SocTeamleider }.Order(),
+            new[] { SocRoles.Analist, SocRoles.SeniorAnalist }.Order(),
             scopeOrOwn.Order());
     }
 
@@ -692,8 +692,7 @@ public sealed class WorkQueueTests
         });
     }
 
-    // US-04-T03: list and detail per role over two customers match a direct query on the tenant schemas
-    // under the approved rights matrix (TO §8.2): Analyst own leading work, scope roles their customers, others 403.
+    // US-04-T03: list and detail follow the implemented role matrix across two tenants.
     [SqlServerFact]
     public async Task RightsMatrix_ListAndDetailMatchDirectQuery_ForEveryRoleOverTwoCustomers()
     {
@@ -705,15 +704,15 @@ public sealed class WorkQueueTests
             var analyst = await fixture.User(SocRoles.Analist, north, south);
             var otherAnalyst = await fixture.User(SocRoles.Analist, north, south);
             var senior = await fixture.User(SocRoles.SeniorAnalist, north);
-            var coordinator = await fixture.User(SocRoles.SecurityCoordinator, north, south);
-            var lead = await fixture.User(SocRoles.SocTeamleider, south);
             var denied = new[]
             {
+                await fixture.User(SocRoles.SecurityCoordinator, north, south),
+                await fixture.User(SocRoles.SocTeamleider, south),
                 await fixture.User(SocRoles.TicketIntakeOfficer, north, south),
                 await fixture.User(SocRoles.SystemOwner, north, south),
                 await fixture.User(SocRoles.Klant, north),
                 await fixture.User(SocRoles.Accountmanager, north, south),
-                await fixture.User(SocRoles.Beheerder, north, south)
+                fixture.Admin
             };
 
             // The analyst leads N-OWN and, through the ticket, S-TICKET; the earlier alert owner no longer counts.
@@ -775,8 +774,6 @@ public sealed class WorkQueueTests
             await AssertSees(analyst, Expected(row => row.Leading == analyst.Id));
             await AssertSees(otherAnalyst, Expected(row => row.Leading == otherAnalyst.Id));
             await AssertSees(senior, Expected(row => row.Organization == north.Tenant.Id));
-            await AssertSees(coordinator, Expected(_ => true));
-            await AssertSees(lead, Expected(row => row.Organization == south.Tenant.Id));
 
             foreach (var user in denied)
             {
@@ -874,18 +871,18 @@ public sealed class WorkQueueTests
         Guid? owner = null,
         ResearchCase? ticket = null,
         string source = "Microsoft Sentinel") => new()
-    {
-        ScopeId = tenant.ScopeId,
-        Number = number,
-        Title = $"Melding {number}",
-        Description = "Testmelding",
-        Source = source,
-        Status = status,
-        Priority = priority,
-        OwnerId = owner,
-        CreatedAt = receivedAt,
-        CaseId = ticket?.Id
-    };
+        {
+            ScopeId = tenant.ScopeId,
+            Number = number,
+            Title = $"Melding {number}",
+            Description = "Testmelding",
+            Source = source,
+            Status = status,
+            Priority = priority,
+            OwnerId = owner,
+            CreatedAt = receivedAt,
+            CaseId = ticket?.Id
+        };
 
     private static ResearchCase NewCase(TenantFixture tenant, Guid? owner, Guid? investigator)
     {
@@ -978,7 +975,7 @@ public sealed class WorkQueueTests
         registrations.AddSingleton<IConfiguration>(new ConfigurationBuilder().Build());
         registrations.AddDataProtection().UseEphemeralDataProtectionProvider();
         registrations.AddDbContext<SocDbContext>(options => options.UseSqlServer(connectionString));
-        registrations.AddSingleton(new TenantDbFactory(connectionString));
+        registrations.AddSingleton(new TenantDbFactory(connectionString, useSharedTables: true));
         registrations.AddIdentityCore<AppUser>(options => options.User.RequireUniqueEmail = true)
             .AddRoles<IdentityRole<Guid>>()
             .AddEntityFrameworkStores<SocDbContext>();
@@ -994,6 +991,8 @@ public sealed class WorkQueueTests
         try
         {
             await PlatformDomainBaseline.MigrateForStartupAsync(database);
+            await scope.ServiceProvider.GetRequiredService<TenantDbFactory>()
+                .MigrateSharedStorageAsync(database);
 
             var administrator = new AppUser
             {

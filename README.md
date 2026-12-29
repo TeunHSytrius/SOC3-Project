@@ -76,19 +76,22 @@ Functionaliteit op een werkbranch is pas definitief opgeleverd nadat de bijbehor
 
 Raadpleeg Trello en GitHub voor de actuele voortgang.
 
+**[US-45](https://trello.com/c/4bK0Jydi) — Procesrollen en autorisatie**
+
+De [rollenmapping en rechtenmatrix](docs/ROLES.md) zijn geïmplementeerd. Een gebruiker kan meerdere rollen per klant en scope combineren. Platformbeheer en auditinzage vereisen een expliciete platformtoewijzing met de bijbehorende rechten. De [navigatie](docs/NAVIGATION.md) volgt de effectieve rechten uit de API.
+
+De integratie met de gedeelde SQL Server-tabellen van US-46 is geslaagd. De werkvoorraad controleert bij lijst en detail de toegestane scopes binnen de op `TenantId` gefilterde gegevens. Zie [testbewijs US-45](#testbewijs-us-45).
+
 ### 1.3 Vervolgwerk
 
 | Onderwerp               | Vervolg                                                |
 | ----------------------- | ------------------------------------------------------ |
 | Operationeel SOC-proces | Alert ingest, triage, ticketafhandeling en onderzoeken |
-| Rollen en autorisatie   | [US-45](https://trello.com/c/4bK0Jydi)                 |
 | Datamodel               | [US-46](https://trello.com/c/NrUO2Gjd)                 |
 | Gebruikersbeheer        | [US-47](https://trello.com/c/Z3aV3yEd)                 |
 | Audit en tenantisolatie | [US-48](https://trello.com/c/oDklQQlg)                 |
 
-Het huidige platform- en domeinmodel bestaan naast elkaar. De verdere integratie van de operationele domeinentiteiten wordt uitgewerkt binnen US-46.
-
-De werkvoorraad leest alerts uit de gedeelde workflowtabellen per bevoegde klant; in de demo komen die uit de demo-initialisatie. Alert ingest, SLA-bewaking (US-08) en de actieformulieren van het SOC-proces zijn vervolgwerk.
+Alert ingest, SLA-bewaking (US-08) en de actieformulieren van het SOC-proces zijn vervolgwerk.
 
 ---
 
@@ -353,7 +356,7 @@ De applicatie gebruikt één SQL Server-database met meerdere schema's:
 | `workflow`                  | Gedeelde alert-, ticket- en onderzoekstabellen met `TenantId` per record                 |
 | `dbo.__EFMigrationsHistory` | EF Core-migratiegeschiedenis                                                            |
 
-De platformtabellen worden gebruikt door de huidige beheerfunctionaliteit. De verdere integratie van de domeinentiteiten volgt binnen US-46.
+Voor bestaande gegevens uit oude klantschema’s geldt het [migratiepad naar gedeelde workflowtabellen](docs/INSTALLATIE.md#workflowgegevens-overzetten-naar-gedeelde-tabellen).
 
 ### 4.3 Handige SQL-controles
 
@@ -382,7 +385,7 @@ FROM platform.Tenants;
 Klantkoppelingen:
 
 ```sql
-SELECT UserId, TenantId, ScopeId
+SELECT UserId, TenantId, ScopeId, Role, IsPrimary
 FROM platform.Assignments;
 ```
 
@@ -443,7 +446,7 @@ De frontend communiceert uitsluitend via de API. Authenticatie, autorisatie en k
 
 ASP.NET Core Identity verzorgt gebruikersauthenticatie en sessies. Browsermutaties gebruiken CSRF-bescherming.
 
-Aanvullende rollen zijn gekoppeld aan bestaande tenant- en scopetoegang. Zie het rollencontract en de navigatiecontrole voor het toewijzingsendpoint, het 2FA-beleid en de handmatige teststappen. [Rollen en toewijzing](docs/ROLES.md#5-meerdere-rollen-us-45) · [Navigatie](docs/NAVIGATION.md)
+Zie [Rollen en toewijzing](docs/ROLES.md#5-meerdere-rollen-us-45) voor de toewijzingsendpoints en het 2FA-beleid en [Navigatie](docs/NAVIGATION.md#7-handmatige-verificatie) voor de handmatige controles.
 
 Externe API-sleutelvalidatie is een afzonderlijke verantwoordelijkheid.
 
@@ -511,7 +514,7 @@ SOC3-Project/
 | Auditendpoint                      | [AdministrationController.cs](backend/Soc.Api/Controllers/AdministrationController.cs) |
 | Audit uitlezen                     | [AdministrationService.cs](backend/Soc.Business/Services/AdministrationService.cs)     |
 | Databasemodel                      | [SocDbContext.cs](backend/Soc.Data/Context/SocDbContext.cs)                            |
-| Klantschema's                      | [TenantDbFactory.cs](backend/Soc.Data/Context/TenantDbFactory.cs)                      |
+| Tenant- en workflowopslag           | [TenantDbFactory.cs](backend/Soc.Data/Context/TenantDbFactory.cs) en [TenantDbContext.cs](backend/Soc.Data/Context/TenantDbContext.cs) |
 | Migraties                          | [Soc.Data/Migrations](backend/Soc.Data/Migrations)                                     |
 | API-sleutelbeheer                  | [ApiKeyService.cs](backend/Soc.Business/Services/ApiKeyService.cs)                     |
 | API-sleutelvalidatie               | [ApiKeyValidator.cs](backend/Soc.Business/Services/ApiKeyValidator.cs)                 |
@@ -764,6 +767,19 @@ Auditregistraties mogen geen wachtwoorden, volledige API-sleutels, API-sleutelha
 
 ## 7. Testen en codekwaliteit
 
+### Testbewijs US-45
+
+Alle vijf acceptatiecriteria (AC01–AC05) hebben positief technisch testbewijs. De [acceptatietests per criterium](docs/ROLES.md#6-geautomatiseerde-acceptatietests) dekken de rollenmatrix, scheiding per tenant en scope, navigatie en werkvoorraad, API-autorisatie en behoud van bestaande accounts bij migratie.
+
+| Controle | Resultaat |
+| --- | --- |
+| Backend op Linux met SQL Server | 247 geslaagd, 0 gefaald, 0 overgeslagen |
+| Frontend | 77 geslaagd, 0 gefaald |
+| Docker-smoketests en SQL-audit | Geslaagd |
+| Backendbuild en frontendbuild | Geslaagd |
+
+De afzonderlijke TLS-test op Windows mislukte met een EOF tijdens de TLS-handshake. Dezelfde test slaagde op Linux. De exacte oorzaak is niet vastgesteld.
+
 ### 7.1 Backendtests
 
 Voer vanuit de hoofdmap uit:
@@ -784,7 +800,7 @@ De formatteringscontrole kan bestaande afwijkingen signaleren en is nog geen ver
 
 ### 7.2 SQL-integratietests
 
-De migratietests van US-46A, de API-sleutelvalidatietests van US-03B en de rollback-integratietests van US-48A gebruiken echte SQL Server-data.
+De integratietests voor rollen en autorisatie (US-45), migraties (US-46A), API-sleutelvalidatie (US-03B) en rollback van platformaudit (US-48A) gebruiken echte SQL Server-data.
 
 Start een lokale testinstantie:
 
@@ -933,7 +949,7 @@ De gecontroleerde scenario's zijn:
 - Mislukte auditopslag tijdens het aanmaken van een klant.
 - Mislukte auditopslag tijdens het aanmaken van een gebruiker.
 
-Er mogen na de mislukte transactie geen gedeeltelijke klantregistraties, klantschema's, scopes, gebruikers of klantkoppelingen achterblijven.
+Er mogen na de mislukte transactie geen gedeeltelijke klantregistraties, workflowgegevens, scopes, gebruikers of klantkoppelingen achterblijven.
 
 De tijdelijke testconstraints worden uitsluitend in geïsoleerde testdatabases toegevoegd.
 

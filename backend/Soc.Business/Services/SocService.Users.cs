@@ -53,8 +53,11 @@ public sealed partial class SocService
             {
                 db.Assignments.Add(new()
                 {
-                    UserId = user.Id, TenantId = context.TenantId, ScopeId = context.ScopeId,
-                    Role = scopedRole, IsPrimary = true
+                    UserId = user.Id,
+                    TenantId = context.TenantId,
+                    ScopeId = context.ScopeId,
+                    Role = scopedRole,
+                    IsPrimary = true
                 });
             }
         }

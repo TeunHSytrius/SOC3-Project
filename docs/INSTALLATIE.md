@@ -72,7 +72,7 @@ git pull --ff-only origin develop
 docker compose up --build --wait --wait-timeout 360
 ```
 
-Het commando bouwt de frontend en backend en wacht op de SQL Server-healthcheck. De demo past bij het starten eerst de EF Core-migraties toe en initialiseert daarna de klantschema’s en demoaccounts. Een volume van vóór de migraties vereist eerst de [baselineprocedure](#ef-core-baseline-voor-platform-en-domain). Bij een succesvolle start staan app en sqlserver op healthy. Open [http://localhost:8081](http://localhost:8081). Log in met een groepsaccount uit de [README](../README.md) en het initiële wachtwoord `Demo2026!`.
+Het commando bouwt de frontend en backend en wacht op de SQL Server-healthcheck. De demo past bij het starten eerst de EF Core-migraties toe en initialiseert daarna de gedeelde workflowtabellen en demoaccounts. Een bestaande installatie met legacy-klantschema’s doorloopt de gedocumenteerde migratie naar gedeelde tabellen. Een volume van vóór de migraties vereist eerst de [baselineprocedure](#ef-core-baseline-voor-platform-en-domain). Bij een succesvolle start staan app en sqlserver op healthy. Open [http://localhost:8081](http://localhost:8081). Log in met een groepsaccount uit de [README](../README.md) en het initiële wachtwoord `Demo2026!`.
 
 ```bash
 docker compose ps
@@ -277,7 +277,7 @@ Gebruik een eigen SQL Server-database en stel `ConnectionStrings:Soc` in volgens
 de instructies hierboven. Installeer `dotnet-ef` 10.0.16 voor de EF-commando's.
 
 De standaard demo-opstart via Docker en het native ontwikkelprofiel passen de
-migraties automatisch toe vóór het aanmaken van demogegevens en klantschema’s.
+migraties automatisch toe vóór het aanmaken van demogegevens en gedeelde workflowtabellen.
 Voor een lege database buiten de demo-opstart voer je de migraties apart uit
 vanuit de hoofdmap.
 
@@ -448,7 +448,7 @@ klant, met een filter op die klant-ID. `platform.Tenants.SchemaName`
 blijft beschikbaar als verwijzing naar de bron van de migratie.
 
 Stop de API en andere schrijvers, maak een herstelbare back-up en oefen
-op een kopie. Zorg dat alle platformmigraties zijn toegepast. Herstel
+op een kopie. Pas eerst alle `SocDbContext`-migraties voor `platform` en `domain` toe. Herstel
 eventuele ongeldige legacy scopes vóór de overgang met de procedure
 hieronder. Voer daarna met de bestaande databaseverbinding uit:
 
@@ -473,6 +473,8 @@ de gedeelde opslag direct aan. Een bestaande lokale demo loopt
 automatisch door dezelfde migratie voordat de werkvoorraad opent.
 
 ### Oude klantschema’s voorbereiden voor de overgang
+
+`upgrade-tenant-schemas` en `recover-tenant-investigation` zijn alleen beschikbaar vóór de overgang. Na registratie van de gedeelde opslag weigert de applicatie beide commando’s.
 
 Maak een herstelbare back-up, stop schrijvende processen en oefen de upgrade
 op een kopie. Registreer zo nodig eerst de US-46A-baseline en pas alle
@@ -545,11 +547,12 @@ in de oude tabellen voor een afzonderlijk beoordeelde omzetting.
 
 ### 2.6 Testen zonder Docker
 
-Voer de backendtests uit vanuit de hoofdmap:
+Voer vanuit de hoofdmap de backendtests, frontendtests en frontendbuild uit. Stel voor een volledige uitvoering eerst `SOC_SQL_TEST_CONNECTION` in zoals hieronder beschreven.
 
 ```bash
 dotnet test backend/Soc.Tests/Soc.Tests.csproj
 cd frontend
+npm test
 npm run build
 cd ..
 ```

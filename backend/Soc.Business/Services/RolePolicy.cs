@@ -20,7 +20,7 @@ public sealed class RolePolicy(SocDbContext db)
     public static WorkQueueView WorkQueueViewFor(string role) => role switch
     {
         SocRoles.Analist => WorkQueueView.Own,
-        SocRoles.SeniorAnalist or SocRoles.SecurityCoordinator or SocRoles.SocTeamleider => WorkQueueView.Scope,
+        SocRoles.SeniorAnalist => WorkQueueView.Scope,
         _ => WorkQueueView.None
     };
 
