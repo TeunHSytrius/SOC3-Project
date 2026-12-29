@@ -17,9 +17,24 @@ var upgradeTenantSchemas = args is ["upgrade-tenant-schemas"];
 var migrateSharedStorage = args is ["migrate-shared-tenant-storage"];
 var recoverInvestigation = args is ["recover-tenant-investigation", _, _];
 var importDomain = args is ["import-domain", _];
+var protectExistingKeys = args is ["protect-data-protection-keys"];
 var bindingFile = args is ["plan-domain-import" or "import-domain", var path] ? path : null;
-var builder = WebApplication.CreateBuilder(adoptBaseline || upgradeTenantSchemas || migrateSharedStorage || recoverInvestigation || bindingFile is not null ? [] : args);
+var builder = WebApplication.CreateBuilder(adoptBaseline || upgradeTenantSchemas || migrateSharedStorage || recoverInvestigation || protectExistingKeys || bindingFile is not null ? [] : args);
+
+if (protectExistingKeys)
+{
+    var directory = DataProtectionKeyRing.ReadPath(builder.Configuration, required: true)!;
+    using var certificate = DataProtectionKeyCertificate.Load(builder.Configuration, required: true)!;
+    var count = DataProtectionKeyRing.ProtectExistingKeys(directory, certificate);
+    Console.WriteLine($"Data Protection-sleutels opnieuw versleuteld: {count}.");
+    return;
+}
 var connection = builder.Configuration.GetConnectionString("Soc") ?? throw new InvalidOperationException("ConnectionStrings:Soc ontbreekt.");
+var demo = builder.Configuration.GetValue<bool>("Demo:Enabled");
+if (!demo || !builder.Environment.IsDevelopment())
+{
+    TransportSecurity.RequireEncryptedDatabaseConnection(connection);
+}
 if (adoptBaseline)
 {
     var options = new DbContextOptionsBuilder<SocDbContext>().UseSqlServer(connection).Options;
@@ -102,13 +117,23 @@ if (upgradeTenantSchemas || recoverInvestigation)
     return;
 }
 
-var demo = builder.Configuration.GetValue<bool>("Demo:Enabled");
 var forwardedHeaders = TransportSecurity.Configure(builder, demo);
-builder.Services.AddDataProtection().SetApplicationName("SOC3");
-if (builder.Configuration["DataProtection:KeyPath"] is string keyPath)
+var dataProtection = builder.Services.AddDataProtection().SetApplicationName("SOC3");
+var keyDirectory = DataProtectionKeyRing.ReadPath(builder.Configuration, required: !demo);
+using var keyEncryptionCertificate = DataProtectionKeyCertificate.Load(builder.Configuration, required: !demo);
+if (keyDirectory is not null)
 {
-    builder.Services.AddDataProtection()
-        .PersistKeysToFileSystem(new DirectoryInfo(keyPath));
+    if (!demo)
+    {
+        DataProtectionKeyRing.RequireEncryptedKeys(keyDirectory);
+    }
+
+    dataProtection.PersistKeysToFileSystem(keyDirectory);
+}
+
+if (keyEncryptionCertificate is not null)
+{
+    dataProtection.ProtectKeysWithCertificate(keyEncryptionCertificate);
 }
 builder.Services.AddAntiforgery(options =>
 {
@@ -300,7 +325,9 @@ if (demo)
         }
         catch (Exception ex)
         {
-            app.Logger.LogError(ex, "SOC-demo initialisatie mislukt. Controleer SQL-configuratie en bestaande schema's. Verwijder geen volumes om de fout te maskeren.");
+            app.Logger.LogError(
+                "SOC-demo initialisatie mislukt ({ExceptionType}, SQL-code {SqlCode}). Controleer SQL-configuratie en bestaande schema's. Verwijder geen volumes om de fout te maskeren.",
+                ex.GetType().Name, (ex as Microsoft.Data.SqlClient.SqlException)?.Number);
             throw;
         }
     }
