@@ -142,8 +142,9 @@ public static class DomainWorkflowImporter
             return ["RegisteredTenantScopeMissing"];
         }
 
+        await using var target = factory.Open(tenant);
         var tables = await database.Database.SqlQuery<string>(
-            $"SELECT t.name AS [Value] FROM sys.tables t JOIN sys.schemas s ON s.schema_id = t.schema_id WHERE s.name = {tenant.SchemaName}")
+            $"SELECT t.name AS [Value] FROM sys.tables t JOIN sys.schemas s ON s.schema_id = t.schema_id WHERE s.name = {target.StorageSchema}")
             .ToListAsync();
         if (!tables.Contains("Alerts") || (receipt.NewTicketId.HasValue && !tables.Contains("Cases")) ||
             (receipt.NewInvestigationId.HasValue && !tables.Contains("Investigations")))
@@ -151,7 +152,6 @@ public static class DomainWorkflowImporter
             return ["RegisteredTargetTablesMissing"];
         }
 
-        await using var target = factory.Open(tenant);
         target.Database.SetDbConnection(database.Database.GetDbConnection());
         await target.Database.UseTransactionAsync(transaction.GetDbTransaction());
 

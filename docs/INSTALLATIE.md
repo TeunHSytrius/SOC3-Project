@@ -159,7 +159,7 @@ Hierbij wordt alleen de app lokaal gebouwd (native architectuur); er start geen 
 | Encrypt | true |
 | Trust server certificate | true, uitsluitend voor lokale demo |
 
-De backend maakt de demo-database en de benodigde schema's automatisch aan. Download de JDBC-driver en klik Test Connection. Selecteer `platform`, `domain` en de bestaande `tenant_...`-schema's in het schema-overzicht. Het zijn schema's binnen één database, geen afzonderlijke databases.
+De backend maakt de demo-database en de benodigde schema's automatisch aan. Download de JDBC-driver en klik Test Connection. Selecteer `platform`, `domain` en `workflow` in het schema-overzicht. Het zijn schema's binnen één database, geen afzonderlijke databases.
 
 ```sql
 SELECT Id, Name, SchemaName, IsActive, ResponseMinutes
@@ -220,7 +220,7 @@ dotnet restore SOC3.slnx
 dotnet run --project backend/Soc.Api/Soc.Api.csproj --launch-profile "Local Development"
 ```
 
-Het ontwikkelprofiel start uitsluitend op localhost:8081 en zet `Demo__Enabled=true` zodat de API eerst de EF Core-migraties toepast en daarna de klantschema’s en demoaccounts initialiseert. De productiestandaard in appsettings.json blijft uitgeschakeld. De lokale sleutels voor Data Protection blijven in de standaard gebruikersopslag van ASP.NET Core; verwijder ze niet als je 2FA wilt behouden.
+Het ontwikkelprofiel start uitsluitend op localhost:8081 en zet `Demo__Enabled=true` zodat de API eerst de EF Core-migraties toepast en daarna de gedeelde workflowopslag en demoaccounts initialiseert. De productiestandaard in appsettings.json blijft uitgeschakeld. De lokale sleutels voor Data Protection blijven in de standaard gebruikersopslag van ASP.NET Core; verwijder ze niet als je 2FA wilt behouden.
 
 Controleer [http://localhost:8081/api/v1/health](http://localhost:8081/api/v1/health): verwacht HTTP 200 met status ok. Als de database niet bereikbaar is, controleer eerst de SQL Server-service, TCP/IP, poort, account, database en certificaat.
 
@@ -251,7 +251,7 @@ Maak een Microsoft SQL Server-verbinding met dezelfde server, poort, database en
 | Encrypt | true | true |
 | Trust server certificate | uitsluitend true bij bewust gekozen lokale demo | true voor lokale demo |
 
-In DataGrip: New Data Source > Microsoft SQL Server > vul gegevens in > Download Driver indien nodig > Test Connection. Selecteer de juiste database en de schema's platform, domain en tenant_... in het schema-overzicht.
+In DataGrip: New Data Source > Microsoft SQL Server > vul gegevens in > Download Driver indien nodig > Test Connection. Selecteer de juiste database en de schema's platform, domain en workflow in het schema-overzicht.
 
 In SSMS: Connect > Database Engine > servernaam (bij een afwijkende poort: host,poort) > authenticatie > Connect. Open Databases > gekozen database > Tables. SSMS is alleen voor Windows.
 
@@ -274,7 +274,7 @@ De huidige beheerfunctionaliteit gebruikt platform-tabellen. De oorspronkelijke 
 ### EF Core-baseline voor platform en domain
 
 Gebruik een eigen SQL Server-database en stel `ConnectionStrings:Soc` in volgens
-de instructies hierboven. Installeer `dotnet-ef` 10.0.0 voor de EF-commando's.
+de instructies hierboven. Installeer `dotnet-ef` 10.0.16 voor de EF-commando's.
 
 De standaard demo-opstart via Docker en het native ontwikkelprofiel passen de
 migraties automatisch toe vóór het aanmaken van demogegevens en klantschema’s.
@@ -347,6 +347,7 @@ AllowedHosts=soc.example.org
 Kestrel__Endpoints__Public__Url=https://0.0.0.0:8443
 Kestrel__Certificates__Default__Path=/run/secrets/soc-tls.pfx
 DataProtection__KeyPath=/var/lib/soc/keys
+DataProtection__KeyEncryptionCertificatePath=/run/secrets/soc-data-protection.pfx
 ```
 
 Kestrel gebruikt TLS 1.2 of 1.3. Laat endpoint-specifieke protocoloverrides weg.
@@ -367,15 +368,56 @@ een gedeeld of onvoldoende vertrouwd netwerk gaat. De applicatie kan de
 TLS-versie aan de publieke kant van de proxy niet zelf controleren. Verifieer
 TLS-instellingen en redirects daarom bij de deployment.
 
-**Secrets en sleutels.** Lever `ConnectionStrings__Soc` vanuit de
-geheimenopslag aan en gebruik voor een externe SQL Server een vertrouwd
-certificaat met `Encrypt=True;TrustServerCertificate=False`. Gebruik de
-demowachtwoorden uitsluitend in de lokale demo. Zet geen echte
-verbindingsgegevens, wachtwoorden of sleutels in Git of CI-uitvoer.
-Gebruik voor Data Protection een blijvende map met toegang voor alleen
-het serviceaccount. Bij meerdere instanties moeten die instanties dezelfde
-sleutelset kunnen lezen. Versleutel de sleutelopslag en de back-up op omgevingsniveau. Verlies van deze sleutels kan sessies en met Data
-Protection beveiligde 2FA-gegevens onbruikbaar maken.
+**SQL Server-certificaat.** Lever `ConnectionStrings__Soc` vanuit de
+geheimenopslag aan met `Encrypt=True;TrustServerCertificate=False`.
+Buiten de demo weigert de applicatie optionele SQL-versleuteling en
+`TrustServerCertificate=True`. Maak de uitgevende certificaatautoriteit
+vertrouwd op de applicatiehost en gebruik de servernaam uit het certificaat.
+[Microsoft Learn over SQL-certificaatvalidatie](https://learn.microsoft.com/en-us/sql/connect/ado-net/encryption-and-certificate-validation)
+
+**Databaseopslag vóór ingebruikname.** Schakel TDE in volgens de
+SQL Server-procedure. Laat de deployment stoppen als deze controle
+tegen de uiteindelijke SOC-database faalt. Gebruik de ODBC-versie van
+`sqlcmd` met betrouwbare certificaatvalidatie. Lever zo nodig
+`SQLCMDPASSWORD` vanuit de geheimenopslag aan het deploymentproces.
+
+```bash
+sqlcmd -S "$SOC_SQL_HOST" -d "$SOC_SQL_DATABASE" -U "$SOC_SQL_DEPLOY_USER" -N -b -i scripts/verify-database-storage.sql
+```
+
+De controle vereist de volledig versleutelde status `3`. Gebruik een
+bevoegd deploymentaccount dat de TDE-status mag lezen, bij SQL Server
+2022 `VIEW SERVER SECURITY STATE`. Archiveer de testuitkomst bij de
+release. Voor bewijsbestanden en hun back-ups geldt een aparte
+herstelcontrole op de gekozen opslag.
+[Microsoft Learn over de TDE-status en rechten](https://learn.microsoft.com/en-us/sql/relational-databases/system-dynamic-management-objects/sys-dm-database-encryption-keys-transact-sql)
+
+**Data Protection-sleutels.** Buiten de demo zijn een persistente
+sleutelmap en een PFX met RSA-privésleutel verplicht. Lever het wachtwoord
+via `DataProtection__KeyEncryptionCertificatePassword` vanuit de
+geheimenopslag. Gebruik een sleutelmap met toegang voor het
+serviceaccount, met dezelfde sleutelset en hetzelfde certificaat voor
+alle instanties van de deployment. Houd de opslag en back-ups
+versleuteld en lever echte geheimen buiten Git aan.
+
+Upgrade bestaande onversleutelde sleutels vóór de nieuwe app start.
+Stop alle instanties die naar de map schrijven en maak een apart
+beveiligde, herstelbare back-up van de sleutelmap. Gebruik dezelfde
+sleutelmap, applicatienaam en certificaatconfiguratie voor het commando:
+
+```bash
+dotnet run --project backend/Soc.Api --no-launch-profile -- protect-data-protection-keys
+```
+
+Het commando versleutelt de bestaande sleutelwaarden met het
+geconfigureerde certificaat en bewaart de sleutel-ID's en geldigheidsdatums.
+Het kan veilig opnieuw worden uitgevoerd. Verifieer na een herstart
+een bestaande 2FA-aanmelding met een testaccount. Bewaar ook het
+certificaat en de privésleutel in de afgesproken herstelopslag. Als in de
+sleutelmap bestanden onder een ander certificaat staan, houd dat
+certificaat beschikbaar en test de rotatieprocedure vóór vervanging.
+De applicatie weigert buiten de demo nog onversleutelde sleutelbestanden.
+[Microsoft Learn over sleutelversleuteling](https://learn.microsoft.com/en-us/aspnet/core/security/data-protection/implementation/key-encryption-at-rest?view=aspnetcore-10.0)
 
 De niet-demo-app stuurt HSTS op HTTPS en gebruikt een Content Security Policy
 voor de gebundelde React-app en de API op dezelfde origin. De CSP blokkeert
@@ -390,12 +432,47 @@ dotnet test backend/Soc.Tests/Soc.Tests.csproj --filter FullyQualifiedName~Trans
 
 Deze tests gebruiken een tijdelijke Kestrel-host en een testcertificaat.
 Ze controleren directe TLS 1.2, de proxy-instellingen, HTTP-afwijzing en
-de headers en cookies. De bestaande native en Docker-smoketests oefenen
+beveiligde cookies. De SQL-integratietests gebruiken een SQL Server met
+een certificaat dat de testhost vertrouwt. De bestaande native en Docker-smoketests oefenen
 de lokale demo uit.
 
 [ASP.NET Core achter een proxy](https://learn.microsoft.com/en-us/aspnet/core/host-and-deploy/proxy-load-balancer?view=aspnetcore-10.0)
 
-### Bestaande klantschema’s upgraden
+### Workflowgegevens overzetten naar gedeelde tabellen
+
+De workflow gebruikt `workflow.Alerts`, `workflow.Cases` en de overige
+workflowtabellen voor alle klanten. In iedere tabel identificeert de
+combinatie `(TenantId, Id)` een record. Relaties naar scope, ticket en
+alert omvatten de klant-ID. De API opent een context voor één bevoegde
+klant, met een filter op die klant-ID. `platform.Tenants.SchemaName`
+blijft beschikbaar als verwijzing naar de bron van de migratie.
+
+Stop de API en andere schrijvers, maak een herstelbare back-up en oefen
+op een kopie. Zorg dat alle platformmigraties zijn toegepast. Herstel
+eventuele ongeldige legacy scopes vóór de overgang met de procedure
+hieronder. Voer daarna met de bestaande databaseverbinding uit:
+
+```bash
+dotnet run --project backend/Soc.Api --no-launch-profile -- migrate-shared-tenant-storage
+```
+
+Het commando werkt de oude schema's eerst bij en kopieert vervolgens
+alle workflowrecords in één transactie. Het behoudt record-ID's en
+relaties, vergelijkt aantallen en registreert de voltooiing pas na een
+geslaagde kopie. SQL Server geeft gekopieerde records nieuwe
+`RowVersion`-waarden. Open de werkvoorraad opnieuw na de overgang.
+Een herhaling na voltooiing slaat de kopie over. Een onverwachte kolom
+of ongeldige klant- en scopebinding stopt de overgang. Controleer de
+melding en corrigeer de bron voordat je verdergaat.
+
+Laat de oude schema's staan tijdens verificatie. Zet bij terugval de
+back-up terug en start de vorige applicatieversie in overleg met de
+beheerder. Beoordeel eerst eventuele wijzigingen die zijn geschreven
+nadat de nieuwe versie in gebruik is genomen. Nieuwe demo's maken
+de gedeelde opslag direct aan. Een bestaande lokale demo loopt
+automatisch door dezelfde migratie voordat de werkvoorraad opent.
+
+### Oude klantschema’s voorbereiden voor de overgang
 
 Maak een herstelbare back-up, stop schrijvende processen en oefen de upgrade
 op een kopie. Registreer zo nodig eerst de US-46A-baseline en pas alle
@@ -420,7 +497,7 @@ de oorzaak oplossen en het commando opnieuw uitvoeren. Afgeronde migratiestappen
 De uitvoer meldt oude cases met een ontbrekende of ongeldige scope als `HeldForReview InvalidLegacyCaseScope`.
 
 Controleer bij die melding eerst de tenant en corrigeer de scope op basis
-van de brongegevens. Herstel daarna het onderzoek van de gemelde case:
+van de brongegevens. Herstel vóór de overgang het onderzoek van de gemelde case:
 
 ```bash
 dotnet run --project backend/Soc.Api --no-launch-profile -- recover-tenant-investigation TENANT_GUID CASE_GUID
@@ -433,7 +510,8 @@ records ook bij een afwijking niet opnieuw aan. Herstel de back-up als de comple
 deployment moet worden teruggedraaid. De lokale demo gebruikt hetzelfde
 upgradepad bij het openen van een bestaande demodatabase.
 
-Voor de voorbereiding van de domeinimport gebruik je een lokaal JSON-bestand
+Bereid de gedeelde opslag voor voordat je de domeinimport uitvoert. Voor
+de voorbereiding van de domeinimport gebruik je een lokaal JSON-bestand
 met gecontroleerde koppelingen. Iedere entry bevat `customerId` (int),
 `tenantId` (GUID) en `scopeId` (GUID). Geef alleen bevestigde koppelingen op.
 

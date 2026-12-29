@@ -8,7 +8,14 @@ namespace Soc.Tests;
 public class DomainWorkflowImportPlanTests
 {
     [SqlServerFact]
-    public async Task ImportsOnlyConfirmedRecordsAndKeepsSourceAndOwnerReferences()
+    public Task ImportsOnlyConfirmedRecordsAndKeepsSourceAndOwnerReferences() =>
+        VerifyImportAsync(useSharedTables: false);
+
+    [SqlServerFact]
+    public Task ReusesImportReceiptsInSharedStorageWithoutLegacySchemas() =>
+        VerifyImportAsync(useSharedTables: true);
+
+    private static async Task VerifyImportAsync(bool useSharedTables)
     {
         var connection = SqlServerTestDatabase.CreateConnectionString();
         await using var database = new SocDbContext(
@@ -40,6 +47,12 @@ public class DomainWorkflowImportPlanTests
             {
                 Alert = confirmed, Ticket = ticket, Employee = employee, ResearchDescription = "Saved research"
             };
+            var factory = new TenantDbFactory(connection, useSharedTables);
+            if (useSharedTables)
+            {
+                await factory.ProvisionAsync(first);
+            }
+
             database.AddRange(first, second, scope, otherScope, missing, ambiguous, crossTenant, confidential, multiOrganization, research);
             await database.SaveChangesAsync();
 
@@ -67,8 +80,11 @@ public class DomainWorkflowImportPlanTests
             Assert.Empty(await database.Database.SqlQueryRaw<string>(
                 "SELECT name AS [Value] FROM sys.schemas WHERE name = {0}", first.SchemaName).ToListAsync());
 
-            var factory = new TenantDbFactory(connection);
-            await factory.ProvisionAsync(first);
+            if (!useSharedTables)
+            {
+                await factory.ProvisionAsync(first);
+            }
+
             var imported = await DomainWorkflowImporter.ImportAsync(database, factory, bindings);
             var migrated = Assert.Single(imported, item => item.Outcome == "ImportedWithFindings");
             Assert.Equal(confirmed.AlertId, migrated.AlertId);
@@ -79,10 +95,16 @@ public class DomainWorkflowImportPlanTests
             Assert.Equal(5, imported.Count(item => item.Outcome == "HeldForReview"));
 
             var secondRun = await DomainWorkflowImporter.ImportAsync(database, factory, bindings);
-            Assert.Equal(migrated.NewAlertId, Assert.Single(secondRun, item => item.Outcome == "AlreadyImportedWithFindings").NewAlertId);
+            var repeated = Assert.Single(secondRun, item => item.Outcome == "AlreadyImportedWithFindings");
+            Assert.Equal((migrated.NewAlertId, migrated.NewTicketId, migrated.NewInvestigationId),
+                (repeated.NewAlertId, repeated.NewTicketId, repeated.NewInvestigationId));
             Assert.Equal(6, await database.Alerts.CountAsync());
+            Assert.Equal(1, await database.Database.SqlQueryRaw<int>(
+                "SELECT COUNT(*) AS [Value] FROM [platform].[__SocDomainWorkflowImports]").SingleAsync());
 
             await using var target = factory.Open(first);
+            Assert.Equal(1, await target.Cases.CountAsync());
+            Assert.Equal(1, await target.Investigations.CountAsync());
             var importedAlert = await target.Alerts.Include(item => item.Case).ThenInclude(item => item!.Investigation).SingleAsync();
             Assert.Equal(scope.Id, importedAlert.ScopeId);
             Assert.Null(importedAlert.OwnerId);

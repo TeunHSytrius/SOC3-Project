@@ -14,11 +14,27 @@ using Soc.Business.Security;
 
 var adoptBaseline = args is ["adopt-baseline"];
 var upgradeTenantSchemas = args is ["upgrade-tenant-schemas"];
+var migrateSharedStorage = args is ["migrate-shared-tenant-storage"];
 var recoverInvestigation = args is ["recover-tenant-investigation", _, _];
 var importDomain = args is ["import-domain", _];
+var protectExistingKeys = args is ["protect-data-protection-keys"];
 var bindingFile = args is ["plan-domain-import" or "import-domain", var path] ? path : null;
-var builder = WebApplication.CreateBuilder(adoptBaseline || upgradeTenantSchemas || recoverInvestigation || bindingFile is not null ? [] : args);
+var builder = WebApplication.CreateBuilder(adoptBaseline || upgradeTenantSchemas || migrateSharedStorage || recoverInvestigation || protectExistingKeys || bindingFile is not null ? [] : args);
+
+if (protectExistingKeys)
+{
+    var directory = DataProtectionKeyRing.ReadPath(builder.Configuration, required: true)!;
+    using var certificate = DataProtectionKeyCertificate.Load(builder.Configuration, required: true)!;
+    var count = DataProtectionKeyRing.ProtectExistingKeys(directory, certificate);
+    Console.WriteLine($"Data Protection-sleutels opnieuw versleuteld: {count}.");
+    return;
+}
 var connection = builder.Configuration.GetConnectionString("Soc") ?? throw new InvalidOperationException("ConnectionStrings:Soc ontbreekt.");
+var demo = builder.Configuration.GetValue<bool>("Demo:Enabled");
+if (!demo || !builder.Environment.IsDevelopment())
+{
+    TransportSecurity.RequireEncryptedDatabaseConnection(connection);
+}
 if (adoptBaseline)
 {
     var options = new DbContextOptionsBuilder<SocDbContext>().UseSqlServer(connection).Options;
@@ -37,10 +53,25 @@ if (bindingFile is not null)
     var options = new DbContextOptionsBuilder<SocDbContext>().UseSqlServer(connection).Options;
     await using var database = new SocDbContext(options);
     object report = importDomain
-        ? await DomainWorkflowImporter.ImportAsync(database, new TenantDbFactory(connection), bindings)
+        ? await DomainWorkflowImporter.ImportAsync(database, new TenantDbFactory(connection, useSharedTables: true), bindings)
         : await DomainWorkflowImportPlan.PrepareAsync(database, bindings);
     Console.WriteLine(System.Text.Json.JsonSerializer.Serialize(report,
         new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerOptions.Web) { WriteIndented = true }));
+    return;
+}
+
+if (migrateSharedStorage)
+{
+    var options = new DbContextOptionsBuilder<SocDbContext>().UseSqlServer(connection).Options;
+    await using var database = new SocDbContext(options);
+    if (!(await database.Database.GetAppliedMigrationsAsync()).Any() ||
+        (await database.Database.GetPendingMigrationsAsync()).Any())
+    {
+        throw new InvalidOperationException("Pas eerst de platform- en domeinmigraties toe volgens docs/INSTALLATIE.md.");
+    }
+
+    var tenants = await new TenantDbFactory(connection, useSharedTables: true).MigrateSharedStorageAsync(database);
+    Console.WriteLine($"Gedeelde workflowopslag gereed. Aantal overgezette klantschema's {tenants}.");
     return;
 }
 
@@ -55,6 +86,11 @@ if (upgradeTenantSchemas || recoverInvestigation)
     }
 
     var factory = new TenantDbFactory(connection);
+    if (await factory.IsSharedStorageReadyAsync(database))
+    {
+        throw new InvalidOperationException("Gebruik de oude klantschemacommando's vóór de overgang naar gedeelde opslag.");
+    }
+
     if (recoverInvestigation)
     {
         if (!Guid.TryParse(args[1], out var tenantId) || !Guid.TryParse(args[2], out var caseId) || caseId == Guid.Empty)
@@ -81,13 +117,23 @@ if (upgradeTenantSchemas || recoverInvestigation)
     return;
 }
 
-var demo = builder.Configuration.GetValue<bool>("Demo:Enabled");
 var forwardedHeaders = TransportSecurity.Configure(builder, demo);
-builder.Services.AddDataProtection().SetApplicationName("SOC3");
-if (builder.Configuration["DataProtection:KeyPath"] is string keyPath)
+var dataProtection = builder.Services.AddDataProtection().SetApplicationName("SOC3");
+var keyDirectory = DataProtectionKeyRing.ReadPath(builder.Configuration, required: !demo);
+using var keyEncryptionCertificate = DataProtectionKeyCertificate.Load(builder.Configuration, required: !demo);
+if (keyDirectory is not null)
 {
-    builder.Services.AddDataProtection()
-        .PersistKeysToFileSystem(new DirectoryInfo(keyPath));
+    if (!demo)
+    {
+        DataProtectionKeyRing.RequireEncryptedKeys(keyDirectory);
+    }
+
+    dataProtection.PersistKeysToFileSystem(keyDirectory);
+}
+
+if (keyEncryptionCertificate is not null)
+{
+    dataProtection.ProtectKeysWithCertificate(keyEncryptionCertificate);
 }
 builder.Services.AddAntiforgery(options =>
 {
@@ -110,7 +156,7 @@ builder.Services.AddRateLimiter(options =>
             }));
 });
 builder.Services.AddDbContext<SocDbContext>(options => options.UseSqlServer(connection));
-builder.Services.AddSingleton(new TenantDbFactory(connection));
+builder.Services.AddSingleton(new TenantDbFactory(connection, useSharedTables: true));
 builder.Services.AddIdentity<AppUser, IdentityRole<Guid>>(options =>
 {
     options.User.RequireUniqueEmail = true;
@@ -281,7 +327,9 @@ if (demo)
         }
         catch (Exception ex)
         {
-            app.Logger.LogError(ex, "SOC-demo initialisatie mislukt. Controleer SQL-configuratie en bestaande schema's. Verwijder geen volumes om de fout te maskeren.");
+            app.Logger.LogError(
+                "SOC-demo initialisatie mislukt ({ExceptionType}, SQL-code {SqlCode}). Controleer SQL-configuratie en bestaande schema's. Verwijder geen volumes om de fout te maskeren.",
+                ex.GetType().Name, (ex as Microsoft.Data.SqlClient.SqlException)?.Number);
             throw;
         }
     }

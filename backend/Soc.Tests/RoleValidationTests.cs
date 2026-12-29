@@ -134,14 +134,14 @@ public class RoleValidationTests
     [Theory]
     [InlineData(SocRoles.Analist, true)]
     [InlineData(SocRoles.SeniorAnalist, true)]
+    [InlineData(SocRoles.SecurityCoordinator, true)]
+    [InlineData(SocRoles.SocTeamleider, true)]
     [InlineData(SocRoles.TicketIntakeOfficer, false)]
-    [InlineData(SocRoles.SecurityCoordinator, false)]
     [InlineData(SocRoles.SystemOwner, false)]
-    [InlineData(SocRoles.SocTeamleider, false)]
     [InlineData(SocRoles.Beheerder, false)]
     [InlineData(SocRoles.Klant, false)]
     [InlineData(SocRoles.Accountmanager, false)]
     [InlineData("unknown", false)]
-    public void WorkQueuePermission_IsLimitedToAnalysts(string role, bool allowed) =>
+    public void WorkQueuePermission_FollowsTheRoleMatrix(string role, bool allowed) =>
         Assert.Equal(allowed, RolePolicy.Allows(role, ScopePermission.ViewWorkQueue));
 }
