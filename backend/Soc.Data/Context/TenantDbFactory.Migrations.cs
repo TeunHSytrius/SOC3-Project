@@ -76,6 +76,13 @@ public sealed partial class TenantDbFactory
                 $"INSERT INTO {history} ([MigrationId]) VALUES ({{0}});", slaHistoryMigration);
         }
 
+        if (!applied.Contains(ClassificationMigration, StringComparer.Ordinal))
+        {
+            await ApplyClassificationSchemaAsync(db, schema);
+            await db.Database.ExecuteSqlRawAsync(
+                $"INSERT INTO {history} ([MigrationId]) VALUES ({{0}});", ClassificationMigration);
+        }
+
         if (recoverCaseId is Guid caseId)
         {
             await BackfillInvestigationDetailsAsync(db, schema, tenant.Id, caseId);

@@ -1,6 +1,8 @@
 import { Badge, Button, PageHeader, Panel } from '../../components/Ui';
 import { fmt } from '../../types/domain';
 import AlertTimeline from './AlertTimeline';
+import ClassificationPanel from './ClassificationPanel';
+import { optionLabel, outcomes, showsClassification } from './classification';
 import { SlaIndicator } from '../shared/SlaIndicator';
 import TicketAssignmentForm from './TicketAssignmentForm';
 import {
@@ -22,6 +24,7 @@ interface WorkQueueDetailsProps {
   onBack: () => void;
   mayAssign: boolean;
   onAssigned: () => void;
+  onChanged: () => void;
 }
 
 // Missing values are shown as missing, never filled in (US-05A).
@@ -109,6 +112,7 @@ export default function WorkQueueDetails({
   onBack,
   mayAssign,
   onAssigned,
+  onChanged,
 }: WorkQueueDetailsProps) {
   const { item } = detail;
 
@@ -147,7 +151,7 @@ export default function WorkQueueDetails({
               </dd>
               <dt>Classificatie</dt>
               <dd>
-                <Value value={detail.classification} />
+                <Value value={optionLabel(outcomes, detail.classification)} />
               </dd>
               <dt>Verantwoordelijke</dt>
               <dd>
@@ -189,6 +193,14 @@ export default function WorkQueueDetails({
         </Panel>
       )}
       {detail.ticket && <TicketPanel ticket={detail.ticket} />}
+      {showsClassification(detail) && (
+        <ClassificationPanel
+          organizationId={item.organizationId}
+          alertId={item.id}
+          onChanged={onChanged}
+          onHandedOver={onBack}
+        />
+      )}
       {detail.sla && (
         <Panel title="SLA">
           <SlaIndicator data={detail.sla} />

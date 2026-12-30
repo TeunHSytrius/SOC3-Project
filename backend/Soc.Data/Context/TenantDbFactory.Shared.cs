@@ -21,6 +21,19 @@ public sealed partial class TenantDbFactory
     public Task<bool> IsSharedStorageReadyAsync(SocDbContext platformDb) =>
         HasSharedMigrationAsync(platformDb, SharedMigration);
 
+    // Every later shared migration is checked and applied on its own, so a database that already has
+    // one of them still receives the others.
+    private static async Task<bool> SharedMigrationsCompleteAsync(SocDbContext platformDb) =>
+        await HasSharedMigrationAsync(platformDb, SharedSlaHistoryMigration) &&
+        await HasSharedMigrationAsync(platformDb, SharedClassificationMigration);
+
+    // Runs inside the caller's transaction and shared storage lock; each step is idempotent.
+    private static async Task ApplySharedMigrationsAsync(SocDbContext platformDb)
+    {
+        await ApplySharedSlaHistoryMigrationAsync(platformDb);
+        await ApplySharedClassificationAsync(platformDb);
+    }
+
     private static async Task<bool> HasSharedMigrationAsync(SocDbContext platformDb, string migration)
     {
         if (!await platformDb.Database.SqlQuery<int>(
@@ -38,7 +51,7 @@ public sealed partial class TenantDbFactory
     // Run before starting writers. Sources remain available for validation; the marker and all copies commit together.
     public async Task<int> MigrateSharedStorageAsync(SocDbContext platformDb)
     {
-        if (await HasSharedMigrationAsync(platformDb, SharedSlaHistoryMigration))
+        if (await SharedMigrationsCompleteAsync(platformDb))
         {
             return 0;
         }
@@ -55,7 +68,7 @@ public sealed partial class TenantDbFactory
         await LockSharedStorageAsync(platformDb);
         if (await IsSharedStorageReadyAsync(platformDb))
         {
-            await ApplySharedSlaHistoryMigrationAsync(platformDb);
+            await ApplySharedMigrationsAsync(platformDb);
             await transaction.CommitAsync();
             return 0;
         }
@@ -69,7 +82,7 @@ public sealed partial class TenantDbFactory
         }
 
         await RegisterSharedStorageAsync(platformDb);
-        await ApplySharedSlaHistoryMigrationAsync(platformDb);
+        await ApplySharedMigrationsAsync(platformDb);
         await transaction.CommitAsync();
         return tenants.Count;
     }
@@ -96,7 +109,7 @@ public sealed partial class TenantDbFactory
 
     private async Task EnsureEmptySharedStorageAsync(SocDbContext database, Tenant tenant)
     {
-        if (await HasSharedMigrationAsync(database, SharedSlaHistoryMigration))
+        if (await SharedMigrationsCompleteAsync(database))
         {
             return;
         }
@@ -104,7 +117,7 @@ public sealed partial class TenantDbFactory
         await LockSharedStorageAsync(database);
         if (await IsSharedStorageReadyAsync(database))
         {
-            await ApplySharedSlaHistoryMigrationAsync(database);
+            await ApplySharedMigrationsAsync(database);
             return;
         }
 
@@ -116,7 +129,7 @@ public sealed partial class TenantDbFactory
         await using var target = Open(tenant, shared: true);
         await CreateSharedTablesAsync(database, target);
         await RegisterSharedStorageAsync(database);
-        await ApplySharedSlaHistoryMigrationAsync(database);
+        await ApplySharedMigrationsAsync(database);
     }
 
     private static Task ApplySharedSlaHistoryMigrationAsync(SocDbContext database) => database.Database.ExecuteSqlInterpolatedAsync(

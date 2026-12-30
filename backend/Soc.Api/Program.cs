@@ -206,6 +206,7 @@ builder.Services.AddScoped<SlaPolicyCatalog>();
 builder.Services.AddScoped<SlaReportingService>();
 builder.Services.AddScoped<TicketAssignmentService>();
 builder.Services.AddScoped<TicketWorkflow>();
+builder.Services.AddScoped<ClassificationService>();
 builder.Services.AddScoped<IApiKeyValidator, ApiKeyValidator>();
 builder.Services.AddSingleton<ApiErrorLog>();
 var app = builder.Build();

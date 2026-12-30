@@ -46,6 +46,7 @@ export default function WorkQueueDetailView({
         detail={state.data}
         onBack={onBack}
         mayAssign={mayAssign}
+        onChanged={retry}
         onAssigned={() => {
           retry();
           refreshQueue();

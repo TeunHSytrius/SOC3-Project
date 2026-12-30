@@ -41,9 +41,10 @@ public sealed class TicketAssignmentService(SocDbContext platform, TenantDbFacto
 
         var triage = await db.Alerts
             .Where(alert => alert.Id == classifiedAlertId && alert.ScopeId == scopeId && alert.CaseId == ticket.Id)
-            .Select(alert => new { alert.Triage, alert.FirstHandledAt })
+            .Select(alert => new { alert.Triage, alert.FirstHandledAt, alert.ClassifiedAt, alert.ClassificationReason })
             .SingleOrDefaultAsync(cancellationToken);
-        Require(triage is not null && TicketAssignmentValidation.IsEligibleForAssignment(triage.Triage, triage.FirstHandledAt),
+        Require(triage is not null && TicketAssignmentValidation.IsEligibleForAssignment(
+                triage.Triage, triage.FirstHandledAt, triage.ClassifiedAt, triage.ClassificationReason),
             "Het ticket heeft nog geen afgeronde classificatie voor onderzoek.", 409);
         Require(ticket.Status is TicketStatus.Open or TicketStatus.UnderInvestigation,
             "In deze ticketstatus is toewijzen niet mogelijk.", 409);

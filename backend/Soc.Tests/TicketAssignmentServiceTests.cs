@@ -40,7 +40,8 @@ public sealed class TicketAssignmentServiceTests
             await using var fixture = factory.Open(tenant);
             var secondAlert = new Alert
             {
-                ScopeId = scope.Id, Case = ticket, CreatedAt = receivedAt.AddMinutes(1), Triage = "ConfirmedIncident", FirstHandledAt = receivedAt.AddMinutes(2)
+                ScopeId = scope.Id, Case = ticket, CreatedAt = receivedAt.AddMinutes(1), Triage = "ConfirmedIncident", FirstHandledAt = receivedAt.AddMinutes(2),
+                ClassifiedAt = receivedAt.AddMinutes(2), ClassificationReason = "Bevestigd op het werkstation."
             };
             var unrelated = new Alert
             {
@@ -66,6 +67,18 @@ public sealed class TicketAssignmentServiceTests
                 () => service.AssignAsync(coordinator, tenant, scope.Id, ticket.Id, alert.Id, request, policy));
             Assert.Equal(409, notHandled.Status);
             alert.FirstHandledAt = receivedAt.AddMinutes(1);
+            await fixture.SaveChangesAsync();
+            // An outcome without a completed US-07 classification (time and reason) is not enough.
+            var incomplete = await Assert.ThrowsAsync<SocException>(
+                () => service.AssignAsync(coordinator, tenant, scope.Id, ticket.Id, alert.Id, request, policy));
+            Assert.Equal(409, incomplete.Status);
+            alert.ClassifiedAt = receivedAt.AddMinutes(1);
+            alert.ClassificationReason = "   ";
+            await fixture.SaveChangesAsync();
+            var withoutReason = await Assert.ThrowsAsync<SocException>(
+                () => service.AssignAsync(coordinator, tenant, scope.Id, ticket.Id, alert.Id, request, policy));
+            Assert.Equal(409, withoutReason.Status);
+            alert.ClassificationReason = "Verder onderzoek nodig.";
             await fixture.SaveChangesAsync();
             var overrideDeadline = policy.Deadline.AddMinutes(30);
             var invalidOverride = await Assert.ThrowsAsync<SocException>(() => service.AssignAsync(

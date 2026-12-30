@@ -19,7 +19,8 @@ public sealed class TicketWorkflow(
         Require(user.Role == SocRoles.SecurityCoordinator);
         var (tenant, alert, ticket) = await LoadAsync(user, tenantId, alertId);
         var policy = ticket is null ? null : policies.At(tenant, ticket.CreatedAt);
-        if (ticket is null || policy is null || !TicketAssignmentValidation.IsEligibleForAssignment(alert.Triage, alert.FirstHandledAt) ||
+        if (ticket is null || policy is null || !TicketAssignmentValidation.IsEligibleForAssignment(
+                alert.Triage, alert.FirstHandledAt, alert.ClassifiedAt, alert.ClassificationReason) ||
             ticket.Status is not (TicketStatus.Open or TicketStatus.UnderInvestigation))
         {
             return null;
@@ -68,7 +69,8 @@ public sealed class TicketWorkflow(
             .Select(alert => new
             {
                 Alert = new Alert { Id = alert.Id, ScopeId = alert.ScopeId, CreatedAt = alert.CreatedAt,
-                    FirstHandledAt = alert.FirstHandledAt, Triage = alert.Triage },
+                    FirstHandledAt = alert.FirstHandledAt, Triage = alert.Triage,
+                    ClassifiedAt = alert.ClassifiedAt, ClassificationReason = alert.ClassificationReason },
                 Ticket = alert.Case
             }).SingleOrDefaultAsync() ?? throw new SocException(404, "Melding niet gevonden.");
         return (tenant, result.Alert, result.Ticket);

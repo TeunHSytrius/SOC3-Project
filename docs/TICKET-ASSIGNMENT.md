@@ -25,11 +25,12 @@ meerdere alerts hangen, kan een andere alert de controles voor de
 geselecteerde alert niet overnemen. De afhandeldeadline blijft per
 ticket berekend.
 
-TO §4.2 vereist ook een toelichting. Het huidige alertmodel heeft geen
-veld voor die toelichting of een signaal dat de classificatie volledig
-is. Voor volledige acceptatie moeten US-07 en US-37 aangeven hoe de
-workflow dit verifieert en of de geselecteerde alert mag leiden bij
-meerdere gekoppelde alerts.
+US-07 levert de toelichting (`ClassificationReason`) en het signaal dat
+de classificatie volledig is (`ClassifiedAt`). Formulier en mutatie
+eisen die nu ook; een uitkomst zonder tijdstip of toelichting geeft
+`409`. Zie [CLASSIFICATION.md](CLASSIFICATION.md) §3. Of de
+geselecteerde alert mag leiden bij meerdere gekoppelde alerts, moet
+US-37 nog bevestigen.
 
 ## Toegang System Owner
 
