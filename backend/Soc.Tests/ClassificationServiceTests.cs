@@ -179,6 +179,59 @@ public sealed class ClassificationServiceTests
         });
     }
 
+    // Review PR #94: the chain from US-07 into US-06. The analyst classifies and hands over, then the
+    // coordinator prioritises and assigns the ticket. An outcome without a complete classification is refused.
+    [SqlServerFact]
+    public async Task ClassifiedIncidentCanBeAssignedByTheCoordinator()
+    {
+        await RunAsync(async fixture =>
+        {
+            var atlas = await fixture.CreateTenant("Atlas");
+            var analyst = await fixture.CreateUser(SocRoles.Analist, atlas);
+            var coordinator = await fixture.CreateUser(SocRoles.SecurityCoordinator, atlas);
+            var owner = await fixture.CreateUser(SocRoles.SystemOwner, atlas);
+            var tickets = fixture.TicketWorkflow();
+
+            // Before classification the coordinator cannot assign.
+            var alert = await fixture.Intake(atlas, analyst);
+            Assert.Null(await tickets.OptionsAsync(coordinator, atlas.Tenant.Id, alert.Id));
+
+            var classified = await fixture.Service.Classify(analyst, atlas.Tenant.Id, alert.Id, Request(alert.RowVersion));
+            await fixture.Service.Handover(analyst, atlas.Tenant.Id, alert.Id, Handover(classified, coordinator));
+
+            await using (var db = fixture.Factory.Open(atlas.Tenant))
+            {
+                var stored = await db.Alerts.AsNoTracking().SingleAsync(item => item.Id == alert.Id);
+                Assert.Equal(classified.ClassifiedAt, stored.ClassifiedAt);
+                Assert.Equal(stored.ClassifiedAt, stored.FirstHandledAt);
+                Assert.Equal(analyst.Id, stored.ClassifiedById);
+            }
+
+            var options = await tickets.OptionsAsync(coordinator, atlas.Tenant.Id, alert.Id);
+            Assert.NotNull(options);
+            Assert.Contains(options!.Owners, option => option.Id == owner.Id);
+            var assigned = await tickets.AssignAsync(coordinator, atlas.Tenant.Id, alert.Id,
+                new TicketAssignmentRequest(owner.Id, "High", options.RowVersion, null, null));
+            Assert.Equal((owner.Id, PriorityLevel.High, TicketStatus.UnderInvestigation),
+                (assigned.OwnerId, assigned.Priority, assigned.Status));
+
+            // A stored outcome without ClassifiedAt and reason (incomplete classification) is refused.
+            var incomplete = await fixture.Intake(atlas, analyst);
+            await using (var db = fixture.Factory.Open(atlas.Tenant))
+            {
+                var stored = await db.Alerts.SingleAsync(item => item.Id == incomplete.Id);
+                stored.Triage = TriageOutcomes.ConfirmedIncident;
+                stored.FirstHandledAt = DateTimeOffset.UtcNow;
+                await db.SaveChangesAsync();
+            }
+
+            Assert.Null(await tickets.OptionsAsync(coordinator, atlas.Tenant.Id, incomplete.Id));
+            var ticket = await fixture.TicketOf(atlas, incomplete.Id);
+            await RejectAsync(409, () => tickets.AssignAsync(coordinator, atlas.Tenant.Id, incomplete.Id,
+                new TicketAssignmentRequest(owner.Id, "High", Convert.ToBase64String(ticket.RowVersion), null, null)));
+        });
+    }
+
     // Review PR #94: the System Owner who owns the ticket after assignment (US-06) gets no classification data.
     [SqlServerFact]
     public async Task SystemOwnerCannotReadTheClassificationOfAnOwnTicket()
@@ -355,6 +408,22 @@ public sealed class ClassificationServiceTests
         private readonly SocDbContext platform = services.GetRequiredService<SocDbContext>();
 
         public TenantDbFactory Factory { get; } = services.GetRequiredService<TenantDbFactory>();
+
+        // US-06 with the demo SLA policy, so a ticket always has a deadline to assign against.
+        public TicketWorkflow TicketWorkflow()
+        {
+            var policies = new SlaPolicyCatalog(new ConfigurationBuilder()
+                .AddInMemoryCollection(new Dictionary<string, string?> { ["Demo:Enabled"] = "true" }).Build());
+            return new TicketWorkflow(platform, Factory, services.GetRequiredService<SocService>(), policies,
+                new TicketAssignmentService(platform, Factory));
+        }
+
+        public async Task<ResearchCase> TicketOf(TenantFixture tenant, Guid alertId)
+        {
+            await using var db = Factory.Open(tenant.Tenant);
+            return await db.Alerts.AsNoTracking().Where(item => item.Id == alertId)
+                .Select(item => item.Case!).SingleAsync();
+        }
         public ClassificationService Service { get; } = services.GetRequiredService<ClassificationService>();
 
         public async Task<TenantFixture> CreateTenant(string name)

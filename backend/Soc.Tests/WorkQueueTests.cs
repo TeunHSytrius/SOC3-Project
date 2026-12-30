@@ -228,6 +228,8 @@ public sealed class WorkQueueTests
             var northAlert = NewAlert(north, "NORTH", T0, ticket: ticket);
             northAlert.FirstHandledAt = T0.AddMinutes(15);
             northAlert.Triage = "Investigate";
+            northAlert.ClassifiedAt = T0.AddMinutes(15);
+            northAlert.ClassificationReason = "Verder onderzoek nodig.";
             await fixture.Seed(north, db =>
             {
                 db.Cases.Add(ticket);

@@ -9,9 +9,12 @@ namespace Soc.Business.Services;
 // The caller loads the ticket from the target tenant schema before validating it.
 public sealed class TicketAssignmentValidation(SocDbContext platform)
 {
-    // US-07 must still provide a verifiable classification record including its explanation.
-    internal static bool IsEligibleForAssignment(string? triage, DateTimeOffset? firstHandledAt) =>
-        firstHandledAt.HasValue && triage is ("Investigate" or "ConfirmedIncident");
+    // US-07 provides the verifiable classification record: ClassifiedAt marks a complete classification
+    // and the reason is its explanation. An outcome without both is not enough for assignment.
+    internal static bool IsEligibleForAssignment(
+        string? triage, DateTimeOffset? firstHandledAt, DateTimeOffset? classifiedAt, string? reason) =>
+        firstHandledAt.HasValue && classifiedAt.HasValue && !string.IsNullOrWhiteSpace(reason) &&
+        triage is (TriageOutcomes.Investigate or TriageOutcomes.ConfirmedIncident);
 
     public async Task<(AppUser Owner, PriorityLevel Priority)> ValidateAsync(
         AppUser coordinator,

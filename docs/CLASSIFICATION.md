@@ -42,6 +42,12 @@ Bestaande klantschema's krijgen de kolommen vóór de overgang naar gedeelde ops
 
 Zolang de melding niet is doorgezet, kan de analist de classificatie aanpassen. Iedere keer komt er een regel in de tickethistorie en de audit.
 
+De eerste classificatie legt ook `FirstHandledAt` vast, tenzij een eerdere stap al een eerste behandeling heeft geregistreerd. Daarmee stopt de reactietijdmeting van US-08 (TO §9.1).
+
+### Aansluiting op US-06
+
+De coordinator kan een ticket alleen toewijzen als de gekozen melding een volledige classificatie heeft: een uitkomst `Investigate` of `ConfirmedIncident`, `ClassifiedAt`, een toelichting en `FirstHandledAt`. Een uitkomst zonder tijdstip of toelichting, bijvoorbeeld uit oudere gegevens, wordt geweigerd met `409`. `ClassificationServiceTests.ClassifiedIncidentCanBeAssignedByTheCoordinator` test de keten van classificeren, doorzetten en toewijzen.
+
 ## 4. Rechten
 
 | Situatie                                              | Resultaat                          |
@@ -74,7 +80,8 @@ De classificatie, de tickethistorie en de klantaudit worden samen opgeslagen. Au
 1. **Ruis afsluiten.** TO §4.2 sluit een melding bij `FalsePositive` of `ExpectedActivity`. US-07-AC04 vereist eerst bevestiging van die route. Tot die tijd blijft de melding open en is dit onderdeel van T04 geblokkeerd.
 2. **Waarden.** De lijsten voor categorie, ernst en impact moeten door het team of de opdrachtgever worden bevestigd.
 3. **Senior analist.** Bevestigen of een senior ook zonder toewijzing mag classificeren.
-4. **Nader onderzoek.** US-06 accepteert `Investigate` en `ConfirmedIncident` voor toewijzing. US-07 zet alleen `ConfirmedIncident` door, omdat US-10 het onderzoek start.
-5. **Rechten US-45.** Zodra `RolePolicy` op `develop` staat, vervangt die de rolcontrole in `ClassificationService`.
-6. **Workflowcontract US-37.** US-37 staat nog niet op `develop`. De controles op status, eigenaar en ontvanger staan daarom in `ClassificationService` en volgen hetzelfde contract. De SQL-tests leggen de toestand na de intake vast met een fixture. Na de merge van US-37 gebruiken service en tests het gedeelde `WorkflowTransitionService` en de echte intake.
-7. **Statusnamen.** Het TO noemt `New`, `InProgress`, `LinkedToCase` en `Closed`; de code volgt het datacontract van US-46B.
+4. **Nader onderzoek.** US-06 accepteert `Investigate` en `ConfirmedIncident` voor toewijzing. US-07 zet alleen `ConfirmedIncident` door, omdat US-10 het onderzoek start. Het team bevestigt of een coordinator ook een ticket met `Investigate` mag toewijzen dat niet is doorgezet.
+5. **Eerste behandeling.** Classificeren vult `FirstHandledAt` als die nog leeg is. TO §12.3 laat nog open wat als eerste behandeling geldt; het team bevestigt deze keuze.
+6. **Rechten US-45.** Zodra `RolePolicy` op `develop` staat, vervangt die de rolcontrole in `ClassificationService`.
+7. **Workflowcontract US-37.** US-37 staat nog niet op `develop`. De controles op status, eigenaar en ontvanger staan daarom in `ClassificationService` en volgen hetzelfde contract. De SQL-tests leggen de toestand na de intake vast met een fixture. Na de merge van US-37 gebruiken service en tests het gedeelde `WorkflowTransitionService` en de echte intake.
+8. **Statusnamen.** Het TO noemt `New`, `InProgress`, `LinkedToCase` en `Closed`; de code volgt het datacontract van US-46B.

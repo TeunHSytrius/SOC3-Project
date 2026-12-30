@@ -56,6 +56,8 @@ public sealed class ClassificationService(
             alert.ClassificationReason = valid.Reason;
             alert.ClassifiedAt = now;
             alert.ClassifiedById = user.Id;
+            // Classifying is the analyst's first handling unless an earlier step already recorded one (TO §9.1).
+            alert.FirstHandledAt ??= now;
             // Every outcome keeps the alert open. Closing noise waits for a confirmed route (US-07-AC04).
             alert.Status = AlertStatus.UnderReview;
 
