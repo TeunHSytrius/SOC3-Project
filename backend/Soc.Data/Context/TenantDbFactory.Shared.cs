@@ -9,6 +9,7 @@ namespace Soc.Data.Context;
 public sealed partial class TenantDbFactory
 {
     private const string SharedMigration = "001_SharedTenantWorkflow";
+    private const string SharedSlaHistoryMigration = "002_InvestigationSlaHistory";
     private static readonly Type[] CopyOrder =
     [
         typeof(ResearchCase), typeof(Alert), typeof(AlertEvent), typeof(Investigation),
@@ -17,7 +18,10 @@ public sealed partial class TenantDbFactory
 
     public bool UsesSharedTables => useSharedTables;
 
-    public async Task<bool> IsSharedStorageReadyAsync(SocDbContext platformDb)
+    public Task<bool> IsSharedStorageReadyAsync(SocDbContext platformDb) =>
+        HasSharedMigrationAsync(platformDb, SharedMigration);
+
+    private static async Task<bool> HasSharedMigrationAsync(SocDbContext platformDb, string migration)
     {
         if (!await platformDb.Database.SqlQuery<int>(
                 $"SELECT CASE WHEN OBJECT_ID(N'workflow.__SocWorkflowMigrations', N'U') IS NULL THEN 0 ELSE 1 END AS [Value]")
@@ -27,20 +31,22 @@ public sealed partial class TenantDbFactory
         }
 
         return await platformDb.Database.SqlQuery<int>(
-                $"SELECT 1 AS [Value] FROM workflow.__SocWorkflowMigrations WHERE MigrationId = {SharedMigration}")
+                $"SELECT 1 AS [Value] FROM workflow.__SocWorkflowMigrations WHERE MigrationId = {migration}")
                 .AnyAsync();
     }
 
     // Run before starting writers. Sources remain available for validation; the marker and all copies commit together.
     public async Task<int> MigrateSharedStorageAsync(SocDbContext platformDb)
     {
-        if (await IsSharedStorageReadyAsync(platformDb))
+        if (await HasSharedMigrationAsync(platformDb, SharedSlaHistoryMigration))
         {
             await UpgradeSharedStorageAsync(platformDb);
             return 0;
         }
 
-        var tenants = await platformDb.Tenants.AsNoTracking().OrderBy(tenant => tenant.Id).ToListAsync();
+        var tenants = await IsSharedStorageReadyAsync(platformDb)
+            ? []
+            : await platformDb.Tenants.AsNoTracking().OrderBy(tenant => tenant.Id).ToListAsync();
         foreach (var tenant in tenants)
         {
             await UpgradeSchemaAsync(tenant);
@@ -50,6 +56,7 @@ public sealed partial class TenantDbFactory
         await LockSharedStorageAsync(platformDb);
         if (await IsSharedStorageReadyAsync(platformDb))
         {
+            await ApplySharedSlaHistoryMigrationAsync(platformDb);
             await ApplySharedClassificationAsync(platformDb);
             await transaction.CommitAsync();
             return 0;
@@ -64,6 +71,7 @@ public sealed partial class TenantDbFactory
         }
 
         await RegisterSharedStorageAsync(platformDb);
+        await ApplySharedSlaHistoryMigrationAsync(platformDb);
         await ApplySharedClassificationAsync(platformDb);
         await transaction.CommitAsync();
         return tenants.Count;
@@ -91,7 +99,7 @@ public sealed partial class TenantDbFactory
 
     private async Task EnsureEmptySharedStorageAsync(SocDbContext database, Tenant tenant)
     {
-        if (await IsSharedStorageReadyAsync(database))
+        if (await HasSharedMigrationAsync(database, SharedSlaHistoryMigration))
         {
             return;
         }
@@ -99,6 +107,7 @@ public sealed partial class TenantDbFactory
         await LockSharedStorageAsync(database);
         if (await IsSharedStorageReadyAsync(database))
         {
+            await ApplySharedSlaHistoryMigrationAsync(database);
             return;
         }
 
@@ -110,8 +119,26 @@ public sealed partial class TenantDbFactory
         await using var target = Open(tenant, shared: true);
         await CreateSharedTablesAsync(database, target);
         await RegisterSharedStorageAsync(database);
+        await ApplySharedSlaHistoryMigrationAsync(database);
         await ApplySharedClassificationAsync(database);
     }
+
+    private static Task ApplySharedSlaHistoryMigrationAsync(SocDbContext database) => database.Database.ExecuteSqlInterpolatedAsync(
+        $"""
+        IF NOT EXISTS (SELECT 1 FROM [workflow].[__SocWorkflowMigrations] WHERE [MigrationId] = {SharedSlaHistoryMigration})
+        BEGIN
+            IF COL_LENGTH(N'workflow.Investigations', N'HistoricalSlaResultJson') IS NULL
+                ALTER TABLE [workflow].[Investigations] ADD [HistoricalSlaResultJson] nvarchar(max) NULL;
+
+            IF NOT EXISTS (
+                SELECT 1 FROM sys.columns
+                WHERE object_id = OBJECT_ID(N'workflow.Investigations', N'U') AND name = N'HistoricalSlaResultJson'
+                    AND user_type_id = TYPE_ID(N'nvarchar') AND max_length = -1 AND is_nullable = 1 AND is_computed = 0
+            ) THROW 51004, 'Invalid shared SLA history column.', 1;
+
+            INSERT INTO [workflow].[__SocWorkflowMigrations] ([MigrationId]) VALUES ({SharedSlaHistoryMigration});
+        END;
+        """);
 
     private static Tenant NewModelTenant()
     {

@@ -25,7 +25,10 @@ public sealed class TenantDbContext : DbContext
 
         Schema = schema;
         SharedTenantId = sharedTenantId;
+        TenantId = sharedTenantId ?? Guid.ParseExact(schema.AsSpan("tenant_".Length), "N");
     }
+
+    public Guid TenantId { get; }
 
     internal Guid? SharedTenantId { get; }
     internal string StorageSchema => SharedTenantId.HasValue ? SharedSchema : Schema;

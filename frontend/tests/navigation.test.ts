@@ -29,13 +29,14 @@ const expectedLinks: Record<Role, string[]> = {
   Accountmanager: ['/', '/account'],
   'Ticket Intake Officer': ['/', '/account'],
   'Security Coordinator': ['/', '/alerts', '/account'],
-  'System Owner': ['/', '/account'],
-  'SOC-teamleider': ['/', '/alerts', '/account'],
+  'System Owner': ['/', '/alerts', '/account'],
+  'SOC-teamleider': ['/', '/alerts', '/sla', '/account'],
 };
 
 const allPages = [
   'dashboard',
   'alerts',
+  'sla',
   'customers',
   'users',
   'keys',
@@ -49,6 +50,7 @@ const workQueueRoles: Role[] = [
   'Analist',
   'Senior analist',
   'Security Coordinator',
+  'System Owner',
   'SOC-teamleider',
 ];
 
@@ -104,14 +106,14 @@ describe('rolgebonden navigatie', () => {
   });
 
   test('procesrollen zonder werkvoorraad krijgen alleen Dashboard en Account', () => {
-    for (const role of ['Ticket Intake Officer', 'System Owner']) {
+    for (const role of ['Ticket Intake Officer']) {
       assert.deepEqual(
         getNavigation(fixture(role)).map((item) => item.label),
         ['Dashboard', 'Account'],
       );
     }
 
-    for (const role of ['Security Coordinator', 'SOC-teamleider']) {
+    for (const role of ['Security Coordinator', 'System Owner']) {
       assert.deepEqual(
         getNavigation(fixture(role)).map((item) => item.label),
         ['Dashboard', 'Werkvoorraad', 'Account'],

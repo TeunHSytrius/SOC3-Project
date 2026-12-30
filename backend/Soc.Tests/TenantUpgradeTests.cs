@@ -195,8 +195,8 @@ public class TenantUpgradeTests
                 (retainedHandover.ScopeId, retainedHandover.Actor, retainedHandover.Action, retainedHandover.Target));
             var versionCount = await upgraded.Database.SqlQueryRaw<int>(
                 $"SELECT COUNT(*) AS [Value] FROM [{upgraded.Schema}].[__SocTenantMigrations]").SingleAsync();
-            // 001 workflow, 002 investigation details and 004 classification (US-07).
-            Assert.Equal(3, versionCount);
+            // 001 workflow, 002 investigation details, 003 SLA history (US-08) and 004 classification (US-07).
+            Assert.Equal(4, versionCount);
 
             await Assert.ThrowsAsync<InvalidOperationException>(() => factory.UpgradeSchemaAsync(tenant, unresolvedTicket.Id));
             platform.Scopes.Add(new Scope { Id = unresolvedTicket.ScopeId, TenantId = tenant.Id, Name = "Confirmed scope" });

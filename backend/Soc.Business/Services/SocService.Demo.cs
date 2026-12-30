@@ -202,6 +202,7 @@ public sealed partial class SocService
                     Priority = sample.Priority,
                     OwnerId = sample.Owner is { } owner ? owners[owner] : null,
                     CreatedAt = createdAt,
+                    FirstHandledAt = sample.Status == AlertStatus.New ? null : createdAt.AddMinutes(20),
                     Deadline = sample.Priority is null ? null : createdAt.AddMinutes(tenant.ResponseMinutes),
                     CaseId = sample.Ticket ? ticket.Id : null,
                     Triage = sample.Status switch

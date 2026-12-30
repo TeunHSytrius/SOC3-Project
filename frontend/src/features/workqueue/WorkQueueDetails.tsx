@@ -3,6 +3,8 @@ import { fmt } from '../../types/domain';
 import AlertTimeline from './AlertTimeline';
 import ClassificationPanel from './ClassificationPanel';
 import { optionLabel, outcomes } from './classification';
+import { SlaIndicator } from '../shared/SlaIndicator';
+import TicketAssignmentForm from './TicketAssignmentForm';
 import {
   investigationStatusLabel,
   ocsfFieldLabel,
@@ -20,6 +22,8 @@ import {
 interface WorkQueueDetailsProps {
   detail: WorkQueueDetail;
   onBack: () => void;
+  mayAssign: boolean;
+  onAssigned: () => void;
   onChanged: () => void;
 }
 
@@ -103,79 +107,91 @@ function OriginalPanel({ detail }: { detail: WorkQueueDetail }) {
   );
 }
 
-export default function WorkQueueDetails({ detail, onBack, onChanged }: WorkQueueDetailsProps) {
+export default function WorkQueueDetails({
+  detail,
+  onBack,
+  mayAssign,
+  onAssigned,
+  onChanged,
+}: WorkQueueDetailsProps) {
   const { item } = detail;
 
   return (
     <div className="fragment">
       <PageHeader
-        title={item.title ?? item.number}
+        title={item.title ?? item.ticketNumber ?? item.number}
         sub={`${item.number} · ${item.organizationName}`}
         action={<Button onClick={onBack}>Terug naar werkvoorraad</Button>}
       />
-      <Panel title="Melding" sub={item.organizationName}>
-        <div className="workqueue-detail">
-          <div className="workqueue-detail-status">
-            <Badge value={priorityLabel(item.priority)} kind={priorityKind(item.priority)} />
-            <Badge value={statusLabel(item.status)} kind={statusKind(item.status)} />
+      {!detail.restricted && (
+        <Panel title="Melding" sub={item.organizationName}>
+          <div className="workqueue-detail">
+            <div className="workqueue-detail-status">
+              <Badge value={priorityLabel(item.priority)} kind={priorityKind(item.priority)} />
+              <Badge value={statusLabel(item.status)} kind={statusKind(item.status)} />
+            </div>
+            <p>
+              <Value value={detail.description} />
+            </p>
+            <dl>
+              <dt>Bron</dt>
+              <dd>
+                <Value value={item.source} />
+              </dd>
+              <dt>Ontvangen</dt>
+              <dd>{fmt(item.receivedAt)}</dd>
+              <dt>Opgetreden bij de bron</dt>
+              <dd>
+                <Value value={detail.occurredAt && fmt(detail.occurredAt)} />
+              </dd>
+              <dt>Bron-IP</dt>
+              <dd>
+                {/* OCSF src_endpoint.ip from the normalized payload (US-02). */}
+                <Value value={detail.sourceIp} />
+              </dd>
+              <dt>Classificatie</dt>
+              <dd>
+                <Value value={optionLabel(outcomes, detail.classification)} />
+              </dd>
+              <dt>Verantwoordelijke</dt>
+              <dd>
+                <Value
+                  value={
+                    item.ownerName && `${item.ownerName} (${responsibleLabel(item.responsibleFor)})`
+                  }
+                />
+              </dd>
+              <dt>Deadline</dt>
+              <dd>
+                <Value value={item.deadline && fmt(item.deadline)} />
+              </dd>
+              {!detail.sla && (
+                <>
+                  <dt>SLA-status</dt>
+                  <dd>
+                    <Value value={item.slaStatus} />
+                  </dd>
+                </>
+              )}
+              <dt>Ticket</dt>
+              <dd>
+                <Value
+                  value={
+                    item.ticketNumber &&
+                    [item.ticketNumber, ticketStatusLabel(item.ticketStatus)]
+                      .filter(Boolean)
+                      .join(' · ')
+                  }
+                />
+              </dd>
+              <dt>Onderzoek</dt>
+              <dd>
+                <Value value={investigationStatusLabel(item.investigationStatus)} />
+              </dd>
+            </dl>
           </div>
-          <p>
-            <Value value={detail.description} />
-          </p>
-          <dl>
-            <dt>Bron</dt>
-            <dd>
-              <Value value={item.source} />
-            </dd>
-            <dt>Ontvangen</dt>
-            <dd>{fmt(item.receivedAt)}</dd>
-            <dt>Opgetreden bij de bron</dt>
-            <dd>
-              <Value value={detail.occurredAt && fmt(detail.occurredAt)} />
-            </dd>
-            <dt>Bron-IP</dt>
-            <dd>
-              {/* OCSF src_endpoint.ip from the normalized payload (US-02). */}
-              <Value value={detail.sourceIp} />
-            </dd>
-            <dt>Classificatie</dt>
-            <dd>
-              <Value value={optionLabel(outcomes, detail.classification)} />
-            </dd>
-            <dt>Verantwoordelijke</dt>
-            <dd>
-              <Value
-                value={
-                  item.ownerName && `${item.ownerName} (${responsibleLabel(item.responsibleFor)})`
-                }
-              />
-            </dd>
-            <dt>Deadline</dt>
-            <dd>
-              <Value value={item.deadline && fmt(item.deadline)} />
-            </dd>
-            <dt>SLA-status</dt>
-            <dd>
-              <Value value={item.slaStatus} />
-            </dd>
-            <dt>Ticket</dt>
-            <dd>
-              <Value
-                value={
-                  item.ticketNumber &&
-                  [item.ticketNumber, ticketStatusLabel(item.ticketStatus)]
-                    .filter(Boolean)
-                    .join(' · ')
-                }
-              />
-            </dd>
-            <dt>Onderzoek</dt>
-            <dd>
-              <Value value={investigationStatusLabel(item.investigationStatus)} />
-            </dd>
-          </dl>
-        </div>
-      </Panel>
+        </Panel>
+      )}
       {detail.ticket && <TicketPanel ticket={detail.ticket} />}
       {/* Classification starts after the intake linked a ticket (US-37, US-07-AC01). */}
       {detail.ticket && (
@@ -186,10 +202,26 @@ export default function WorkQueueDetails({ detail, onBack, onChanged }: WorkQueu
           onHandedOver={onBack}
         />
       )}
-      <OriginalPanel detail={detail} />
-      <Panel title="Statusgeschiedenis" sub="Melding en ticket">
-        <AlertTimeline history={detail.history} />
-      </Panel>
+      {detail.sla && (
+        <Panel title="SLA">
+          <SlaIndicator data={detail.sla} />
+        </Panel>
+      )}
+      {mayAssign && detail.ticket && (
+        <TicketAssignmentForm
+          key={item.id}
+          route={`workqueue/${item.organizationId}/${item.id}/assignment`}
+          onAssigned={onAssigned}
+        />
+      )}
+      {!detail.restricted && (
+        <>
+          <OriginalPanel detail={detail} />
+          <Panel title="Statusgeschiedenis" sub="Melding en ticket">
+            <AlertTimeline history={detail.history} />
+          </Panel>
+        </>
+      )}
     </div>
   );
 }
