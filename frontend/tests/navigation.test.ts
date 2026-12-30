@@ -14,6 +14,7 @@ function fixture(role: string, requiresTwoFactorSetup = false): User {
     isActive: true,
     twoFactorEnabled: !requiresTwoFactorSetup,
     requiresTwoFactorSetup,
+    scopedRoles: role === 'SOC-teamleider' ? [{ tenantId: 'org-1', scopeId: 'scope-1', role }] : [],
     permissions: {
       managePlatform: role === 'Beheerder',
       canReadAudit: false,
@@ -38,12 +39,13 @@ const expectedLinks: Record<Role, string[]> = {
   'Ticket Intake Officer': ['/', '/account'],
   'Security Coordinator': ['/', '/account'],
   'System Owner': ['/', '/account'],
-  'SOC-teamleider': ['/', '/account'],
+  'SOC-teamleider': ['/', '/sla', '/account'],
 };
 
 const allPages = [
   'dashboard',
   'alerts',
+  'sla',
   'customers',
   'users',
   'keys',
@@ -81,6 +83,15 @@ describe('rolgebonden navigatie', () => {
       getNavigation(user, 'org-1').map((item) => item.href),
       ['/account'],
     );
+  });
+
+  test('SLA-rapportage volgt de teamleiderstoewijzing per scope', () => {
+    const user = fixture('Analist');
+    user.scopedRoles = [{ tenantId: 'org-2', scopeId: 'scope-2', role: 'SOC-teamleider' }];
+    assert.equal(canOpenPage(user, 'sla', 'org-2', 'scope-2'), true);
+    assert.equal(canOpenPage(user, 'sla', 'org-1'), false);
+    assert.equal(canOpenPage(user, 'sla', 'org-2', 'scope-1'), false);
+    assert.equal(canOpenPage(user, 'alerts', 'org-2'), false);
   });
 
   test('ontbrekende rechten verlenen geen beheerrechten', () => {
@@ -146,12 +157,7 @@ describe('rolgebonden navigatie', () => {
   });
 
   test('procesrollen zonder werkvoorraad krijgen alleen Dashboard en Account', () => {
-    for (const role of [
-      'Ticket Intake Officer',
-      'System Owner',
-      'Security Coordinator',
-      'SOC-teamleider',
-    ]) {
+    for (const role of ['Ticket Intake Officer', 'System Owner', 'Security Coordinator']) {
       assert.deepEqual(
         getNavigation(fixture(role)).map((item) => item.label),
         ['Dashboard', 'Account'],

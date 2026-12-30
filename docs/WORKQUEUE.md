@@ -51,7 +51,7 @@ Alle filters zijn te combineren. Een onbekende waarde, `from` na `to` of een pag
 }
 ```
 
-Ontbrekende waarden blijven `null` en worden nooit ingevuld; een lege titel of bron wordt ook `null`. `slaStatus` blijft `null` tot US-08 de SLA-indicator levert.
+Ontbrekende waarden blijven `null` en worden nooit ingevuld; een lege titel of bron wordt ook `null`. `slaStatus` toont de status van de reactietijd voor een losse alert en van de afhandeltijd voor een ticket. Zonder berekende SLA-deadline blijft het veld `null`.
 
 ### 1.2 Detail: `GET /api/v1/workqueue/{organizationId}/{alertId}`
 
@@ -191,7 +191,7 @@ Frontend: `tests/workQueue.test.ts`, `tests/alertDetails.test.ts` (gemigreerd ui
 
 | Test | Bewijs | Resultaat |
 | --- | --- | --- |
-| US-04-T01 | `MissingValues_AreNotInvented_AndOwnerNameIsResolved` en de overige lijsttests; smoke "US-04 Werkvoorraad" | Geslaagd voor klant, titel, bron, status, prioriteit en verantwoordelijke. **SLA-status geblokkeerd:** volgens TO §9.1 en bijlage A en de kaart van US-08 levert US-08 de SLA-berekening en -indicator. Tot dan blijft `slaStatus` `null` en toont de lijst "Nog niet beschikbaar". De vergelijking met de US-08-indicator volgt bij de integratie van US-08. |
+| US-04-T01 | `MissingValues_AreNotInvented_AndOwnerNameIsResolved` en de overige lijsttests; smoke "US-04 Werkvoorraad" | Geslaagd voor klant, titel, bron, status, prioriteit en verantwoordelijke. De [SLA-berekening](SLA-CALCULATION.md) volgt US-08. |
 | US-04-T02 | Filtertests in `WorkQueueTests`; smoke | Geslaagd |
 | US-04-T03 | `RightsMatrix_ListAndDetailMatchDirectQuery_ForEveryRoleOverTwoCustomers`, `Transfer_FormerResponsiblesLoseAccess…`, `ScopesWithinOneCustomer…`; smoke (procesrollen) | Alleen Analist en Senior analist hebben werkvoorraadtoegang; overige rollen krijgen `403`. |
 | US-04-T04 | Sorteer- en pagineringstests; smoke | Geslaagd |

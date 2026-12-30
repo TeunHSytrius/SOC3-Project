@@ -12,6 +12,7 @@ public enum WorkQueueView
 {
     None,
     Own,
+    AssignedTickets,
     Scope
 }
 
@@ -37,7 +38,8 @@ public enum WorkQueueSort
 public sealed class WorkQueueService(
     SocDbContext db,
     TenantDbFactory factory,
-    SocService platform)
+    SocService platform,
+    SlaPolicyCatalog policies)
 {
     internal const string AuditAction = "Werkvoorraad geraadpleegd";
     internal const string DetailAuditAction = "Werkvoorraaditem geraadpleegd";
@@ -45,7 +47,7 @@ public sealed class WorkQueueService(
     private static readonly AlertStatus[] ClosedAlertStatuses = [AlertStatus.Dismissed, AlertStatus.Resolved];
     private static readonly TicketStatus[] ClosedTicketStatuses = [TicketStatus.Resolved, TicketStatus.Closed];
 
-    private async Task<Dictionary<Guid, Dictionary<Guid, WorkQueueView>>> AllowedScopes(AppUser user)
+    internal static async Task<Dictionary<Guid, Dictionary<Guid, WorkQueueView>>> AllowedScopes(SocDbContext db, AppUser user)
     {
         var grants = await new RolePolicy(db).ScopedRolesAsync(user);
         var allowed = grants.Select(grant => (grant.TenantId, grant.ScopeId, View: RolePolicy.WorkQueueViewFor(grant.Role)))
@@ -105,7 +107,7 @@ public sealed class WorkQueueService(
 
     public async Task<WorkQueuePage> Query(AppUser user, WorkQueueQuery query)
     {
-        var allowed = await AllowedScopes(user);
+        var allowed = await AllowedScopes(db, user);
         var filter = Validate(query);
         Require(filter.OrganizationId is not { } tenantId || allowed.ContainsKey(tenantId));
         var workspaces = (await platform.Workspaces(user, filter.OrganizationId))
@@ -116,7 +118,8 @@ public sealed class WorkQueueService(
 
         // Every tenant returns at most its first page*pageSize rows; the merged order decides the page.
         var window = filter.Page * filter.PageSize;
-        var rows = new List<WorkQueueItem>();
+        var rows = new List<(Tenant Tenant, Row Row)>();
+        var now = DateTimeOffset.UtcNow;
         var total = 0;
 
         foreach (var (tenant, scopes) in workspaces)
@@ -136,12 +139,13 @@ public sealed class WorkQueueService(
                 _ => alerts.OrderBy(alert => alert.CreatedAt).ThenBy(alert => alert.Id)
             };
 
-            rows.AddRange((await Project(ordered.Take(window)).ToListAsync()).Select(row => ToItem(row, tenant)));
+            rows.AddRange((await Project(ordered.Take(window)).ToListAsync()).Select(row => (tenant, row)));
         }
 
         var page = Order(rows, filter.Sort)
             .Skip((filter.Page - 1) * filter.PageSize)
             .Take(filter.PageSize)
+            .Select(entry => ToItem(entry.Row, entry.Tenant, allowed[entry.Tenant.Id][entry.Row.ScopeId], Indicator(entry.Row, entry.Tenant, now)))
             .ToList();
 
         var items = await WithOwnerNames(page);
@@ -160,7 +164,7 @@ public sealed class WorkQueueService(
     // Same visibility as the list, independent of filters and paging. Unknown and unauthorized give the same 404.
     public async Task<WorkQueueDetail> Detail(AppUser user, Guid organizationId, Guid alertId)
     {
-        var allowed = await AllowedScopes(user);
+        var allowed = await AllowedScopes(db, user);
         Require(allowed.ContainsKey(organizationId), "Melding niet gevonden.", 404);
 
         var workspace = (await platform.Workspaces(user))
@@ -175,6 +179,16 @@ public sealed class WorkQueueService(
 
         var row = await Project(alerts).SingleOrDefaultAsync();
         Require(row is not null, "Melding niet gevonden.", 404);
+
+        var view = allowed[organizationId][row!.ScopeId];
+        var indicator = Indicator(row!, tenant!, DateTimeOffset.UtcNow);
+        var item = (await WithOwnerNames([ToItem(row!, tenant!, view, indicator)])).Single();
+        var ticket = await TicketDetail(tenantDb, row!, view == WorkQueueView.AssignedTickets);
+        if (view == WorkQueueView.AssignedTickets)
+        {
+            await AuditDetail(user, tenant!, tenantDb, item, alertId);
+            return new WorkQueueDetail { Item = item, Ticket = ticket, Sla = indicator, Restricted = true };
+        }
 
         // US-05: at most one character past the limit is read, so truncation is detectable without loading it all.
         var extra = await alerts
@@ -193,8 +207,6 @@ public sealed class WorkQueueService(
             .Select(entry => new WorkQueueHistoryEvent(entry.At, entry.Actor, entry.Text, "Alert"))
             .ToListAsync();
 
-        var item = (await WithOwnerNames([ToItem(row!, tenant)])).Single();
-        var ticket = await TicketDetail(tenantDb, row!);
         var ticketHistory = ticket is null
             ? []
             : await tenantDb.CaseEvents.AsNoTracking()
@@ -206,13 +218,12 @@ public sealed class WorkQueueService(
         var truncated = original is not null && original.Length > AlertDetailLimits.MaxOriginalLength;
         var ocsf = OcsfFields.Extract(extra.NormalizedPayload);
 
-        LogTenant(tenantDb, item.ScopeId, user.Id.ToString(), DetailAuditAction, alertId.ToString());
-        await tenantDb.SaveChangesAsync();
-        await platform.Log(user, DetailAuditAction, tenant.Id, alertId.ToString());
+        await AuditDetail(user, tenant!, tenantDb, item, alertId);
 
         return new WorkQueueDetail
         {
             Item = item,
+            Sla = indicator,
             Description = NullIfBlank(extra.Description),
             Classification = NullIfBlank(extra.Triage),
             OccurredAt = extra.OccurredAt,
@@ -230,7 +241,14 @@ public sealed class WorkQueueService(
     }
 
     // The ticket's own values; the work queue item keeps showing the leading (effective) values.
-    private async Task<WorkQueueTicketDetail?> TicketDetail(TenantDbContext tenantDb, Row row)
+    private async Task AuditDetail(AppUser user, Tenant tenant, TenantDbContext tenantDb, WorkQueueItem item, Guid alertId)
+    {
+        LogTenant(tenantDb, item.ScopeId, user.Id.ToString(), DetailAuditAction, alertId.ToString());
+        await tenantDb.SaveChangesAsync();
+        await platform.Log(user, DetailAuditAction, tenant.Id, alertId.ToString());
+    }
+
+    private async Task<WorkQueueTicketDetail?> TicketDetail(TenantDbContext tenantDb, Row row, bool restricted)
     {
         if (row.TicketId is not { } ticketId)
         {
@@ -243,7 +261,7 @@ public sealed class WorkQueueService(
             {
                 candidate.Id,
                 candidate.Number,
-                candidate.Title,
+                Title = restricted ? null : candidate.Title,
                 candidate.Status,
                 candidate.Priority,
                 candidate.OwnerId,
@@ -269,7 +287,7 @@ public sealed class WorkQueueService(
         };
     }
 
-    private static IQueryable<Alert> Visible(
+    internal static IQueryable<Alert> Visible(
         IQueryable<Alert> alerts,
         Guid userId,
         IEnumerable<Guid> scopes,
@@ -332,7 +350,12 @@ public sealed class WorkQueueService(
         TicketStatus? TicketStatus,
         Guid? TicketOwnerId,
         InvestigationStatus? InvestigationStatus,
-        Guid? InvestigationOwnerId);
+        Guid? InvestigationOwnerId,
+        DateTimeOffset? FirstHandledAt,
+        DateTimeOffset? TicketCreatedAt,
+        DateTimeOffset? TicketCompletedAt,
+        DateTimeOffset? TicketDeadline,
+        string? SlaHistory);
 
     private static IQueryable<Row> Project(IQueryable<Alert> alerts) => alerts.Select(alert => new Row(
         alert.Id,
@@ -350,12 +373,28 @@ public sealed class WorkQueueService(
         alert.Case != null ? (TicketStatus?)alert.Case.Status : null,
         alert.Case != null ? alert.Case.OwnerId : null,
         alert.Case != null && alert.Case.Investigation != null ? (InvestigationStatus?)alert.Case.Investigation.Status : null,
-        alert.Case != null && alert.Case.Investigation != null ? alert.Case.Investigation.OwnerId : null));
+        alert.Case != null && alert.Case.Investigation != null ? alert.Case.Investigation.OwnerId : null,
+        alert.FirstHandledAt,
+        alert.Case == null ? null : (DateTimeOffset?)alert.Case.CreatedAt,
+        alert.Case == null ? null : alert.Case.Investigation == null
+            ? alert.Case.ClosedAt : alert.Case.Investigation.CompletedAt ?? alert.Case.ClosedAt,
+        alert.Case == null ? null : alert.Case.Deadline,
+        alert.Case == null || alert.Case.Investigation == null ? null : alert.Case.Investigation.HistoricalSlaResultJson));
 
-    private static WorkQueueItem ToItem(Row row, Tenant tenant)
+    private SlaIndicatorDto? Indicator(Row row, Tenant tenant, DateTimeOffset now)
     {
+        var response = WorkflowSla.Response(policies, tenant, new SlaMilestones(row.CreatedAt, row.FirstHandledAt), now);
+        var resolution = WorkflowSla.Resolution(policies, tenant, new SlaMilestones(row.TicketCreatedAt, row.TicketCompletedAt),
+            row.TicketDeadline, row.SlaHistory, now)?.Resolution;
+        return WorkflowSla.Indicator(response, resolution);
+    }
+
+    private static WorkQueueItem ToItem(Row row, Tenant tenant, WorkQueueView view, SlaIndicatorDto? indicator)
+    {
+        var restricted = view == WorkQueueView.AssignedTickets;
         var (ownerId, responsibleFor) = Responsible(
-            row.AlertOwnerId, row.TicketId, row.TicketOwnerId, row.InvestigationOwnerId);
+            row.AlertOwnerId, row.TicketId, row.TicketOwnerId, restricted ? null : row.InvestigationOwnerId);
+        var measurement = row.TicketId.HasValue ? indicator?.Resolution : indicator?.Response;
 
         return new WorkQueueItem
         {
@@ -364,14 +403,15 @@ public sealed class WorkQueueService(
             OrganizationId = tenant.Id,
             OrganizationName = tenant.Name,
             ScopeId = row.ScopeId,
-            Title = NullIfBlank(row.Title),
-            Source = NullIfBlank(row.Source),
+            Title = restricted ? null : NullIfBlank(row.Title),
+            Source = restricted ? null : NullIfBlank(row.Source),
             Status = row.Status.ToString(),
             Priority = row.Priority?.ToString(),
             OwnerId = ownerId,
             ResponsibleFor = responsibleFor,
             ReceivedAt = row.CreatedAt,
-            Deadline = row.Deadline,
+            Deadline = measurement?.Deadline ?? row.Deadline,
+            SlaStatus = measurement?.Deadline is not null ? measurement.Status.ToString() : null,
             TicketId = row.TicketId,
             TicketNumber = row.TicketNumber,
             TicketStatus = row.TicketStatus?.ToString(),
@@ -391,18 +431,15 @@ public sealed class WorkQueueService(
         : (alert.Case != null && alert.Case.Priority != null ? alert.Case.Priority : alert.Priority) == PriorityLevel.Low ? 1
         : 0;
 
-    private static int Rank(string? priority) =>
-        Enum.TryParse<PriorityLevel>(priority, out var level) ? (int)level : 0;
-
     // Same order as SQL Server, including its uniqueidentifier ordering for ties.
-    internal static IEnumerable<WorkQueueItem> Order(IEnumerable<WorkQueueItem> rows, WorkQueueSort sort) => sort switch
+    private static IEnumerable<(Tenant Tenant, Row Row)> Order(
+        IEnumerable<(Tenant Tenant, Row Row)> rows, WorkQueueSort sort) => sort switch
     {
-        WorkQueueSort.Newest => rows.OrderByDescending(row => row.ReceivedAt).ThenByDescending(row => new SqlGuid(row.Id)),
-        WorkQueueSort.Priority => rows
-            .OrderByDescending(row => Rank(row.Priority))
-            .ThenBy(row => row.ReceivedAt)
-            .ThenBy(row => new SqlGuid(row.Id)),
-        _ => rows.OrderBy(row => row.ReceivedAt).ThenBy(row => new SqlGuid(row.Id))
+        WorkQueueSort.Newest => rows.OrderByDescending(entry => entry.Row.CreatedAt)
+            .ThenByDescending(entry => new SqlGuid(entry.Row.Id)),
+        WorkQueueSort.Priority => rows.OrderByDescending(entry => (int?)entry.Row.Priority ?? 0)
+            .ThenBy(entry => entry.Row.CreatedAt).ThenBy(entry => new SqlGuid(entry.Row.Id)),
+        _ => rows.OrderBy(entry => entry.Row.CreatedAt).ThenBy(entry => new SqlGuid(entry.Row.Id))
     };
 
     private async Task<List<WorkQueueItem>> WithOwnerNames(List<WorkQueueItem> page)

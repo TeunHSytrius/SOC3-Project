@@ -52,7 +52,7 @@ De centrale `RolePolicy` kent de volgende handelingen toe binnen een geldige ten
 | Platformbeheer | Expliciete `PlatformRoleAssignment` | Gebruikers, klantorganisaties, toegang, bronnen en API-sleutels beheren |
 | Platformaudit lezen | Platformtoewijzing met `CanReadAudit` | Bestaand auditendpoint |
 
-`SOC-teamleider` heeft geen eigen procesrechten. Geen enkele rol verleent het recht om te heropenen. Voor handelingen buiten de matrix geeft `RolePolicy.Allows` geen toestemming. Operationele endpoints controleren daarnaast de objecttoewijzing en eventuele vrijgave.
+`SOC-teamleider` heeft geen eigen handelingen in `RolePolicy.Allows`. De afzonderlijke [SLA-rapportage](SLA-REPORTING.md) gebruikt de teamleiderstoewijzingen per tenant en scope. Geen enkele rol verleent het recht om te heropenen. Voor handelingen buiten de matrix geeft `RolePolicy.Allows` geen toestemming. Operationele endpoints controleren daarnaast de objecttoewijzing en eventuele vrijgave.
 
 Een rolwijziging door een beheerder werkt direct, ook in een bestaande sessie, omdat de backend de rol bij ieder verzoek uit de database leest.
 

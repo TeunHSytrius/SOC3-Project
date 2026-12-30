@@ -244,14 +244,14 @@ public sealed partial class SocService
             ?? throw new SocException(404, "Klant niet gevonden.");
     }
 
-    internal async Task<List<Guid>> Scopes(AppUser user, Guid tenant)
+    internal async Task<List<Guid>> Scopes(AppUser user, Guid tenant, string? role = null)
     {
         if (!user.IsActive)
         {
             return [];
         }
         return await rolePolicy.ActiveAssignments(user.Id)
-            .Where(assignment => assignment.TenantId == tenant)
+            .Where(assignment => assignment.TenantId == tenant && (role == null || assignment.Role == role))
             .Select(assignment => assignment.ScopeId)
             .Distinct()
             .ToListAsync();
@@ -260,13 +260,19 @@ public sealed partial class SocService
     internal async Task<List<(Tenant Tenant, List<Guid> Scopes)>> Workspaces(
         AppUser user,
         Guid? tenant = null,
-        Guid? scope = null)
+        Guid? scope = null,
+        string? role = null)
     {
         var organizationIds = await rolePolicy.ActiveAssignments(user.Id)
+            .Where(assignment => role == null || assignment.Role == role)
             .Select(assignment => assignment.TenantId)
             .Distinct()
             .ToListAsync();
 
+        if (role != null)
+        {
+            Require(organizationIds.Count > 0);
+        }
         if (tenant.HasValue)
         {
             Require(
@@ -285,7 +291,7 @@ public sealed partial class SocService
 
         foreach (var organization in activeTenants)
         {
-            var scopes = await Scopes(user, organization.Id);
+            var scopes = await Scopes(user, organization.Id, role);
 
             if (scope.HasValue)
             {

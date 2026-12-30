@@ -46,7 +46,7 @@ De huidige applicatie is een sprintincrement en geen productieklare SOC-oplossin
 | [US-31](https://trello.com/c/xTqfEn7L) | Applicatiestructuur, navigatie en klantcontext      |
 | [US-36](https://trello.com/c/bdHC7c1e) | Geïntegreerde SQL Server-databasebasis              |
 
-Het dashboard en de pagina Werkvoorraad tonen echte alerts uit `GET /api/v1/workqueue`, met filters, paginering en detailweergave (US-04). De detailpagina toont ook het gekoppelde ticket, de originele melding en de OCSF-velden (US-05). Zie [WORKQUEUE.md](docs/WORKQUEUE.md) en [ALERT_DETAILS.md](docs/ALERT_DETAILS.md).
+Het dashboard en de pagina Werkvoorraad tonen echte alerts uit `GET /api/v1/workqueue`, met filters, paginering en detailweergave (US-04). De detailpagina toont ook het gekoppelde ticket, de originele melding en de OCSF-velden (US-05). Een toegewezen analist classificeert een melding na de intake en zet een bevestigd incident door naar de Security Coordinator (US-07). Zie [WORKQUEUE.md](docs/WORKQUEUE.md), [ALERT_DETAILS.md](docs/ALERT_DETAILS.md) en [CLASSIFICATION.md](docs/CLASSIFICATION.md).
 
 De tabel beschrijft de opgeleverde basisscope. Raadpleeg Trello voor de volledige acceptatiecriteria en vervolgwerkzaamheden.
 
@@ -69,6 +69,7 @@ Momentopname: **14 december 2026**.
 | US-05A                                  | Uitbreiding alertdetails met optionele historie | [PR #83](https://github.com/TeunHSytrius/SOC3-Project/pull/83)                |
 | US-04                                   | Werkvoorraad met filters, rollen en paginering  | [Gemerged #86](https://github.com/TeunHSytrius/SOC3-Project/pull/86)          |
 | US-05                                   | Alert- en ticketdetails                         | Pull request volgt                                                            |
+| US-07                                   | Meldingen analyseren en classificeren           | Pull request volgt                                                            |
 
 `develop` bevat de geïntegreerde ontwikkelversie. `main` bevat de stabiele sprintversie.
 
@@ -1466,6 +1467,8 @@ Zie [INSTALLATIE.md](docs/INSTALLATIE.md) voor uitgebreide installatie- en probl
 | [EF Core-baselineprocedure](docs/INSTALLATIE.md#ef-core-baseline-voor-platform-en-domain) | Migraties en upgrades met gegevensbehoud        |
 | [API_KEYS.md](docs/API_KEYS.md)                                                           | API-sleutelbeheer en sleutelcontract            |
 | [API_KEY_VALIDATION.md](docs/API_KEY_VALIDATION.md)                                       | API-sleutelvalidatie, beveiliging en testbewijs |
+| [CLASSIFICATION.md](docs/CLASSIFICATION.md)                                               | Classificatie van meldingen (US-07)             |
+| [US-07-TESTBEWIJS.md](docs/US-07-TESTBEWIJS.md)                                           | Testbewijs per test-ID voor US-07               |
 | [Platformaudit](#65-platformaudit--us-48a)                                                | Auditarchitectuur, integriteit en afbakening    |
 | [Auditdekkingsmatrix](#66-auditdekkingsmatrix)                                            | Overzicht van auditregistraties                 |
 | [SQL-auditcontrole](#78-sql-auditcontrole-uitvoeren)                                      | Uitvoering van databasecontroles                |

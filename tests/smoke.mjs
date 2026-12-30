@@ -1393,8 +1393,8 @@ console.log(
     "Ontbrekende prioriteit moet null blijven",
   );
   assert(
-    all.items.every((item) => item.slaStatus === null),
-    "SLA-status volgt uit US-08",
+    all.items.every((item) => item.slaStatus && item.deadline),
+    "De werkvoorraad toont de SLA-status en deadline voor demobeleid",
   );
 
   // Sortering en paginering op ontvangsttijd.
@@ -1555,7 +1555,7 @@ console.log(
     return client;
   };
 
-  // Coordinator and team leader rights stay closed until the team confirms them.
+  // Alleen analistrollen geven toegang tot de werkvoorraad.
   for (const role of ["Security Coordinator", "SOC-teamleider"]) {
     const client = await processUser(role, [north.id, delta.id]);
     assert.equal((await queue(client)).status, 403, `${role}: lijst`);
@@ -1671,6 +1671,115 @@ console.log(
   );
 
   console.log("PASS: US-05 alert- en ticketdetails.");
+
+  // ============================================================
+  // US-07 Classificatie
+  // ============================================================
+
+  // De demo heeft geen meldingen die door de intake (US-37) zijn doorgezet.
+  // De API moet classificatie dan weigeren, ook voor de eigenaar.
+  const classificationPath = (item) => `${detailPath(item)}/classification`;
+  const ownAlert = own.items.find(
+    (item) => item.ownerId === analystMe.id && item.ticketId === null,
+  );
+  assert(ownAlert, "Analist heeft geen eigen melding zonder ticket in de demo");
+  const classification = await analyst.ok(classificationPath(ownAlert));
+  assert.equal(classification.alertId, ownAlert.id);
+  assert.equal(classification.canClassify, false);
+  assert.equal(classification.canHandover, false);
+  assert.deepEqual(classification.coordinators, []);
+
+  const classifyBody = {
+    outcome: "ConfirmedIncident",
+    category: "Malware",
+    severity: "High",
+    impact: "Significant",
+    findings: "Smoke-test",
+    reason: "Smoke-test",
+    alertRowVersion: classification.alertRowVersion,
+  };
+  const classify = (client, item) =>
+    client.request(classificationPath(item), {
+      method: "POST",
+      body: classifyBody,
+    });
+
+  // T01: vóór intake, verkeerde rol, andermans melding en klant worden geweigerd.
+  assert.equal((await classify(analyst, ownAlert)).status, 409, "Vóór intake");
+  assert.equal((await classify(processRoleAccounts[1].session, ownAlert)).status, 403);
+  assert.equal((await classify(customer, ownAlert)).status, 403);
+  const otherAlert = all.items.find(
+    (item) => item.ownerId !== analystMe.id && item.ticketId === null,
+  );
+  assert(otherAlert, "Geen melding van een andere analist in de demo");
+  assert.equal((await classify(analyst, otherAlert)).status, 404);
+  assert.equal(
+    (await analyst.request(classificationPath(otherAlert))).status,
+    404,
+  );
+
+  // Geen enkele weigering heeft iets opgeslagen.
+  const unchanged = await analyst.ok(classificationPath(ownAlert));
+  assert.equal(unchanged.classifiedAt, null);
+  assert.equal(unchanged.alertRowVersion, classification.alertRowVersion);
+
+  // T05: inzage wordt geaudit.
+  const classificationAudit = (await admin.ok("audit")).filter(
+    (row) =>
+      row.action === "Classificatie geraadpleegd" &&
+      row.actor === analystMe.id &&
+      row.target === ownAlert.id,
+  );
+  assert(classificationAudit.length > 0, "Classificatie-inzage niet geaudit");
+
+  console.log("PASS: US-07 classificatie.");
+
+  const assignmentCoordinator = processRoleAccounts[1].session;
+  const systemOwner = processRoleAccounts[2];
+  const candidate = leadQueue.items.find(
+    (item) => item.ticketId !== null && item.status === "Escalated",
+  );
+  assert(candidate, "Geen geclassificeerd demoticket");
+  const assignmentPath = `${detailPath(candidate)}/assignment`;
+  assert.equal((await systemOwner.session.request(assignmentPath)).status, 403);
+  const options = await assignmentCoordinator.ok(assignmentPath);
+  assert(options.owners.some((owner) => owner.id === systemOwner.account.id));
+  const overrideDeadline = new Date(Date.parse(options.deadline) + 30 * 60 * 1000).toISOString();
+  const result = await assignmentCoordinator.post(assignmentPath, {
+    ownerId: systemOwner.account.id,
+    priority: "High",
+    rowVersion: options.rowVersion,
+    overrideDeadline,
+    overrideReason: "Extra tijd voor het onderzoek",
+  });
+  assert.equal(result.status, "UnderInvestigation");
+  assert.equal(Date.parse(result.deadline), Date.parse(overrideDeadline));
+  const assignedRow = (await ok(lead)).items.find((item) => item.id === candidate.id);
+  assert(assignedRow, "Toegewezen ticket ontbreekt in de werkvoorraad");
+  assert.equal(assignedRow.deadline, result.deadline);
+  assert(assignedRow.slaStatus);
+  assert.equal((await queue(systemOwner.session)).status, 403);
+  assert.equal((await systemOwner.session.request(detailPath(candidate))).status, 403);
+  const assignedDetail = await lead.ok(detailPath(candidate));
+  assert.equal(
+    (await systemOwner.session.request(`${detailPath(candidate)}/classification`)).status,
+    403,
+  );
+  assert.equal(assignedDetail.sla.resolution.deadline, result.deadline);
+  assert.equal(assignedDetail.sla.resolution.policyDeadline, options.deadline);
+  assert.equal(assignedDetail.sla.response.status, "Met");
+
+  const reportQuery = "sla-report?from=2026-11-01T00:00:00Z&to=2026-12-01T00:00:00Z";
+  assert.equal((await assignmentCoordinator.request(reportQuery)).status, 403);
+  const report = await teamLeader.session.ok(reportQuery);
+  assert.equal(report.length, 1);
+  assert.equal(report[0].totals.organizationId, north.id);
+  assert.equal(report[0].currentPolicy.version, "demo-v1");
+  assert(report[0].totals.response.started > 0);
+  assert(report[0].totals.resolution.started > 0);
+  assert.equal((await teamLeader.session.request(`${reportQuery}&organizationId=${delta.id}`)).status, 403);
+  console.log("PASS: US-06 toewijzing, US-08 SLA en US-09 klantgebonden rapportage.");
+
 }
 
 // ============================================================
@@ -1698,5 +1807,5 @@ await customer.post("auth/logout");
 assert.equal((await customer.request("auth/me")).status, 401);
 
 console.log(
-  "PASS: Sprint 1 regression tests, US-03A API key management, US-45A SOC process roles, US-48A platform audit integrity, US-04 work queue and US-05 alert and ticket details.",
+  "PASS: Sprint 1 regression tests, US-03A API key management, US-45A SOC process roles, US-48A platform audit integrity, US-04 work queue, US-05 alert and ticket details and US-07 classification.",
 );

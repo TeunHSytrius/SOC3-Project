@@ -459,9 +459,20 @@ dotnet run --project backend/Soc.Api --no-launch-profile -- migrate-shared-tenan
 Het commando werkt de oude schema's eerst bij en kopieert vervolgens
 alle workflowrecords in één transactie. Het behoudt record-ID's en
 relaties, vergelijkt aantallen en registreert de voltooiing pas na een
-geslaagde kopie. SQL Server geeft gekopieerde records nieuwe
-`RowVersion`-waarden. Open de werkvoorraad opnieuw na de overgang.
-Een herhaling na voltooiing slaat de kopie over. Een onverwachte kolom
+geslaagde kopie. De legacy migratie `003_InvestigationSlaHistory` bereidt
+de SLA-kolom in de bronschema's voor. Eerder opgeslagen SLA-resultaten
+worden met het onderzoek gekopieerd. SQL Server geeft gekopieerde records
+nieuwe `RowVersion`-waarden. Open de werkvoorraad opnieuw na de overgang.
+
+Voer hetzelfde commando ook uit bij een database die al gedeelde tabellen
+heeft, vóór je de nieuwe applicatieversie start. Stap
+`002_InvestigationSlaHistory` voegt zo nodig de optionele kolom
+`workflow.Investigations.HistoricalSlaResultJson` toe en registreert dit in
+`workflow.__SocWorkflowMigrations`. De kopie wordt overgeslagen en bestaande
+onderzoeken en SLA-resultaten blijven behouden. Een nieuwe installatie
+maakt de kolom direct aan. Het commando kan veilig opnieuw worden uitgevoerd.
+
+Een onverwachte kolom
 of ongeldige klant- en scopebinding stopt de overgang. Controleer de
 melding en corrigeer de bron voordat je verdergaat.
 

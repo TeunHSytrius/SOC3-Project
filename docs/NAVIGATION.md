@@ -24,7 +24,7 @@ Alle rolgebonden navigatie wordt centraal beheerd in:
 | `getNavigation(user, tenantId, scopeId)`     | Geeft de menu-items voor AppShell terug                        |
 | `canOpenPage(user, page, tenantId, scopeId)` | Controleert of een pagina voor de gebruiker geopend mag worden |
 
-De frontend leest `permissions` uit `GET /api/v1/auth/me`. `allowedPages` gebruikt `managePlatform`, `canReadAudit` en `workQueueScopes`. Het rollabel en `analyzeAlerts` bepalen de navigatie niet. Zonder aanvullende rechten ziet een actieve gebruiker Dashboard en Account.
+De frontend leest `permissions` uit `GET /api/v1/auth/me`. `allowedPages` gebruikt `managePlatform`, `canReadAudit` en `workQueueScopes`. Voor SLA-rapportage gebruikt de frontend de toewijzingen in `scopedRoles`. Het rollabel en `analyzeAlerts` bepalen de navigatie niet. Zonder aanvullende rechten ziet een actieve gebruiker Dashboard en Account.
 
 Een inactieve gebruiker krijgt geen routes. Bij `requiresTwoFactorSetup` blijft voor een actieve gebruiker alleen Account beschikbaar, ook bij gecombineerde rollen. Zie het [2FA-beleid](ROLES.md#1-rolwaarden).
 
@@ -34,18 +34,20 @@ Het dashboardblok Werkvoorraad gebruikt eveneens `canOpenPage(user, 'alerts', te
 
 ## 2. Huidige routes per rol
 
-| Rol                                      | Dashboard `/` | Werkvoorraad `/alerts` | Klanten `/customers` | Gebruikers & rollen `/users` | API-sleutels `/keys` | Auditlog `/audit` | Foutenlog `/errors` | Account `/account` |
-| ---------------------------------------- | :-----------: | :--------------------: | :------------------: | :--------------------------: | :------------------: | :---------------: | :-----------------: | :----------------: |
-| Platformbeheer (`managePlatform`)         |       ✓       |           –            |          ✓           |              ✓               |          ✓           |    apart recht   |          ✓          |         ✓          |
-| Analist                                  |       ✓       |           ✓            |          –           |              –               |          –           |         –         |          –          |         ✓          |
-| Senior analist                           |       ✓       |           ✓            |          –           |              –               |          –           |         –         |          –          |         ✓          |
-| Klant                                    |       ✓       |           –            |          –           |              –               |          –           |         –         |          –          |         ✓          |
-| Accountmanager                           |       ✓       |           –            |          –           |              –               |          –           |         –         |          –          |         ✓          |
-| Ticket Intake Officer                    |       ✓       |           –            |          –           |              –               |          –           |         –         |          –          |         ✓          |
-| Security Coordinator                     |       ✓       |           –            |          –           |              –               |          –           |         –         |          –          |         ✓          |
-| System Owner                             |       ✓       |           –            |          –           |              –               |          –           |         –         |          –          |         ✓          |
-| SOC-teamleider                           |       ✓       |           –            |          –           |              –               |          –           |         –         |          –          |         ✓          |
-| 2FA nog niet ingesteld, indien verplicht |       –       |           –            |          –           |              –               |          –           |         –         |          –          |         ✓          |
+| Rol                                      | Dashboard `/` | Werkvoorraad `/alerts` | Klanten `/customers` | Gebruikers & rollen `/users` | API-sleutels `/keys` | Auditlog `/audit` | Foutenlog `/errors` | SLA-rapportage `/sla` | Account `/account` |
+| ---------------------------------------- | :-----------: | :--------------------: | :------------------: | :--------------------------: | :------------------: | :---------------: | :-----------------: | :-------------------: | :----------------: |
+| Platformbeheer (`managePlatform`)         |       ✓       |           –            |          ✓           |              ✓               |          ✓           |    apart recht   |          ✓          |           –           |         ✓          |
+| Analist                                  |       ✓       |           ✓            |          –           |              –               |          –           |         –         |          –          |           –           |         ✓          |
+| Senior analist                           |       ✓       |           ✓            |          –           |              –               |          –           |         –         |          –          |           –           |         ✓          |
+| Klant                                    |       ✓       |           –            |          –           |              –               |          –           |         –         |          –          |           –           |         ✓          |
+| Accountmanager                           |       ✓       |           –            |          –           |              –               |          –           |         –         |          –          |           –           |         ✓          |
+| Ticket Intake Officer                    |       ✓       |           –            |          –           |              –               |          –           |         –         |          –          |           –           |         ✓          |
+| Security Coordinator                     |       ✓       |           –            |          –           |              –               |          –           |         –         |          –          |           –           |         ✓          |
+| System Owner                             |       ✓       |           –            |          –           |              –               |          –           |         –         |          –          |           –           |         ✓          |
+| SOC-teamleider                           |       ✓       |           –            |          –           |              –               |          –           |         –         |          –          |           ✓           |         ✓          |
+| 2FA nog niet ingesteld, indien verplicht |       –       |           –            |          –           |              –               |          –           |         –         |          –          |           –           |         ✓          |
+
+SLA-rapportage is beschikbaar voor de scopes van de SOC-teamleider. Zonder klantselectie omvat het rapport alle klanten met die toewijzing.
 
 Elke rij toont de rechten van één toewijzing bij de gekozen klant. Toewijzingen tellen samen zonder dubbele links. Platformbeheer opent Klanten, Gebruikers & rollen, API-sleutels en Foutenlog. Auditlog vereist daarnaast `canReadAudit`. Een beheerder met een analisttoewijzing ziet ook Werkvoorraad voor de bijbehorende klant.
 

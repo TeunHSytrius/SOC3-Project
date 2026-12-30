@@ -4,6 +4,7 @@ import type { NavigationItem } from '../components/AppMenu';
 export type NavigationKey =
   | 'dashboard'
   | 'alerts'
+  | 'sla'
   | 'customers'
   | 'users'
   | 'keys'
@@ -14,6 +15,7 @@ export type NavigationKey =
 export const navigationItems: Readonly<Record<NavigationKey, NavigationItem>> = {
   dashboard: { label: 'Dashboard', href: '/' },
   alerts: { label: 'Werkvoorraad', href: '/alerts' },
+  sla: { label: 'SLA-rapportage', href: '/sla' },
   customers: { label: 'Klanten', href: '/customers' },
   users: { label: 'Gebruikers & rollen', href: '/users' },
   keys: { label: 'API-sleutels', href: '/keys' },
@@ -37,6 +39,16 @@ export function allowedPages(user: User, tenantId = '', scopeId = ''): readonly 
   );
   if (tenantId && canViewAlerts) {
     pages.push('alerts');
+  }
+  if (
+    user.scopedRoles?.some(
+      (grant) =>
+        grant.role === 'SOC-teamleider' &&
+        (!tenantId || grant.tenantId === tenantId) &&
+        (!scopeId || grant.scopeId === scopeId),
+    )
+  ) {
+    pages.push('sla');
   }
   if (permissions?.managePlatform === true) {
     pages.push('customers', 'users', 'keys');

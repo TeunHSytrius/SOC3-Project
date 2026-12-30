@@ -1,5 +1,6 @@
 import { Badge, Table } from '../../components/Ui';
 import { fmt } from '../../types/domain';
+import { slaStatusLabel } from '../shared/slaIndicatorData';
 import {
   priorityKind,
   priorityLabel,
@@ -38,7 +39,7 @@ export default function WorkQueueTable({ items, onOpen }: WorkQueueTableProps) {
         <tr key={item.id}>
           <td>
             <button type="button" className="rowlink" onClick={() => onOpen(item)}>
-              {item.title ?? item.number}
+              {item.title ?? item.ticketNumber ?? item.number}
             </button>
             <small>{item.number}</small>
           </td>
@@ -61,7 +62,10 @@ export default function WorkQueueTable({ items, onOpen }: WorkQueueTableProps) {
               <small>via {responsibleLabel(item.responsibleFor)}</small>
             )}
           </td>
-          <td>{item.slaStatus ?? <Missing />}</td>
+          <td>
+            {item.slaStatus ? slaStatusLabel(item.slaStatus) : <Missing />}
+            {item.deadline && <small>{fmt(item.deadline)}</small>}
+          </td>
           <td>{fmt(item.receivedAt)}</td>
         </tr>
       ))}

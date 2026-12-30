@@ -191,6 +191,13 @@ public sealed partial class SocService
                         }
                     });
                 }
+                var triage = sample.Status switch
+                {
+                    AlertStatus.Escalated => TriageOutcomes.Investigate,
+                    AlertStatus.Dismissed => TriageOutcomes.FalsePositive,
+                    AlertStatus.Resolved => TriageOutcomes.ExpectedActivity,
+                    _ => null
+                };
                 tenantDb.Alerts.Add(new Alert
                 {
                     ScopeId = scopeId,
@@ -202,15 +209,17 @@ public sealed partial class SocService
                     Priority = sample.Priority,
                     OwnerId = sample.Owner is { } owner ? owners[owner] : null,
                     CreatedAt = createdAt,
+                    FirstHandledAt = sample.Status == AlertStatus.New ? null : createdAt.AddMinutes(20),
                     Deadline = sample.Priority is null ? null : createdAt.AddMinutes(tenant.ResponseMinutes),
                     CaseId = sample.Ticket ? ticket.Id : null,
-                    Triage = sample.Status switch
-                    {
-                        AlertStatus.Escalated => "Investigate",
-                        AlertStatus.Dismissed => "FalsePositive",
-                        AlertStatus.Resolved => "ExpectedActivity",
-                        _ => null
-                    },
+                    Triage = triage,
+                    // A demo outcome is a complete US-07 classification, so US-06 can assign the ticket.
+                    ClassificationCategory = triage is null ? null : "Other",
+                    ClassificationSeverity = triage is null ? null : "Medium",
+                    ClassificationImpact = triage is null ? null : "Limited",
+                    ClassificationFindings = triage is null ? null : "Demobevindingen.",
+                    ClassificationReason = triage is null ? null : "Democlassificatie.",
+                    ClassifiedAt = triage is null ? null : createdAt.AddMinutes(20),
                     History = history
                 });
             }

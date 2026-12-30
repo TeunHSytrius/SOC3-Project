@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react';
 import { ApiError } from '../../services/api';
+import { loadClassification } from '../../services/classificationService';
 import { loadWorkQueue, loadWorkQueueDetail } from '../../services/workQueueService';
+import type { AlertClassification } from './classification';
 import {
   workQueuePath,
   type WorkQueueDetail,
@@ -73,5 +75,11 @@ export function useWorkQueueDetail(selection: { organizationId: string; alertId:
   return useLoad<WorkQueueDetail>(
     selection ? `detail/${selection.organizationId}/${selection.alertId}` : '',
     () => loadWorkQueueDetail(selection!.organizationId, selection!.alertId),
+  );
+}
+
+export function useClassification(organizationId: string, alertId: string) {
+  return useLoad<AlertClassification>(`classification/${organizationId}/${alertId}`, () =>
+    loadClassification(organizationId, alertId),
   );
 }
