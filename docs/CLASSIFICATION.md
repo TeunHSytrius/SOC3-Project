@@ -30,9 +30,7 @@ Alle velden zijn verplicht. Waarden zijn hoofdlettergevoelig. De lijsten staan i
 
 Ernst is het oordeel van de analist over de dreiging. De prioriteit bepaalt de coordinator in US-06; US-07 wijzigt die niet.
 
-Bestaande klantschema's krijgen de kolommen via de upgrade `004_AlertClassification`. Bestaande waarden blijven behouden. Nummer `003` is gereserveerd voor de observables van US-13.
-
-De gedeelde workflowtabellen van US-46 krijgen de kolommen via `002_AlertClassification` in `workflow.__SocWorkflowMigrations`. Een nieuwe database maakt `workflow.Alerts` direct met deze kolommen aan. Een database die al vóór US-07 naar gedeelde opslag is overgezet, wordt bijgewerkt bij de volgende start van de demo of met `migrate-shared-tenant-storage` (zie [INSTALLATIE.md](INSTALLATIE.md)). De upgrade is idempotent en voegt alleen ontbrekende kolommen toe.
+Bestaande klantschema's krijgen de kolommen vóór de overgang naar gedeelde opslag via `004_AlertClassification`, na `003_InvestigationSlaHistory` van US-08. Bestaande waarden blijven De gedeelde workflowtabellen van US-46 krijgen de kolommen via `003_AlertClassification` in `workflow.__SocWorkflowMigrations`, na `002_InvestigationSlaHistory` van US-08. Elke gedeelde migratie wordt afzonderlijk gecontroleerd en uitgevoerd als die nog ontbreekt. Een database met alleen de SLA-migratie krijgt dus nog steeds de classificatiekolommen. Een nieuwe database maakt `workflow.Alerts` direct met deze kolommen aan en registreert beide migraties. Een bestaande database wordt bijgewerkt bij de volgende start van de demo of met `migrate-shared-tenant-storage` (zie [INSTALLATIE.md](INSTALLATIE.md)). De upgrade controleert de kolomdefinities voordat de migratie wordt geregistreerd en is veilig te herhalen.lommen toe.
 
 ## 3. Overgangen
 

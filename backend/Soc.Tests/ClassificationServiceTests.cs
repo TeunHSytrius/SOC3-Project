@@ -180,7 +180,63 @@ public sealed class ClassificationServiceTests
     }
 
     [SqlServerFact]
-    public async Task SharedStorageFromBeforeClassificationIsUpgraded()
+    public async Task NewSharedStorageHasEveryMigration()
+    {
+        await RunSharedUpgradeAsync(async (platform, factory, _) =>
+        {
+            Assert.Equal(7, await ClassificationColumnCount(platform));
+            Assert.Equal(1, await SlaColumnCount(platform));
+            Assert.Equal(["001_SharedTenantWorkflow", "002_InvestigationSlaHistory", "003_AlertClassification"],
+                await SharedMigrations(platform));
+            Assert.Equal(0, await factory.MigrateSharedStorageAsync(platform));
+            Assert.Equal(3, (await SharedMigrations(platform)).Count);
+        });
+    }
+
+    // Review PR #94: a database that already has the SLA migration of PR #91 still gets the classification fields.
+    [SqlServerFact]
+    public async Task SharedStorageWithSlaHistoryGetsClassification()
+    {
+        await RunSharedUpgradeAsync(async (platform, factory, alertId) =>
+        {
+            await DropClassificationAsync(platform);
+            Assert.Equal(["001_SharedTenantWorkflow", "002_InvestigationSlaHistory"], await SharedMigrations(platform));
+
+            Assert.Equal(0, await factory.MigrateSharedStorageAsync(platform));
+            Assert.Equal(0, await factory.MigrateSharedStorageAsync(platform));
+            Assert.Equal(7, await ClassificationColumnCount(platform));
+            Assert.Equal(1, await SlaColumnCount(platform));
+            Assert.Equal(["001_SharedTenantWorkflow", "002_InvestigationSlaHistory", "003_AlertClassification"],
+                await SharedMigrations(platform));
+            await AssertAlertKeptAsync(platform, factory, alertId);
+        });
+    }
+
+    // Shared storage as US-46 created it: neither the SLA history nor the classification fields exist yet.
+    [SqlServerFact]
+    public async Task SharedStorageWithoutLaterMigrationsGetsBoth()
+    {
+        await RunSharedUpgradeAsync(async (platform, factory, alertId) =>
+        {
+            await DropClassificationAsync(platform);
+            await platform.Database.ExecuteSqlRawAsync(
+                """
+                ALTER TABLE [workflow].[Investigations] DROP COLUMN [HistoricalSlaResultJson];
+                DELETE FROM [workflow].[__SocWorkflowMigrations] WHERE [MigrationId] = N'002_InvestigationSlaHistory';
+                """);
+            Assert.Equal(["001_SharedTenantWorkflow"], await SharedMigrations(platform));
+
+            Assert.Equal(0, await factory.MigrateSharedStorageAsync(platform));
+            Assert.Equal(0, await factory.MigrateSharedStorageAsync(platform));
+            Assert.Equal(7, await ClassificationColumnCount(platform));
+            Assert.Equal(1, await SlaColumnCount(platform));
+            Assert.Equal(["001_SharedTenantWorkflow", "002_InvestigationSlaHistory", "003_AlertClassification"],
+                await SharedMigrations(platform));
+            await AssertAlertKeptAsync(platform, factory, alertId);
+        });
+    }
+
+    private static async Task RunSharedUpgradeAsync(Func<SocDbContext, TenantDbFactory, Guid, Task> test)
     {
         var connection = SqlServerTestDatabase.CreateConnectionString();
         await using var platform = new SocDbContext(
@@ -188,42 +244,55 @@ public sealed class ClassificationServiceTests
         try
         {
             await platform.Database.MigrateAsync();
-            var tenant = new Tenant { Name = "Before US-07" };
+            var tenant = new Tenant { Name = "Upgrade" };
             tenant.SchemaName = $"tenant_{tenant.Id:N}";
             var factory = new TenantDbFactory(connection, useSharedTables: true);
             await factory.ProvisionAsync(tenant);
-            Assert.Equal(7, await ClassificationColumnCount(platform));
-
-            // Shared storage as US-46 created it, before the classification fields existed.
-            await platform.Database.ExecuteSqlRawAsync(
-                """
-                ALTER TABLE [workflow].[Alerts] DROP COLUMN [ClassificationCategory], [ClassificationSeverity],
-                    [ClassificationImpact], [ClassificationFindings], [ClassificationReason], [ClassifiedAt], [ClassifiedById];
-                DELETE FROM [workflow].[__SocWorkflowMigrations] WHERE [MigrationId] = N'002_AlertClassification';
-                """);
-            Assert.Equal(0, await ClassificationColumnCount(platform));
-
-            Assert.Equal(0, await factory.MigrateSharedStorageAsync(platform));
-            Assert.Equal(0, await factory.MigrateSharedStorageAsync(platform));
-            Assert.Equal(7, await ClassificationColumnCount(platform));
-            Assert.Equal(1, await platform.Database.SqlQuery<int>(
-                $"SELECT COUNT(*) AS [Value] FROM [workflow].[__SocWorkflowMigrations] WHERE [MigrationId] = N'002_AlertClassification'")
-                .SingleAsync());
 
             platform.Tenants.Add(tenant);
-            platform.Scopes.Add(new Scope { TenantId = tenant.Id });
+            var scope = new Scope { TenantId = tenant.Id };
+            platform.Scopes.Add(scope);
             await platform.SaveChangesAsync();
-            var scopeId = await platform.Scopes.Where(scope => scope.TenantId == tenant.Id).Select(scope => scope.Id).SingleAsync();
             await using var db = factory.Open(tenant);
-            db.Alerts.Add(new Alert { ScopeId = scopeId, Number = "ALT-1", ClassificationReason = "Bewaard" });
+            var alert = new Alert { ScopeId = scope.Id, Number = "ALT-KEEP", Title = "Bestaande melding" };
+            db.Alerts.Add(alert);
             await db.SaveChangesAsync();
-            Assert.Equal("Bewaard", (await db.Alerts.AsNoTracking().SingleAsync()).ClassificationReason);
+
+            await test(platform, factory, alert.Id);
         }
         finally
         {
             await platform.Database.EnsureDeletedAsync();
         }
     }
+
+    private static Task DropClassificationAsync(SocDbContext platform) => platform.Database.ExecuteSqlRawAsync(
+        """
+        ALTER TABLE [workflow].[Alerts] DROP COLUMN [ClassificationCategory], [ClassificationSeverity],
+            [ClassificationImpact], [ClassificationFindings], [ClassificationReason], [ClassifiedAt], [ClassifiedById];
+        DELETE FROM [workflow].[__SocWorkflowMigrations] WHERE [MigrationId] = N'003_AlertClassification';
+        """);
+
+    // Existing records survive the upgrade and the new columns can be written.
+    private static async Task AssertAlertKeptAsync(SocDbContext platform, TenantDbFactory factory, Guid alertId)
+    {
+        var tenant = await platform.Tenants.AsNoTracking().SingleAsync();
+        await using var db = factory.Open(tenant);
+        var alert = await db.Alerts.SingleAsync(item => item.Id == alertId);
+        Assert.Equal(("ALT-KEEP", "Bestaande melding", null), (alert.Number, alert.Title, alert.ClassificationReason));
+        alert.ClassificationReason = "Bewaard";
+        await db.SaveChangesAsync();
+        db.ChangeTracker.Clear();
+        Assert.Equal("Bewaard", (await db.Alerts.AsNoTracking().SingleAsync()).ClassificationReason);
+    }
+
+    private static async Task<List<string>> SharedMigrations(SocDbContext platform) =>
+        await platform.Database.SqlQuery<string>(
+            $"SELECT [MigrationId] AS [Value] FROM [workflow].[__SocWorkflowMigrations] ORDER BY [MigrationId]").ToListAsync();
+
+    private static Task<int> SlaColumnCount(SocDbContext platform) => platform.Database.SqlQuery<int>(
+        $"SELECT COUNT(*) AS [Value] FROM sys.columns WHERE object_id = OBJECT_ID(N'workflow.Investigations') AND name = N'HistoricalSlaResultJson'")
+        .SingleAsync();
 
     private static Task<int> ClassificationColumnCount(SocDbContext platform) => platform.Database.SqlQuery<int>(
         $"""

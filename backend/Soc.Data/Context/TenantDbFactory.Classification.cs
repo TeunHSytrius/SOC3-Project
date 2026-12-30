@@ -7,30 +7,32 @@ namespace Soc.Data.Context;
 public sealed partial class TenantDbFactory
 {
     internal const string ClassificationMigration = "004_AlertClassification";
-    internal const string SharedClassificationMigration = "002_AlertClassification";
+    internal const string SharedClassificationMigration = "003_AlertClassification";
 
     // Idempotent: a schema created from the current model already has these columns.
     private static Task ApplyClassificationSchemaAsync(TenantDbContext db, string schema) =>
         db.Database.ExecuteSqlRawAsync(ClassificationColumns($"{schema}.[Alerts]"));
 
-    private static async Task UpgradeSharedStorageAsync(SocDbContext platformDb)
-    {
-        await using var transaction = await platformDb.Database.BeginTransactionAsync();
-        await LockSharedStorageAsync(platformDb);
-        await ApplySharedClassificationAsync(platformDb);
-        await transaction.CommitAsync();
-    }
+    // Shared storage created before US-07 lacks the columns. Runs inside the caller's transaction and lock.
+    // The columns are verified before the marker is written, so a wrong existing definition stops the upgrade.
+    private static Task ApplySharedClassificationAsync(SocDbContext platformDb) =>
+        platformDb.Database.ExecuteSqlRawAsync($$"""
+            IF NOT EXISTS (SELECT 1 FROM [workflow].[__SocWorkflowMigrations] WHERE [MigrationId] = N'{{SharedClassificationMigration}}')
+            BEGIN
+            {{ClassificationColumns("[workflow].[Alerts]")}}
+                IF (SELECT COUNT(*) FROM sys.columns c
+                    JOIN (VALUES (N'ClassificationCategory', N'nvarchar', 100), (N'ClassificationSeverity', N'nvarchar', 100),
+                                 (N'ClassificationImpact', N'nvarchar', 100), (N'ClassificationFindings', N'nvarchar', 8000),
+                                 (N'ClassificationReason', N'nvarchar', 4000), (N'ClassifiedAt', N'datetimeoffset', NULL),
+                                 (N'ClassifiedById', N'uniqueidentifier', NULL)) expected(name, type_name, max_length)
+                        ON c.name = expected.name AND TYPE_NAME(c.user_type_id) = expected.type_name
+                        AND (expected.max_length IS NULL OR c.max_length = expected.max_length)
+                    WHERE c.object_id = OBJECT_ID(N'workflow.Alerts', N'U') AND c.is_nullable = 1 AND c.is_computed = 0) <> 7
+                    THROW 51005, 'Invalid shared classification columns.', 1;
 
-    // Shared storage created before US-07 lacks the columns. Runs inside the caller's transaction.
-    private static async Task ApplySharedClassificationAsync(SocDbContext platformDb)
-    {
-        await platformDb.Database.ExecuteSqlRawAsync(ClassificationColumns("[workflow].[Alerts]"));
-        await platformDb.Database.ExecuteSqlInterpolatedAsync(
-            $"""
-            IF NOT EXISTS (SELECT 1 FROM [workflow].[__SocWorkflowMigrations] WHERE [MigrationId] = {SharedClassificationMigration})
-                INSERT INTO [workflow].[__SocWorkflowMigrations] ([MigrationId]) VALUES ({SharedClassificationMigration});
+                INSERT INTO [workflow].[__SocWorkflowMigrations] ([MigrationId]) VALUES (N'{{SharedClassificationMigration}}');
+            END;
             """);
-    }
 
     private static string ClassificationColumns(string alerts) =>
         $"""
