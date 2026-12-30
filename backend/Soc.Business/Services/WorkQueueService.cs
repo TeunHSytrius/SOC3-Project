@@ -165,28 +165,33 @@ public sealed class WorkQueueService(
     public async Task<WorkQueueDetail> Detail(AppUser user, Guid organizationId, Guid alertId)
     {
         var allowed = await AllowedScopes(db, user);
-        Require(allowed.ContainsKey(organizationId), "Melding niet gevonden.", 404);
+        if (!allowed.TryGetValue(organizationId, out var views))
+        {
+            throw new SocException(404, "Melding niet gevonden.");
+        }
 
-        var workspace = (await platform.Workspaces(user))
+        var (tenant, scopes) = (await platform.Workspaces(user))
             .FirstOrDefault(candidate => candidate.Tenant.Id == organizationId);
-        Require(workspace.Tenant is not null, "Melding niet gevonden.", 404);
+        if (tenant is null)
+        {
+            throw new SocException(404, "Melding niet gevonden.");
+        }
 
-        var (tenant, scopes) = workspace;
         await using var tenantDb = factory.Open(tenant);
         var alerts = Visible(tenantDb.Alerts.AsNoTracking(), user.Id,
-                scopes.Where(allowed[tenant.Id].ContainsKey), allowed[tenant.Id])
+                scopes.Where(views.ContainsKey), views)
             .Where(alert => alert.Id == alertId);
 
-        var row = await Project(alerts).SingleOrDefaultAsync();
-        Require(row is not null, "Melding niet gevonden.", 404);
+        var row = await Project(alerts).SingleOrDefaultAsync()
+            ?? throw new SocException(404, "Melding niet gevonden.");
 
-        var view = allowed[organizationId][row!.ScopeId];
-        var indicator = Indicator(row!, tenant!, DateTimeOffset.UtcNow);
-        var item = (await WithOwnerNames([ToItem(row!, tenant!, view, indicator)])).Single();
-        var ticket = await TicketDetail(tenantDb, row!, view == WorkQueueView.AssignedTickets);
+        var view = views[row.ScopeId];
+        var indicator = Indicator(row, tenant, DateTimeOffset.UtcNow);
+        var item = (await WithOwnerNames([ToItem(row, tenant, view, indicator)])).Single();
+        var ticket = await TicketDetail(tenantDb, row, view == WorkQueueView.AssignedTickets);
         if (view == WorkQueueView.AssignedTickets)
         {
-            await AuditDetail(user, tenant!, tenantDb, item, alertId);
+            await AuditDetail(user, tenant, tenantDb, item, alertId);
             return new WorkQueueDetail { Item = item, Ticket = ticket, Sla = indicator, Restricted = true };
         }
 
@@ -218,7 +223,7 @@ public sealed class WorkQueueService(
         var truncated = original is not null && original.Length > AlertDetailLimits.MaxOriginalLength;
         var ocsf = OcsfFields.Extract(extra.NormalizedPayload);
 
-        await AuditDetail(user, tenant!, tenantDb, item, alertId);
+        await AuditDetail(user, tenant, tenantDb, item, alertId);
 
         return new WorkQueueDetail
         {
