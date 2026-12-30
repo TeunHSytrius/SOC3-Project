@@ -179,6 +179,38 @@ public sealed class ClassificationServiceTests
         });
     }
 
+    // Review PR #94: the System Owner who owns the ticket after assignment (US-06) gets no classification data.
+    [SqlServerFact]
+    public async Task SystemOwnerCannotReadTheClassificationOfAnOwnTicket()
+    {
+        await RunAsync(async fixture =>
+        {
+            var atlas = await fixture.CreateTenant("Atlas");
+            var analyst = await fixture.CreateUser(SocRoles.Analist, atlas);
+            var owner = await fixture.CreateUser(SocRoles.SystemOwner, atlas);
+            var alert = await fixture.Intake(atlas, analyst);
+            var classified = await fixture.Service.Classify(analyst, atlas.Tenant.Id, alert.Id, Request(alert.RowVersion));
+
+            await using (var db = fixture.Factory.Open(atlas.Tenant))
+            {
+                var ticket = await db.Cases.SingleAsync(item => item.Id == classified.TicketId);
+                ticket.OwnerId = owner.Id;
+                await db.SaveChangesAsync();
+            }
+
+            // The System Owner does see the ticket in the restricted work queue, but not the classification.
+            await RejectAsync(403, () => fixture.Service.Get(owner, atlas.Tenant.Id, alert.Id));
+            await RejectAsync(403, () => fixture.Service.Classify(owner, atlas.Tenant.Id, alert.Id,
+                Request(Convert.FromBase64String(classified.AlertRowVersion))));
+
+            await using var check = fixture.Factory.Open(atlas.Tenant);
+            Assert.False(await check.Audit.AnyAsync(entry =>
+                entry.Actor == owner.Id.ToString() && entry.Action == ClassificationService.ReadAuditAction));
+            var stored = await check.Alerts.AsNoTracking().SingleAsync(item => item.Id == alert.Id);
+            Assert.Equal(classified.Reason, stored.ClassificationReason);
+        });
+    }
+
     [SqlServerFact]
     public async Task NewSharedStorageHasEveryMigration()
     {

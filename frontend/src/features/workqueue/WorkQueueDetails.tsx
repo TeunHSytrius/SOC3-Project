@@ -2,7 +2,7 @@ import { Badge, Button, PageHeader, Panel } from '../../components/Ui';
 import { fmt } from '../../types/domain';
 import AlertTimeline from './AlertTimeline';
 import ClassificationPanel from './ClassificationPanel';
-import { optionLabel, outcomes } from './classification';
+import { optionLabel, outcomes, showsClassification } from './classification';
 import { SlaIndicator } from '../shared/SlaIndicator';
 import TicketAssignmentForm from './TicketAssignmentForm';
 import {
@@ -193,8 +193,7 @@ export default function WorkQueueDetails({
         </Panel>
       )}
       {detail.ticket && <TicketPanel ticket={detail.ticket} />}
-      {/* Classification starts after the intake linked a ticket (US-37, US-07-AC01). */}
-      {detail.ticket && (
+      {showsClassification(detail) && (
         <ClassificationPanel
           organizationId={item.organizationId}
           alertId={item.id}

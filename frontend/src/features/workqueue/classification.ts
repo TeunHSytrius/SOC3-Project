@@ -71,6 +71,12 @@ export function classificationPath(organizationId: string, alertId: string): str
   return `workqueue/${encodeURIComponent(organizationId)}/${encodeURIComponent(alertId)}/classification`;
 }
 
+// Classification starts after the intake linked a ticket (US-37, US-07-AC01). The restricted detail
+// of a System Owner (US-06) never shows the analyst's findings and reasons; the API refuses them too.
+export function showsClassification(detail: { restricted?: boolean; ticket: unknown }): boolean {
+  return !detail.restricted && detail.ticket != null;
+}
+
 // Unknown values are shown as stored rather than hidden.
 export function optionLabel(options: readonly Option[], value: string | null): string | null {
   return value ? (options.find((option) => option.id === value)?.name ?? value) : null;

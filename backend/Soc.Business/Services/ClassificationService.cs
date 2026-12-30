@@ -129,8 +129,10 @@ public sealed class ClassificationService(
         Guid organizationId,
         Guid alertId)
     {
+        // The restricted work queue of a System Owner (US-06) covers ticket and SLA data only, not the
+        // analyst's findings and reasons. Only the full analyst and scope views may read the classification.
         var view = WorkQueueService.ViewFor(user.Role);
-        Require(view != WorkQueueView.None);
+        Require(view is WorkQueueView.Own or WorkQueueView.Scope);
 
         var workspace = (await platform.Workspaces(user))
             .FirstOrDefault(candidate => candidate.Tenant.Id == organizationId);

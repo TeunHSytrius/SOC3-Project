@@ -8,6 +8,7 @@ import {
   optionLabel,
   outcomes,
   severities,
+  showsClassification,
   toDraft,
   type AlertClassification,
   type ClassificationDraft,
@@ -66,6 +67,14 @@ describe('US-07 classificatie', () => {
     assert.equal(optionLabel(outcomes, 'Oud'), 'Oud');
     assert.equal(optionLabel(outcomes, null), null);
     assert.equal(optionLabel(outcomes, 'Investigate'), 'Nader onderzoek');
+  });
+
+  it('toont het classificatiepaneel niet in de beperkte weergave van een System Owner', () => {
+    const ticket = { id: 't1' };
+    assert.equal(showsClassification({ restricted: false, ticket }), true);
+    assert.equal(showsClassification({ ticket }), true);
+    assert.equal(showsClassification({ restricted: true, ticket }), false);
+    assert.equal(showsClassification({ restricted: false, ticket: null }), false);
   });
 
   it('codeert klant en melding in het pad', () => {

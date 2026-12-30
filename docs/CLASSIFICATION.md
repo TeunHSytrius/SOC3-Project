@@ -44,13 +44,16 @@ Zolang de melding niet is doorgezet, kan de analist de classificatie aanpassen. 
 
 ## 4. Rechten
 
-| Situatie                                              | Resultaat                        |
-| ----------------------------------------------------- | -------------------------------- |
-| Toegewezen `Analist` of `Senior analist`, na intake   | Classificeren en doorzetten      |
-| Senior analist die niet is toegewezen                 | Lezen; classificeren geeft `403` |
-| Coordinator of teamleider binnen de scope             | Lezen; classificeren geeft `403` |
-| Niet-toegewezen analist, andere klant of andere scope | `404`                            |
-| Nog niet door de intake doorgezet, of al doorgezet    | `409`                            |
+| Situatie                                              | Resultaat                          |
+| ----------------------------------------------------- | ---------------------------------- |
+| Toegewezen `Analist` of `Senior analist`, na intake   | Classificeren en doorzetten        |
+| Senior analist die niet is toegewezen                 | Lezen; classificeren geeft `403`   |
+| Coordinator of teamleider binnen de scope             | Lezen; classificeren geeft `403`   |
+| System Owner, ook als eigenaar van het ticket (US-06) | Lezen en classificeren geven `403` |
+| Niet-toegewezen analist, andere klant of andere scope | `404`                              |
+| Nog niet door de intake doorgezet, of al doorgezet    | `409`                              |
+
+De System Owner ziet in de beperkte werkvoorraad van US-06 alleen ticket- en SLA-gegevens. Bevindingen en toelichting van de analist horen daar niet bij; de detailweergave toont het classificatiepaneel dan ook niet.
 
 Toegewezen betekent dat de gebruiker eigenaar is van de alert én het ticket. Na het doorzetten leidt de coordinator het ticket en verliest een analist de toegang, volgens [WORKQUEUE.md](WORKQUEUE.md) §3.
 
