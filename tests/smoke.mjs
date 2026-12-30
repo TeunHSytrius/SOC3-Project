@@ -1683,6 +1683,11 @@ console.log("PASS: US-48A platform audit integrity.");
   assert.equal(assignedDetail.classification, null);
   assert.equal(assignedDetail.restricted, true);
   assert.deepEqual(assignedDetail.history, []);
+  // US-07: de beperkte weergave geeft geen toegang tot bevindingen en toelichting van de analist.
+  assert.equal(
+    (await systemOwner.session.request(`${detailPath(candidate)}/classification`)).status,
+    403,
+  );
   assert.equal(assignedDetail.sla.resolution.deadline, result.deadline);
   assert.equal(assignedDetail.sla.resolution.policyDeadline, options.deadline);
   assert.equal(assignedDetail.sla.response.status, "Met");

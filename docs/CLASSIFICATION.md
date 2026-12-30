@@ -6,10 +6,10 @@ Dit document beschrijft hoe een toegewezen analist een melding beoordeelt en een
 
 | Bron                | Regel                                                                                                                                                 |
 | ------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
-| FO §4.1, TO §4.2    | Vier uitkomsten: false positive, verwacht gedrag, nader onderzoek en bevestigd incident.                                                              |
+| FO §4.1             | Vier uitkomsten: false positive, verwacht gedrag, nader onderzoek en bevestigd incident.                                                              |
 | FO AC-04            | De uitkomst wordt niet opgeslagen zonder toelichting.                                                                                                 |
 | US-46B-datacontract | Classificeren gebeurt in `PendingReview` of `UnderReview`. Vanuit beoordeling kan een alert naar `Escalated`.                                         |
-| US-37               | Na de intake staat de melding op `PendingReview`, met de analist als eigenaar van de melding en van een open ticket. Classificatie begint pas daarna. |
+| US-37, TO 1.5 §4.2  | Na de intake staat de melding op `PendingReview`, met de analist als eigenaar van de melding en van een open ticket. Classificatie begint pas daarna. |
 
 Niet in scope: een onderzoek aanmaken (US-10), prioriteren en toewijzen (US-06) en afsluiten (US-38).
 
@@ -77,11 +77,11 @@ De classificatie, de tickethistorie en de klantaudit worden samen opgeslagen. Au
 
 ## 6. Open punten
 
-1. **Ruis afsluiten.** TO §4.2 sluit een melding bij `FalsePositive` of `ExpectedActivity`. US-07-AC04 vereist eerst bevestiging van die route. Tot die tijd blijft de melding open en is dit onderdeel van T04 geblokkeerd.
-2. **Waarden.** De lijsten voor categorie, ernst en impact moeten door het team of de opdrachtgever worden bevestigd.
+1. **Ruis afsluiten.** US-07-AC04 vereist een bevestigde afsluitroute voor `FalsePositive` en `ExpectedActivity`. Tot die bevestiging blijft de melding open en is dit onderdeel van T04 geblokkeerd.
+2. **Waarden.** De lijsten voor categorie, ernst en impact zijn een voorstel en moeten door het team of de opdrachtgever worden bevestigd. Tot dan is T02 geslaagd met voorlopige waarden.
 3. **Senior analist.** Bevestigen of een senior ook zonder toewijzing mag classificeren.
 4. **Nader onderzoek.** US-06 accepteert `Investigate` en `ConfirmedIncident` voor toewijzing. US-07 zet alleen `ConfirmedIncident` door, omdat US-10 het onderzoek start. Het team bevestigt of een coordinator ook een ticket met `Investigate` mag toewijzen dat niet is doorgezet.
 5. **Eerste behandeling.** Classificeren vult `FirstHandledAt` als die nog leeg is. TO §12.3 laat nog open wat als eerste behandeling geldt; het team bevestigt deze keuze.
 6. **Rechten US-45.** Zodra `RolePolicy` op `develop` staat, vervangt die de rolcontrole in `ClassificationService`.
 7. **Workflowcontract US-37.** US-37 staat nog niet op `develop`. De controles op status, eigenaar en ontvanger staan daarom in `ClassificationService` en volgen hetzelfde contract. De SQL-tests leggen de toestand na de intake vast met een fixture. Na de merge van US-37 gebruiken service en tests het gedeelde `WorkflowTransitionService` en de echte intake.
-8. **Statusnamen.** Het TO noemt `New`, `InProgress`, `LinkedToCase` en `Closed`; de code volgt het datacontract van US-46B.
+8. **Technisch ontwerp.** TO 1.5 beschrijft US-07 nog niet: routes (§7.1), API-contract, velden (§6.1), auditacties (§8.4), upgrades (§10.2) en verificatie (§11) ontbreken. TO 1.5 §6 beschrijft nog schema's per klant; sinds US-46 (#93) gebruikt `develop` gedeelde tabellen met `TenantId`, en US-07 volgt `develop`. Dit document levert de input voor die TO-update.
