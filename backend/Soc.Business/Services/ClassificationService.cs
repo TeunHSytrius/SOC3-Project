@@ -68,6 +68,7 @@ public sealed class ClassificationService(
             LogTenant(tenantDb, alert.ScopeId, user.Id.ToString(), ClassifyAuditAction, alertId.ToString(), "Alert", alert.Id);
 
             await Save(tenantDb);
+            await platform.Log(user, ClassifyAuditAction, tenant.Id, alertId.ToString());
 
             return await ToDto(user, tenant, alert, analyst);
         }
@@ -110,6 +111,7 @@ public sealed class ClassificationService(
             LogTenant(tenantDb, ticket.ScopeId, user.Id.ToString(), HandoverAuditAction, ticket.Id.ToString(), "Ticket", ticket.Id);
 
             await Save(tenantDb);
+            await platform.Log(user, HandoverAuditAction, tenant.Id, ticket.Id.ToString());
         }
     }
 

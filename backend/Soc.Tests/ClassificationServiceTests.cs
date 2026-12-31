@@ -117,6 +117,13 @@ public sealed class ClassificationServiceTests
                 (audit.ActorType, audit.Result, audit.ObjectType, audit.ObjectId, audit.CreatedAt.Offset));
             Assert.Equal((atlas.ScopeId, analyst.Id.ToString(), alert.Id.ToString()),
                 (audit.ScopeId, audit.Actor, audit.Target));
+
+            var platformAudit = await fixture.Platform.Audit.AsNoTracking()
+                .SingleAsync(entry => entry.Action == ClassificationService.ClassifyAuditAction &&
+                    entry.Result == "Succeeded");
+            Assert.Equal((atlas.Tenant.Id, alert.Id.ToString()), (platformAudit.TenantId, platformAudit.Target));
+            Assert.Equal(1, await fixture.Platform.Audit.AsNoTracking().CountAsync(entry =>
+                entry.Action == ClassificationService.ClassifyAuditAction && entry.Result == "Succeeded"));
         });
     }
 
@@ -177,6 +184,14 @@ public sealed class ClassificationServiceTests
             Assert.True(await db.CaseEvents.AnyAsync(entry => entry.Kind == "Handover" &&
                 entry.Actor == analyst.Name && entry.Text.Contains("Graag prioriteren.")));
             Assert.Equal(1, await db.Audit.CountAsync(entry => entry.Action == ClassificationService.HandoverAuditAction));
+
+            var platformAudit = await fixture.Platform.Audit.AsNoTracking()
+                .SingleAsync(entry => entry.Action == ClassificationService.HandoverAuditAction &&
+                    entry.Result == "Succeeded");
+            Assert.Equal((atlas.Tenant.Id, stored.CaseId!.Value.ToString()),
+                (platformAudit.TenantId, platformAudit.Target));
+            Assert.Equal(1, await fixture.Platform.Audit.AsNoTracking().CountAsync(entry =>
+                entry.Action == ClassificationService.HandoverAuditAction && entry.Result == "Succeeded"));
 
             var readOnly = await fixture.Service.Get(coordinator, atlas.Tenant.Id, alert.Id);
             Assert.False(readOnly.CanClassify);
