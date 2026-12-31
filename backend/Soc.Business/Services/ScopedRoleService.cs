@@ -37,6 +37,7 @@ public sealed class ScopedRoleService(
             "Een klantrol mag aan maximaal één klant gekoppeld zijn.", 400);
 
         await using var transaction = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable);
+        await PlatformAccessGuard.LockAndCheckAsync(db, actor.Id);
         var account = await users.FindByIdAsync(userId.ToString());
         Require(account is { IsActive: true, DeletedAt: null }, "Gebruiker niet gevonden.", 404);
         var scopeIds = grants.Select(grant => grant.ScopeId).Distinct().ToArray();
@@ -78,8 +79,11 @@ public sealed class ScopedRoleService(
         Require(input.ManagePlatform.HasValue && input.CanReadAudit.HasValue &&
             (input.ManagePlatform.Value || !input.CanReadAudit.Value), "Ongeldige platformrechten.", 400);
         await using var transaction = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable);
+        var canAudit = await PlatformAccessGuard.LockAndCheckAsync(db, actor.Id);
         var account = await users.FindByIdAsync(userId.ToString());
         Require(account is { IsActive: true, DeletedAt: null }, "Gebruiker niet gevonden.", 404);
+        await PlatformAccessGuard.ProtectAsync(db, account!, canAudit,
+            input.ManagePlatform == false, input.CanReadAudit == true);
         var current = account!.PlatformRole;
         if (input.ManagePlatform == true)
         {

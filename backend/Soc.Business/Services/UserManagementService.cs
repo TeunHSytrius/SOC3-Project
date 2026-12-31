@@ -70,6 +70,7 @@ public sealed class UserManagementService(
 
         await using var transaction = await db.Database.BeginTransactionAsync();
 
+        await PlatformAccessGuard.LockAndCheckAsync(db, currentUser.Id);
         var result = await users.CreateAsync(
             account,
             RequiredPassword(input.Password));
@@ -104,6 +105,8 @@ public sealed class UserManagementService(
             "Eigen rechten wijzigen is niet toegestaan.",
             400);
 
+        await using var transaction = await db.Database.BeginTransactionAsync();
+        var canAudit = await PlatformAccessGuard.LockAndCheckAsync(db, currentUser.Id);
         var account = await users.FindByIdAsync(id.ToString())
             ?? throw new SocException(404, "Gebruiker niet gevonden.");
 
@@ -112,7 +115,8 @@ public sealed class UserManagementService(
             "Gebruiker is verwijderd.",
             404);
 
-        await using var transaction = await db.Database.BeginTransactionAsync();
+        var role = Required(input.Role, 30);
+        await PlatformAccessGuard.ProtectAsync(db, account, canAudit, role != account.Role && role != SocRoles.Beheerder);
 
         var tenantIds = await db.Assignments
             .Where(assignment => assignment.UserId == id)
@@ -123,7 +127,7 @@ public sealed class UserManagementService(
 
         await platform.SetGrants(
             account,
-            Required(input.Role, 30),
+            role,
             input.OrganizationIds ?? []);
 
         var securityStampResult = await users.UpdateSecurityStampAsync(account);
@@ -155,6 +159,7 @@ public sealed class UserManagementService(
 
         await using var transaction = await db.Database.BeginTransactionAsync();
 
+        var canAudit = await PlatformAccessGuard.LockAndCheckAsync(db, actor.Id);
         var user = await users.FindByIdAsync(id.ToString())
             ?? throw new SocException(404, "Gebruiker niet gevonden.");
 
@@ -168,6 +173,7 @@ public sealed class UserManagementService(
             .Select(assignment => assignment.TenantId)
             .ToListAsync();
 
+        await PlatformAccessGuard.ProtectAsync(db, user, canAudit, removingAccess: true);
         user.IsActive = false;
         user.DeletedAt = DateTimeOffset.UtcNow;
         if (user.PlatformRole is not null)
@@ -247,6 +253,7 @@ public sealed class UserManagementService(
 
         await using var transaction = await db.Database.BeginTransactionAsync();
 
+        var canAudit = await PlatformAccessGuard.LockAndCheckAsync(db, actor.Id);
         var user = await users.FindByIdAsync(id.ToString())
             ?? throw new SocException(404, "Gebruiker niet gevonden.");
 
@@ -255,6 +262,8 @@ public sealed class UserManagementService(
             "Gebruiker is verwijderd.",
             404);
 
+        await PlatformAccessGuard.ProtectAsync(db, user, canAudit,
+            !input.IsActive!.Value || (role != user.Role && role != SocRoles.Beheerder));
         var duplicate = await users.FindByEmailAsync(email);
 
         Require(

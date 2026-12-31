@@ -1555,19 +1555,19 @@ console.log(
     return client;
   };
 
-  // Alleen analistrollen geven toegang tot de werkvoorraad.
   for (const role of ["Security Coordinator", "SOC-teamleider"]) {
     const client = await processUser(role, [north.id, delta.id]);
-    assert.equal((await queue(client)).status, 403, `${role}: lijst`);
-    assert.equal(
-      (await client.request(detailPath(all.items[0]))).status,
-      403,
-      `${role}: detail`,
-    );
+    const expected = all.items.filter((item) => [north.id, delta.id].includes(item.organizationId));
+    const actual = await ok(client, "?pageSize=100");
+    assert.equal(actual.totalCount, expected.length);
+    assert.deepEqual(actual.items.map((item) => item.id), expected.map((item) => item.id));
+    assert.equal((await client.request(detailPath(expected[0]))).status, 200);
+    const foreign = all.items.find((item) => ![north.id, delta.id].includes(item.organizationId));
+    assert(foreign);
+    assert.equal((await client.request(detailPath(foreign))).status, 404);
   }
 
-  // Other process roles also have no work queue access.
-  for (const role of ["Ticket Intake Officer", "System Owner"]) {
+  for (const role of ["Ticket Intake Officer"]) {
     const client = await processUser(role, [north.id]);
     assert.equal((await queue(client)).status, 403, `${role}: lijst`);
     assert.equal(
@@ -1706,7 +1706,13 @@ console.log(
 
   // T01: vóór intake, verkeerde rol, andermans melding en klant worden geweigerd.
   assert.equal((await classify(analyst, ownAlert)).status, 409, "Vóór intake");
-  assert.equal((await classify(processRoleAccounts[1].session, ownAlert)).status, 403);
+  const coordinator = processRoleAccounts[1].session;
+  const localAlert = leadQueue.items[0];
+  const outside = all.items.find((item) => item.organizationId !== north.id);
+  assert(outside);
+  assert.equal((await coordinator.ok(classificationPath(localAlert))).canClassify, false);
+  assert.equal((await classify(coordinator, localAlert)).status, 403);
+  assert.equal((await classify(coordinator, outside)).status, 404);
   assert.equal((await classify(customer, ownAlert)).status, 403);
   const otherAlert = all.items.find(
     (item) => item.ownerId !== analystMe.id && item.ticketId === null,
@@ -1758,9 +1764,23 @@ console.log(
   assert(assignedRow, "Toegewezen ticket ontbreekt in de werkvoorraad");
   assert.equal(assignedRow.deadline, result.deadline);
   assert(assignedRow.slaStatus);
-  assert.equal((await queue(systemOwner.session)).status, 403);
-  assert.equal((await systemOwner.session.request(detailPath(candidate))).status, 403);
-  const assignedDetail = await lead.ok(detailPath(candidate));
+  const ownerQueue = await ok(systemOwner.session);
+  // A ticket can group multiple alerts. Compare every visible row with that ticket.
+  const assignedAlerts = leadQueue.items.filter((item) => item.ticketId === candidate.ticketId);
+  assert.equal(ownerQueue.totalCount, assignedAlerts.length);
+  assert.deepEqual(ownerQueue.items.map((item) => item.id), assignedAlerts.map((item) => item.id));
+  for (const item of ownerQueue.items) {
+    assert.equal(item.ticketOwnerId, systemOwner.account.id);
+    assert.equal(item.source, null);
+    assert.equal(item.title, null);
+  }
+  const assignedDetail = await systemOwner.session.ok(detailPath(candidate));
+  assert.equal(assignedDetail.original, null);
+  assert.equal(assignedDetail.description, null);
+  assert.equal(assignedDetail.classification, null);
+  assert.equal(assignedDetail.restricted, true);
+  assert.deepEqual(assignedDetail.history, []);
+  // US-07: de beperkte weergave geeft geen toegang tot bevindingen en toelichting van de analist.
   assert.equal(
     (await systemOwner.session.request(`${detailPath(candidate)}/classification`)).status,
     403,

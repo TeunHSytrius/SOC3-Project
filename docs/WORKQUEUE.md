@@ -55,9 +55,9 @@ Ontbrekende waarden blijven `null` en worden nooit ingevuld; een lege titel of b
 
 ### 1.2 Detail: `GET /api/v1/workqueue/{organizationId}/{alertId}`
 
-Geeft één record met dezelfde velden als de lijst (`item`), plus `description`, `classification` (`Alert.Triage`), `occurredAt`, `firstHandledAt` en `history` (oud naar nieuw: `at`, `actor`, `text`, `origin`).
+Voor een volledig detail geeft de API één record met dezelfde velden als de lijst (`item`), plus `description`, `classification` (`Alert.Triage`), `occurredAt`, `firstHandledAt` en `history` (oud naar nieuw: `at`, `actor`, `text`, `origin`).
 
-US-05 voegt toe:
+Bij `restricted: true` gelden de beperkingen voor `AssignedTickets` in paragraaf 3. US-05 voegt aan het volledige detail de volgende velden toe.
 
 - `original` en `originalTruncated`: de payload zoals ontvangen (`Alert.RawPayload`), als tekst en maximaal 64 KB.
 - `ocsfFields` (`path`, `value`): de aanwezige velden uit een vaste lijst in `NormalizedPayload`. `null` betekent: nog niet genormaliseerd of geen geldige JSON.
@@ -101,17 +101,18 @@ De verdeling volgt het datacontract van US-46B en TO §5.4 (Werkvoorraad).
 
 | Rol | Werkvoorraad |
 | --- | --- |
-| `Analist` (Security Analyst) | Alleen werk waarvoor je **nu** de leidende verantwoordelijke bent (§2): dezelfde persoon die als `ownerName` wordt getoond. Toegang en weergave volgen één regel (`Responsible()`). |
-| `Senior analist` | Alle alerts in de toegewezen tenants en scopes. |
-| `Beheerder`, `Klant`, `Accountmanager`, `Ticket Intake Officer`, `Security Coordinator`, `System Owner`, `SOC-teamleider` | Geen toegang (`403`). |
+| `Analist` (Security Analyst) | `Own` voor werk waarvoor je **nu** de leidende verantwoordelijke bent (§2): dezelfde persoon die als `ownerName` wordt getoond. Toegang en weergave volgen één regel (`Responsible()`). |
+| `Senior analist`, `Security Coordinator`, `SOC-teamleider` | `Scope` voor alle alerts in de toegewezen tenants en scopes. |
+| `System Owner` | `AssignedTickets` voor eigen toegewezen tickets. Lijst en detail verbergen titel, bron en onderzoeksstatus. Het beperkte detail bevat ticket- en SLA-gegevens zonder vrije tekst, classificatie, originele melding of historie. |
+| `Beheerder`, `Klant`, `Accountmanager`, `Ticket Intake Officer` | `None`. Geen toegang (`403`). |
 
-`WorkQueueService` kiest per combinatie van `TenantId` en `ScopeId` de ruimste weergave. Bij beide analistrollen in dezelfde scope geldt de seniorweergave. In een andere scope met alleen `Analist` blijft de toegang beperkt tot eigen werk. Platformbeheer en auditinzage voegen geen werkvoorraadrechten toe.
+`WorkQueueService` combineert per `TenantId` en `ScopeId` de geldige rechten. `WorkQueueService.ViewFor` verwijst naar de centrale matrix. Bij `Own` plus `AssignedTickets` beslist de backend per object. Als een collega het onderzoek leidt, ziet de ticketeigenaar alleen het beperkte ticket. Leidt de analist het werk zelf, dan is het volledige detail beschikbaar. Bij beide analistrollen in dezelfde scope geldt de seniorweergave. In een andere scope met alleen `Analist` blijft de toegang beperkt tot eigen werk. Platformbeheer en auditinzage voegen geen werkvoorraadrechten toe.
 
 Zonder enige werkvoorraadtoewijzing geven lijst en detail `403`. Met toegang elders geeft een niet-toegestane klant als lijstfilter `403` en een niet-zichtbaar detail `404`.
 
-- **Overdracht:** voor `Analist` zonder seniorrecht in die scope volgt de toegang alleen de huidige leidende toewijzing. Wordt een alert aan een ticket gekoppeld, het ticket overgedragen of een onderzoeksverantwoordelijke aangewezen, dan verliest de vorige verantwoordelijke de toegang, ook tot het detail. Een ticketeigenaar ziet het werk dus niet meer zolang een onderzoek een eigenaar heeft. Zie TO §5.4 en §8.2.
+- **Overdracht:** voor een gebruiker met alleen `Own` in die scope volgt de toegang alleen de huidige leidende toewijzing. Bij overdracht aan een andere verantwoordelijke verliest de vorige verantwoordelijke de toegang, ook tot het detail. Een ticketeigenaar ziet het werk dus niet meer zolang een onderzoek een eigenaar heeft. Zie TO §5.4 en §8.2.
 - **Klant en scope:** `TenantDbContext` filtert `workflow.Alerts`, `workflow.Cases` en `workflow.Investigations` op `TenantId`. `WorkQueueService.Visible` beperkt de alerts verder tot toegestane `ScopeId`-waarden en past daar de eigenaarscontrole toe.
-- **Alleen-lezen:** er is geen vrije zelftoewijzing en geen automatische FIFO-toewijzing.
+- **Toewijzing:** de lijst en het detail zijn leesacties. De [tickettoewijzing](TICKET-ASSIGNMENT.md) gebruikt een afzonderlijke controle voor de Security Coordinator. Er is geen vrije zelftoewijzing of automatische FIFO-toewijzing.
 
 ## 4. Paginering
 
@@ -149,7 +150,7 @@ Voorbeeld van een target: `status=open;priority=*;sort=oldest;page=1;results=8`.
 | `features/workqueue/WorkQueueDetails.tsx`, `AlertTimeline.tsx` | Detailweergave en statusgeschiedenis (US-05A); ticket, originele gegevens en OCSF-velden (US-05) |
 | `features/workqueue/WorkQueueDashboard.tsx` | De 5 eerstvolgende openstaande records (FIFO) op het dashboard |
 
-Het klantfilter is de klantkeuze in de kop van de app (`state.org`). De selectie in de app bevat klant én alert-ID, zodat een detail ook na vernieuwen of buiten de huidige pagina opent.
+Bij Alle klanten vervalt het klantfilter. De API combineert alleen toegestane scopes. Het klantfilter is de klantkeuze in de kop van de app (`state.org`). De selectie in de app bevat klant én alert-ID, zodat een detail ook na vernieuwen of buiten de huidige pagina opent.
 
 ## 7. Bewuste keuzes in de filters
 
@@ -193,6 +194,6 @@ Frontend: `tests/workQueue.test.ts`, `tests/alertDetails.test.ts` (gemigreerd ui
 | --- | --- | --- |
 | US-04-T01 | `MissingValues_AreNotInvented_AndOwnerNameIsResolved` en de overige lijsttests; smoke "US-04 Werkvoorraad" | Geslaagd voor klant, titel, bron, status, prioriteit en verantwoordelijke. De [SLA-berekening](SLA-CALCULATION.md) volgt US-08. |
 | US-04-T02 | Filtertests in `WorkQueueTests`; smoke | Geslaagd |
-| US-04-T03 | `RightsMatrix_ListAndDetailMatchDirectQuery_ForEveryRoleOverTwoCustomers`, `Transfer_FormerResponsiblesLoseAccess…`, `ScopesWithinOneCustomer…`; smoke (procesrollen) | Alleen Analist en Senior analist hebben werkvoorraadtoegang; overige rollen krijgen `403`. |
+| US-04-T03 | `RightsMatrix_ListAndDetailMatchDirectQuery_ForEveryRoleOverTwoCustomers`, `Transfer_FormerResponsiblesLoseAccess…`, `ScopesWithinOneCustomer…`; smoke (procesrollen) | Zichtbaarheid volgt de negen rollen in de matrix van paragraaf 3. |
 | US-04-T04 | Sorteer- en pagineringstests; smoke | Geslaagd |
 | US-04-T05 | Playwright: trage, lege en falende response, detailroute en terug, ongeldige periode | Geslaagd (verse en bestaande database) |

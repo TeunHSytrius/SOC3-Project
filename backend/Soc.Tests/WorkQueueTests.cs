@@ -20,17 +20,18 @@ public sealed class WorkQueueTests
     [Theory]
     [InlineData(SocRoles.Analist, WorkQueueView.Own)]
     [InlineData(SocRoles.SeniorAnalist, WorkQueueView.Scope)]
-    [InlineData(SocRoles.SecurityCoordinator, WorkQueueView.None)]
-    [InlineData(SocRoles.SocTeamleider, WorkQueueView.None)]
+    [InlineData(SocRoles.SecurityCoordinator, WorkQueueView.Scope)]
+    [InlineData(SocRoles.SocTeamleider, WorkQueueView.Scope)]
     [InlineData(SocRoles.Beheerder, WorkQueueView.None)]
     [InlineData(SocRoles.Klant, WorkQueueView.None)]
     [InlineData(SocRoles.Accountmanager, WorkQueueView.None)]
     [InlineData(SocRoles.TicketIntakeOfficer, WorkQueueView.None)]
-    [InlineData(SocRoles.SystemOwner, WorkQueueView.None)]
+    [InlineData(SocRoles.SystemOwner, WorkQueueView.AssignedTickets)]
     [InlineData("Onbekend", WorkQueueView.None)]
     public void ViewFor_MapsEveryRole(string role, WorkQueueView expected)
     {
         Assert.Equal(expected, RolePolicy.WorkQueueViewFor(role));
+        Assert.Equal(expected, WorkQueueService.ViewFor(role));
     }
 
     [Fact]
@@ -38,7 +39,7 @@ public sealed class WorkQueueTests
     {
         var scopeOrOwn = SocRoles.All.Where(role => RolePolicy.WorkQueueViewFor(role) != WorkQueueView.None);
         Assert.Equal(
-            new[] { SocRoles.Analist, SocRoles.SeniorAnalist }.Order(),
+            new[] { SocRoles.Analist, SocRoles.SeniorAnalist, SocRoles.SecurityCoordinator, SocRoles.SocTeamleider, SocRoles.SystemOwner }.Order(),
             scopeOrOwn.Order());
     }
 
@@ -200,7 +201,7 @@ public sealed class WorkQueueTests
     }
 
     [SqlServerFact]
-    public async Task SystemOwnerCannotOpenWorkQueueEvenWithAssignedTickets()
+    public async Task SystemOwnerSeesOnlyTheirAssignedTicketsAndNoRawPayload()
     {
         await RunAsync(async fixture =>
         {
@@ -229,10 +230,65 @@ public sealed class WorkQueueTests
                 context.Alerts.Add(foreign);
             });
 
+            var queue = await fixture.Service.Query(owner, new WorkQueueQuery());
+            Assert.Equal(own.Id, Assert.Single(queue.Items).Id);
+            Assert.Null(queue.Items.Single().Title);
+            Assert.Null(queue.Items.Single().Source);
+            var restricted = await fixture.Service.Detail(owner, north.Tenant.Id, own.Id);
+            Assert.True(restricted.Restricted);
+            Assert.Empty(restricted.History);
+            Assert.Null(restricted.Original);
+            Assert.Null(restricted.Description);
+            Assert.Null(restricted.Classification);
+            Assert.Null(restricted.Ticket!.Title);
+            Assert.Equal(404, (await Assert.ThrowsAsync<SocException>(
+                () => fixture.Service.Detail(owner, north.Tenant.Id, unrelated.Id))).Status);
+            Assert.Equal(404, (await Assert.ThrowsAsync<SocException>(
+                () => fixture.Service.Detail(owner, south.Tenant.Id, foreign.Id))).Status);
+
+            // The assignment alone grants nothing once the role is revoked.
+            await fixture.Platform.Assignments.Where(grant => grant.UserId == owner.Id).ExecuteDeleteAsync();
             Assert.Equal(403, (await Assert.ThrowsAsync<SocException>(
                 () => fixture.Service.Query(owner, new WorkQueueQuery()))).Status);
             Assert.Equal(403, (await Assert.ThrowsAsync<SocException>(
                 () => fixture.Service.Detail(owner, north.Tenant.Id, own.Id))).Status);
+        });
+    }
+
+    [SqlServerFact]
+    public async Task AnalystAndOwner_ApplyRestrictionsPerObjectAndScope()
+    {
+        await RunAsync(async fixture =>
+        {
+            var north = await fixture.Tenant("North");
+            var other = await fixture.AddScope(north, "Other");
+            var user = await fixture.User(SocRoles.Analist, north, other);
+            var colleague = await fixture.User(SocRoles.Analist, north);
+            fixture.Platform.Assignments.Add(new RoleAssignment
+            {
+                UserId = user.Id,
+                TenantId = north.Tenant.Id,
+                ScopeId = north.ScopeId,
+                Role = SocRoles.SystemOwner
+            });
+            await fixture.Platform.SaveChangesAsync();
+            var ticket = NewCase(north, user.Id, colleague.Id);
+            var hiddenTicket = NewCase(other, user.Id, colleague.Id);
+            var limited = NewAlert(north, "LIMITED", T0, ticket: ticket);
+            var full = NewAlert(north, "FULL", T0, owner: user.Id);
+            var hidden = NewAlert(other, "HIDDEN", T0, ticket: hiddenTicket);
+            await fixture.Seed(north, db =>
+            {
+                db.Cases.AddRange(ticket, hiddenTicket);
+                db.Alerts.AddRange(full, limited, hidden);
+            });
+            var items = (await fixture.Service.Query(user, new WorkQueueQuery())).Items;
+            Assert.Equal(["FULL", "LIMITED"], items.Select(item => item.Number).Order());
+            Assert.Null(items.Single(item => item.Id == limited.Id).Source);
+            Assert.True((await fixture.Service.Detail(user, north.Tenant.Id, limited.Id)).Restricted);
+            Assert.False((await fixture.Service.Detail(user, north.Tenant.Id, full.Id)).Restricted);
+            Assert.Equal(404, (await Assert.ThrowsAsync<SocException>(
+                () => fixture.Service.Detail(user, north.Tenant.Id, hidden.Id))).Status);
         });
     }
 
@@ -818,11 +874,11 @@ public sealed class WorkQueueTests
             var analyst = await fixture.User(SocRoles.Analist, north, south);
             var otherAnalyst = await fixture.User(SocRoles.Analist, north, south);
             var senior = await fixture.User(SocRoles.SeniorAnalist, north);
+            var coordinator = await fixture.User(SocRoles.SecurityCoordinator, north, south);
+            var lead = await fixture.User(SocRoles.SocTeamleider, south);
+            var systemOwner = await fixture.User(SocRoles.SystemOwner, north, south);
             var denied = new[]
             {
-                await fixture.User(SocRoles.SecurityCoordinator, north, south),
-                await fixture.User(SocRoles.SocTeamleider, south),
-                await fixture.User(SocRoles.SystemOwner, north, south),
                 await fixture.User(SocRoles.TicketIntakeOfficer, north, south),
                 await fixture.User(SocRoles.Klant, north),
                 await fixture.User(SocRoles.Accountmanager, north, south),
@@ -889,6 +945,9 @@ public sealed class WorkQueueTests
             await AssertSees(otherAnalyst, Expected(row => row.Leading == otherAnalyst.Id));
             await AssertSees(senior, Expected(row => row.Organization == north.Tenant.Id));
 
+            await AssertSees(coordinator, Expected(_ => true));
+            await AssertSees(lead, Expected(row => row.Organization == south.Tenant.Id));
+            await AssertSees(systemOwner, []);
             foreach (var user in denied)
             {
                 var list = await Assert.ThrowsAsync<SocException>(() => fixture.Service.Query(user, new WorkQueueQuery()));

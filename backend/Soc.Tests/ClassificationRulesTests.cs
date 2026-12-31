@@ -21,7 +21,10 @@ public sealed class ClassificationRulesTests
     [MemberData(nameof(Outcomes))]
     public void EveryOutcome_IsAcceptedAndTextIsTrimmed(string outcome)
     {
-        var result = ClassificationRules.Validate(Valid with { Outcome = outcome });
+        var result = ClassificationRules.Validate(Valid with
+        {
+            Outcome = outcome
+        });
 
         Assert.Equal(outcome, result.Outcome);
         Assert.Equal("Onbekend proces maakt verbinding met een extern adres.", result.Findings);
@@ -73,10 +76,10 @@ public sealed class ClassificationRulesTests
         var analyst = User(SocRoles.Analist);
         var alert = Assigned(analyst, status);
 
-        Assert.Equal(allowed, ClassificationService.IsAssignedAnalysis(analyst, alert, RolePolicy.WorkQueueViewFor(analyst.Role)));
+        Assert.Equal(allowed, ClassificationService.IsAssignedAnalysis(analyst, alert, RolePolicy.IsAnalystRole(analyst.Role)));
         if (allowed)
         {
-            ClassificationService.RequireAssignedAnalysis(analyst, alert, RolePolicy.WorkQueueViewFor(analyst.Role));
+            ClassificationService.RequireAssignedAnalysis(analyst, alert, RolePolicy.IsAnalystRole(analyst.Role));
         }
         else
         {
@@ -103,7 +106,7 @@ public sealed class ClassificationRulesTests
         Assert.Equal(403, Rejected(User(SocRoles.Analist), alert));
 
         var senior = User(SocRoles.SeniorAnalist);
-        Assert.True(ClassificationService.IsAssignedAnalysis(senior, Assigned(senior, AlertStatus.PendingReview), RolePolicy.WorkQueueViewFor(senior.Role)));
+        Assert.True(ClassificationService.IsAssignedAnalysis(senior, Assigned(senior, AlertStatus.PendingReview), RolePolicy.IsAnalystRole(senior.Role)));
     }
 
     [Theory]
@@ -139,7 +142,7 @@ public sealed class ClassificationRulesTests
     }
 
     private static int Rejected(AppUser user, Alert alert) =>
-        Assert.Throws<SocException>(() => ClassificationService.RequireAssignedAnalysis(user, alert, RolePolicy.WorkQueueViewFor(user.Role))).Status;
+        Assert.Throws<SocException>(() => ClassificationService.RequireAssignedAnalysis(user, alert, RolePolicy.IsAnalystRole(user.Role))).Status;
 
     private static AppUser User(string role) => new() { Id = Guid.NewGuid(), Role = role, IsActive = true };
 

@@ -1,8 +1,3 @@
-using Microsoft.Extensions.Configuration;
-using System.Security.Cryptography;
-using System.Text;
-using System.Text.Json;
-using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Soc.Business.Models;
 using Soc.Data.Context;
@@ -20,8 +15,7 @@ public sealed partial class SocService
         var existing = await db.Assignments.Where(assignment => assignment.UserId == user.Id).ToListAsync();
         var retained = existing.Where(assignment => organizationIds.Contains(assignment.TenantId)).ToList();
         db.Assignments.RemoveRange(existing.Except(retained));
-        var primary = retained.Where(assignment => assignment.IsPrimary)
-            .ToDictionary(assignment => assignment.ScopeId);
+        var roleChanged = user.Role != role;
         var newTenants = organizationIds.Except(retained.Select(assignment => assignment.TenantId)).ToArray();
         var defaults = await db.Scopes
             .Where(scope => newTenants.Contains(scope.TenantId) && scope.Name == "Algemeen")
@@ -29,39 +23,35 @@ public sealed partial class SocService
         Require(defaults.Count == newTenants.Length &&
             defaults.Select(scope => scope.TenantId).Distinct().Count() == newTenants.Length,
             "De klant heeft geen eenduidige standaardscope.", 400);
-        var contexts = primary.Values.Select(assignment => (assignment.TenantId, ScopeId: assignment.ScopeId))
-            .Concat(defaults.Select(scope => (scope.TenantId, ScopeId: scope.Id)));
-        foreach (var context in contexts)
+        // Ordinary profile edits must not recreate or overwrite explicitly managed grants.
+        if (roleChanged)
         {
-            var scopedRole = role == SocRoles.Beheerder ? null : role;
-            if (primary.TryGetValue(context.ScopeId, out var current) && current.Role == scopedRole)
+            foreach (var tenant in retained.GroupBy(grant => grant.TenantId))
             {
-                continue;
-            }
-            if (current is not null)
-            {
-                db.Assignments.Remove(current);
-            }
-            var matching = existing.SingleOrDefault(assignment =>
-                assignment.ScopeId == context.ScopeId && assignment.Role == scopedRole);
-            if (matching is not null)
-            {
-                matching.IsPrimary = true;
-                continue;
-            }
-            if (scopedRole is not null)
-            {
-                db.Assignments.Add(new()
+                var primary = tenant.Where(grant => grant.IsPrimary).ToArray();
+                var bindings = primary.Length > 0
+                    ? primary
+                    : tenant.DistinctBy(grant => grant.ScopeId).ToArray();
+                db.Assignments.RemoveRange(tenant.Except(bindings));
+                foreach (var binding in bindings)
                 {
-                    UserId = user.Id,
-                    TenantId = context.TenantId,
-                    ScopeId = context.ScopeId,
-                    Role = scopedRole,
-                    IsPrimary = true
-                });
+                    binding.IsPrimary = true;
+                    binding.Role = role == SocRoles.Beheerder ? null : role;
+                }
             }
         }
-        if (role != SocRoles.Beheerder && user.PlatformRole is not null && user.Role == SocRoles.Beheerder)
+        foreach (var scope in defaults)
+        {
+            db.Assignments.Add(new RoleAssignment
+            {
+                UserId = user.Id,
+                TenantId = scope.TenantId,
+                ScopeId = scope.Id,
+                Role = role == SocRoles.Beheerder ? null : role,
+                IsPrimary = true
+            });
+        }
+        if (roleChanged && role != SocRoles.Beheerder && user.PlatformRole is not null)
         {
             db.PlatformRoleAssignments.Remove(user.PlatformRole);
             user.PlatformRole = null;

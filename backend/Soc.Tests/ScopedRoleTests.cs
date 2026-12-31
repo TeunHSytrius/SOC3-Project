@@ -29,7 +29,7 @@ public sealed class ScopedRoleTests
         await using var db = new SocDbContext(options);
         try
         {
-            await db.GetService<IMigrator>().MigrateAsync("AddScopedRoles");
+            await db.GetService<IMigrator>().MigrateAsync("InitialPlatformAndDomain");
             const string password = "FictitiousTest2026!";
             var user = new AppUser
             {
@@ -56,10 +56,13 @@ public sealed class ScopedRoleTests
             await AddLegacyAssignmentAsync(db, firstAssignment);
             await AddLegacyAssignmentAsync(db, secondAssignment);
             await AddLegacyAssignmentAsync(db, new RoleAssignment { UserId = unknown.Id, TenantId = first.Id, ScopeId = firstScope.Id });
+            await db.GetService<IMigrator>().MigrateAsync("AddScopedRoles");
             await db.Database.ExecuteSqlInterpolatedAsync(
                 $"INSERT INTO [platform].[ScopedRoles] ([AssignmentId], [Role]) VALUES ({firstAssignment.Id}, {SocRoles.Analist})");
 
             await PlatformDomainBaseline.MigrateForStartupAsync(db);
+            await PlatformDomainBaseline.MigrateForStartupAsync(db);
+            Assert.Empty(await db.Database.GetPendingMigrationsAsync());
             db.ChangeTracker.Clear();
             var account = await db.Users.SingleAsync(candidate => candidate.Id == user.Id);
             var migratedAdmin = await db.Users.SingleAsync(candidate => candidate.Id == oldAdmin.Id);

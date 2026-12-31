@@ -22,14 +22,14 @@ public sealed class ClassificationService(
 
     public async Task<AlertClassification> Get(AppUser user, Guid organizationId, Guid alertId)
     {
-        var (tenant, tenantDb, alert, view) = await OpenAlert(user, organizationId, alertId);
+        var (tenant, tenantDb, alert, analyst) = await OpenAlert(user, organizationId, alertId);
         await using (tenantDb)
         {
             LogTenant(tenantDb, alert.ScopeId, user.Id.ToString(), ReadAuditAction, alertId.ToString());
             await tenantDb.SaveChangesAsync();
             await platform.Log(user, ReadAuditAction, tenant.Id, alertId.ToString());
 
-            return await ToDto(user, tenant, alert, view);
+            return await ToDto(user, tenant, alert, analyst);
         }
     }
 
@@ -39,10 +39,10 @@ public sealed class ClassificationService(
         Guid alertId,
         ClassifyAlertRequest request)
     {
-        var (tenant, tenantDb, alert, view) = await OpenAlert(user, organizationId, alertId);
+        var (tenant, tenantDb, alert, analyst) = await OpenAlert(user, organizationId, alertId);
         await using (tenantDb)
         {
-            RequireAssignedAnalysis(user, alert, view);
+            RequireAssignedAnalysis(user, alert, analyst);
             var valid = ClassificationRules.Validate(request);
             CheckVersion(alert.RowVersion, request.AlertRowVersion);
 
@@ -67,7 +67,7 @@ public sealed class ClassificationService(
             await Save(tenantDb);
             await platform.Log(user, ClassifyAuditAction, tenant.Id, alertId.ToString());
 
-            return await ToDto(user, tenant, alert, view);
+            return await ToDto(user, tenant, alert, analyst);
         }
     }
 
@@ -77,10 +77,10 @@ public sealed class ClassificationService(
         Guid alertId,
         HandoverToCoordinatorRequest request)
     {
-        var (tenant, tenantDb, alert, view) = await OpenAlert(user, organizationId, alertId);
+        var (tenant, tenantDb, alert, analyst) = await OpenAlert(user, organizationId, alertId);
         await using (tenantDb)
         {
-            RequireAssignedAnalysis(user, alert, view);
+            RequireAssignedAnalysis(user, alert, analyst);
             var ticket = alert.Case!;
             Require(alert.Status == AlertStatus.UnderReview, "Deze statusovergang is niet toegestaan.", 409);
             Require(alert.ClassifiedAt is not null && alert.Triage == TriageOutcomes.ConfirmedIncident,
@@ -105,38 +105,39 @@ public sealed class ClassificationService(
         }
     }
 
-    public static bool IsAssignedAnalysis(AppUser user, Alert alert, WorkQueueView view) =>
-        view is WorkQueueView.Own or WorkQueueView.Scope &&
+    public static bool IsAssignedAnalysis(AppUser user, Alert alert, bool analyst) =>
+        analyst &&
         alert.Case is { Status: TicketStatus.Open } ticket &&
         alert.Status is AlertStatus.PendingReview or AlertStatus.UnderReview &&
         alert.OwnerId == user.Id &&
         ticket.OwnerId == user.Id;
 
-    public static void RequireAssignedAnalysis(AppUser user, Alert alert, WorkQueueView view)
+    public static void RequireAssignedAnalysis(AppUser user, Alert alert, bool analyst)
     {
-        Require(view is WorkQueueView.Own or WorkQueueView.Scope);
+        Require(analyst);
         Require(alert.Case is not null && alert.Status != AlertStatus.New,
             "Deze melding is nog niet door de intake doorgezet.", 409);
         // A senior analyst sees the whole scope, but only the assigned analyst classifies.
         Require(alert.OwnerId == user.Id && alert.Case!.OwnerId == user.Id,
             "Alleen de toegewezen analist kan deze melding classificeren.");
-        Require(IsAssignedAnalysis(user, alert, view), "Deze statusovergang is niet toegestaan.", 409);
+        Require(IsAssignedAnalysis(user, alert, analyst), "Deze statusovergang is niet toegestaan.", 409);
     }
 
     // Unknown, other customer and outside your assignment all give the same 404, as in the work queue.
-    private async Task<(Tenant Tenant, TenantDbContext Db, Alert Alert, WorkQueueView View)> OpenAlert(
+    private async Task<(Tenant Tenant, TenantDbContext Db, Alert Alert, bool Analyst)> OpenAlert(
         AppUser user,
         Guid organizationId,
         Guid alertId)
     {
-        var allowed = await WorkQueueService.AllowedScopes(db, user);
+        var allowed = await WorkQueueService.AllowedScopes(db, user, includeAssignedTickets: false);
         Require(allowed.ContainsKey(organizationId), "Melding niet gevonden.", 404);
         var views = allowed[organizationId];
-        var workspace = (await platform.Workspaces(user))
+        var (tenant, scopes) = (await platform.Workspaces(user))
             .FirstOrDefault(candidate => candidate.Tenant.Id == organizationId);
-        Require(workspace.Tenant is not null, "Melding niet gevonden.", 404);
-
-        var (tenant, scopes) = workspace;
+        if (tenant is null)
+        {
+            throw new SocException(404, "Melding niet gevonden.");
+        }
         var tenantDb = factory.Open(tenant);
         var alert = await WorkQueueService.Visible(tenantDb.Alerts, user.Id, scopes.Where(views.ContainsKey), views)
             .Include(candidate => candidate.Case)
@@ -147,12 +148,13 @@ public sealed class ClassificationService(
             throw new SocException(404, "Melding niet gevonden.");
         }
 
-        return (tenant, tenantDb, alert, views[alert.ScopeId]);
+        var canClassify = await new RolePolicy(db).AllowsAsync(user, tenant.Id, alert.ScopeId, ScopePermission.ClassifyAlert);
+        return (tenant, tenantDb, alert, canClassify);
     }
 
-    private async Task<AlertClassification> ToDto(AppUser user, Tenant tenant, Alert alert, WorkQueueView view)
+    private async Task<AlertClassification> ToDto(AppUser user, Tenant tenant, Alert alert, bool analyst)
     {
-        var canClassify = IsAssignedAnalysis(user, alert, view);
+        var canClassify = IsAssignedAnalysis(user, alert, analyst);
         var canHandover = canClassify && alert.ClassifiedAt is not null &&
             alert.Triage == TriageOutcomes.ConfirmedIncident;
 

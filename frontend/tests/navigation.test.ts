@@ -19,7 +19,7 @@ function fixture(role: string, requiresTwoFactorSetup = false): User {
       managePlatform: role === 'Beheerder',
       canReadAudit: false,
       analyzeAlerts: ['Analist', 'Senior analist'].includes(role),
-      workQueueScopes: ['Analist', 'Senior analist'].includes(role)
+      workQueueScopes: workQueueRoles.includes(role as Role)
         ? [{ tenantId: 'org-1', scopeId: 'scope-1' }]
         : [],
     },
@@ -37,9 +37,9 @@ const expectedLinks: Record<Role, string[]> = {
   Klant: ['/', '/account'],
   Accountmanager: ['/', '/account'],
   'Ticket Intake Officer': ['/', '/account'],
-  'Security Coordinator': ['/', '/account'],
-  'System Owner': ['/', '/account'],
-  'SOC-teamleider': ['/', '/sla', '/account'],
+  'Security Coordinator': ['/', '/alerts', '/account'],
+  'System Owner': ['/', '/alerts', '/account'],
+  'SOC-teamleider': ['/', '/alerts', '/sla', '/account'],
 };
 
 const allPages = [
@@ -54,7 +54,13 @@ const allPages = [
   'account',
 ];
 
-const workQueueRoles: Role[] = ['Analist', 'Senior analist'];
+const workQueueRoles: Role[] = [
+  'Analist',
+  'Senior analist',
+  'Security Coordinator',
+  'SOC-teamleider',
+  'System Owner',
+];
 
 function hrefs(user: User): string[] {
   return getNavigation(user, 'org-1').map((item) => item.href);
@@ -74,7 +80,7 @@ describe('rolgebonden navigatie', () => {
       ['/', '/alerts', '/account'],
     );
     assert.equal(canOpenPage(user, 'alerts', 'org-2'), false);
-    assert.equal(canOpenPage(user, 'alerts'), false);
+    assert.equal(canOpenPage(user, 'alerts'), true);
     assert.equal(canOpenPage(user, 'users', 'org-1'), false);
     assert.equal(canOpenPage(user, 'alerts', 'org-1', 'scope-1'), true);
 
@@ -83,6 +89,24 @@ describe('rolgebonden navigatie', () => {
       getNavigation(user, 'org-1').map((item) => item.href),
       ['/account'],
     );
+  });
+
+  test('Alle klanten combineert werkvoorraadrechten zonder scopes te verwisselen', () => {
+    const user = fixture('Klant');
+    assert.equal(canOpenPage(user, 'alerts'), false);
+    user.permissions!.workQueueScopes = [
+      { tenantId: 'org-1', scopeId: 'scope-1' },
+      { tenantId: 'org-2', scopeId: 'scope-2' },
+    ];
+    assert.deepEqual(
+      getNavigation(user).map((item) => item.href),
+      ['/', '/alerts', '/account'],
+    );
+    assert.equal(canOpenPage(user, 'alerts', 'org-2', 'scope-2'), true);
+    assert.equal(canOpenPage(user, 'alerts', 'org-2', 'scope-1'), false);
+    assert.equal(canOpenPage(user, 'alerts', 'org-3'), false);
+    user.requiresTwoFactorSetup = true;
+    assert.equal(canOpenPage(user, 'alerts'), false);
   });
 
   test('SLA-rapportage volgt de teamleiderstoewijzing per scope', () => {
@@ -157,7 +181,7 @@ describe('rolgebonden navigatie', () => {
   });
 
   test('procesrollen zonder werkvoorraad krijgen alleen Dashboard en Account', () => {
-    for (const role of ['Ticket Intake Officer', 'System Owner', 'Security Coordinator']) {
+    for (const role of ['Ticket Intake Officer']) {
       assert.deepEqual(
         getNavigation(fixture(role)).map((item) => item.label),
         ['Dashboard', 'Account'],

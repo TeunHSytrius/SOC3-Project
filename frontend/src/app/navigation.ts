@@ -35,9 +35,10 @@ export function allowedPages(user: User, tenantId = '', scopeId = ''): readonly 
   const permissions = user.permissions;
   const pages: NavigationKey[] = ['dashboard'];
   const canViewAlerts = permissions?.workQueueScopes?.some(
-    (grant) => grant.tenantId === tenantId && (!scopeId || grant.scopeId === scopeId),
+    (grant) =>
+      (!tenantId || grant.tenantId === tenantId) && (!scopeId || grant.scopeId === scopeId),
   );
-  if (tenantId && canViewAlerts) {
+  if (canViewAlerts) {
     pages.push('alerts');
   }
   if (

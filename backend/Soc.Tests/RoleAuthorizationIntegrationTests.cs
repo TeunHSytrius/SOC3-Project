@@ -36,9 +36,9 @@ public sealed class RoleAuthorizationIntegrationTests
                 (SocRoles.Analist, true, HttpStatusCode.NoContent),
                 (SocRoles.SeniorAnalist, true, HttpStatusCode.NoContent),
                 (SocRoles.TicketIntakeOfficer, true, HttpStatusCode.Forbidden),
-                (SocRoles.SecurityCoordinator, true, HttpStatusCode.Forbidden),
-                (SocRoles.SystemOwner, true, HttpStatusCode.Forbidden),
-                (SocRoles.SocTeamleider, true, HttpStatusCode.Forbidden),
+                (SocRoles.SecurityCoordinator, true, HttpStatusCode.NoContent),
+                (SocRoles.SystemOwner, true, HttpStatusCode.NoContent),
+                (SocRoles.SocTeamleider, true, HttpStatusCode.NoContent),
                 (SocRoles.Beheerder, true, HttpStatusCode.NotFound),
                 (SocRoles.Klant, false, HttpStatusCode.Forbidden),
                 (SocRoles.Accountmanager, false, HttpStatusCode.Forbidden)
@@ -89,6 +89,18 @@ public sealed class RoleAuthorizationIntegrationTests
                         Assert.Equal(HttpStatusCode.OK, login.StatusCode);
                     }
                     Assert.Equal(scenario.Expected, (await client.GetAsync(path)).StatusCode);
+                    var current = await client.GetFromJsonAsync<JsonElement>("/api/v1/auth/me");
+                    var scopes = current.GetProperty("permissions").GetProperty("workQueueScopes");
+                    if (scenario.Expected == HttpStatusCode.NoContent)
+                    {
+                        var granted = Assert.Single(scopes.EnumerateArray());
+                        Assert.Equal(tenant.Id, granted.GetProperty("tenantId").GetGuid());
+                        Assert.Equal(workspace.Id, granted.GetProperty("scopeId").GetGuid());
+                    }
+                    else
+                    {
+                        Assert.Empty(scopes.EnumerateArray());
+                    }
                 }
             }
         }
@@ -333,6 +345,35 @@ public sealed class RoleAuthorizationIntegrationTests
             Assert.Equal(HttpStatusCode.Forbidden, (await adminClient.GetAsync("/api/v1/workqueue")).StatusCode);
             string auditGrant = $"users/{auditor.Id}/platform-role";
             Assert.Equal(HttpStatusCode.Forbidden, (await auditorClient.GetAsync("/api/v1/audit")).StatusCode);
+            var enableAudit = new
+            {
+                managePlatform = true,
+                canReadAudit = true
+            };
+            Assert.Equal(HttpStatusCode.Forbidden, (await Post(adminClient, auditGrant, enableAudit)).StatusCode);
+            Assert.False(await db.PlatformRoleAssignments.AnyAsync(role => role.CanReadAudit));
+            var bootstrap = await File.ReadAllTextAsync(Path.Combine(AppContext.BaseDirectory, "BootstrapAudit.sql"));
+            async Task Provision(Guid id)
+            {
+                await db.Database.OpenConnectionAsync();
+                try
+                {
+                    await db.Database.ExecuteSqlInterpolatedAsync(
+                        $"EXEC sys.sp_set_session_context @key=N'SOC.AuditUserId', @value={id};");
+                    await db.Database.ExecuteSqlRawAsync(bootstrap);
+                }
+                finally
+                {
+                    await db.Database.CloseConnectionAsync();
+                }
+            }
+            var invalid = await Assert.ThrowsAsync<Microsoft.Data.SqlClient.SqlException>(() => Provision(viewer.Id));
+            Assert.Equal(51004, invalid.Number);
+            await Provision(admin.Id);
+            var duplicate = await Assert.ThrowsAsync<Microsoft.Data.SqlClient.SqlException>(() => Provision(auditor.Id));
+            Assert.Equal(51003, duplicate.Number);
+            Assert.Equal(1, await db.Audit.CountAsync(entry => entry.Action == "Eerste auditbevoegdheid ingericht"));
+            Assert.Equal(HttpStatusCode.OK, (await adminClient.GetAsync("/api/v1/audit")).StatusCode);
             Assert.Equal(HttpStatusCode.OK, (await Post(adminClient, auditGrant, new
             {
                 managePlatform = true,
@@ -346,6 +387,44 @@ public sealed class RoleAuthorizationIntegrationTests
             })).StatusCode);
             Assert.Equal(HttpStatusCode.Forbidden, (await auditorClient.GetAsync("/api/v1/audit")).StatusCode);
             Assert.Equal(2, await db.Audit.CountAsync(entry => entry.Action == "Platformrechten gewijzigd"));
+            var adminPath = $"users/{admin.Id}";
+            var revoke = new
+            {
+                managePlatform = false,
+                canReadAudit = false
+            };
+            var change = new
+            {
+                name = "Changed",
+                email = admin.Email,
+                role = SocRoles.Accountmanager,
+                organizationIds = new[] { first.Id },
+                isActive = true
+            };
+            Assert.Equal(HttpStatusCode.Forbidden, (await Post(auditorClient, $"{adminPath}/platform-role", revoke)).StatusCode);
+            Assert.Equal(HttpStatusCode.Forbidden, (await Post(auditorClient, $"{adminPath}/platform-role",
+                new
+                {
+                    managePlatform = true,
+                    canReadAudit = false
+                })).StatusCode);
+            Assert.Equal(HttpStatusCode.Forbidden, (await Post(auditorClient, $"{adminPath}/access", change)).StatusCode);
+            Assert.Equal(HttpStatusCode.Forbidden, (await Post(auditorClient, adminPath, change, HttpMethod.Patch)).StatusCode);
+            Assert.Equal(HttpStatusCode.Forbidden, (await Post(auditorClient, adminPath,
+                new
+                {
+                    name = "Admin",
+                    email = admin.Email,
+                    role = admin.Role,
+                    organizationIds = Array.Empty<Guid>(),
+                    isActive = false
+                }, HttpMethod.Patch)).StatusCode);
+            Assert.Equal(HttpStatusCode.Forbidden, (await Post(auditorClient, $"{adminPath}/remove", new
+            {
+            })).StatusCode);
+            Assert.True(await db.Users.AnyAsync(user => user.Id == admin.Id && user.IsActive && user.PlatformRole!.CanReadAudit));
+            Assert.Equal(2, await db.Audit.CountAsync(entry => entry.Action == "Platformrechten gewijzigd"));
+            Assert.Equal(HttpStatusCode.OK, (await Post(adminClient, auditGrant, enableAudit)).StatusCode);
             Assert.Equal(HttpStatusCode.OK, (await Post(auditorClient, $"users/{admin.Id}/platform-role",
                 new
                 {
@@ -368,6 +447,159 @@ public sealed class RoleAuthorizationIntegrationTests
         }
     }
 
+    [SqlServerFact]
+    public async Task ProfileKeepsExplicitRolesAndBothRoleChangeRoutesRevokeLiveAccess()
+    {
+        var connection = SqlServerTestDatabase.CreateConnectionString();
+        await using var db = new SocDbContext(new DbContextOptionsBuilder<SocDbContext>().UseSqlServer(connection).Options);
+        try
+        {
+            await PlatformDomainBaseline.MigrateForStartupAsync(db);
+            var factory = new TenantDbFactory(connection, useSharedTables: true);
+            await factory.MigrateSharedStorageAsync(db);
+            await using var app = new ScopedRoleTests.IdentityApplication(connection);
+            var tenant = new Tenant { Name = "Customer" };
+            tenant.SchemaName = $"tenant_{tenant.Id:N}";
+            var scope = new Scope { TenantId = tenant.Id, Name = "Algemeen" };
+            db.AddRange(tenant, scope);
+            await db.SaveChangesAsync();
+            await factory.ProvisionAsync(tenant);
+            var admin = Account("manager", SocRoles.Beheerder);
+            admin.PlatformRole = new PlatformRoleAssignment { UserId = admin.Id };
+            using var manager = await LoginAsync(app, admin);
+            foreach (var method in new[] { HttpMethod.Patch, HttpMethod.Post })
+            {
+                var analyst = Account($"analyst-{method.Method}", SocRoles.Analist);
+                using var client = await LoginAsync(app, analyst);
+                var path = $"users/{analyst.Id}";
+                if (method == HttpMethod.Patch)
+                {
+                    Assert.Equal(HttpStatusCode.OK, (await Post(manager, $"{path}/access", new
+                    {
+                        role = SocRoles.Analist,
+                        organizationIds = new[] { tenant.Id }
+                    })).StatusCode);
+                }
+                var grant = new ScopedRoleGrant(tenant.Id, scope.Id, SocRoles.Analist);
+                var grants = new[] { grant, grant with { Role = SocRoles.SeniorAnalist } };
+                Assert.Equal(HttpStatusCode.OK, (await Post(manager, $"{path}/scoped-roles", new
+                {
+                    grants
+                })).StatusCode);
+                Assert.Equal(HttpStatusCode.OK, (await Post(manager, $"{path}/platform-role", new
+                {
+                    managePlatform = true,
+                    canReadAudit = false
+                })).StatusCode);
+                var profile = new
+                {
+                    name = "Renamed",
+                    email = analyst.Email,
+                    role = analyst.Role,
+                    organizationIds = new[] { tenant.Id },
+                    isActive = true
+                };
+                Assert.Equal(HttpStatusCode.OK, (await Post(manager, path, profile, HttpMethod.Patch)).StatusCode);
+                Assert.Equal(2, await db.Assignments.CountAsync(item => item.UserId == analyst.Id));
+                Assert.Equal(HttpStatusCode.OK, (await client.GetAsync("/api/v1/users")).StatusCode);
+                var access = $"/api/v1/me/access/{tenant.Id}/{scope.Id}/work-queue";
+                Assert.Equal(HttpStatusCode.NoContent, (await client.GetAsync(access)).StatusCode);
+                Assert.Equal(HttpStatusCode.OK, (await client.GetAsync("/api/v1/workqueue")).StatusCode);
+                var customer = new
+                {
+                    profile.name,
+                    profile.email,
+                    role = SocRoles.Klant,
+                    profile.organizationIds,
+                    profile.isActive
+                };
+                var route = method == HttpMethod.Post ? $"{path}/access" : path;
+                Assert.Equal(HttpStatusCode.OK, (await Post(manager, route, customer, method)).StatusCode);
+                var remaining = await db.Assignments.AsNoTracking().SingleAsync(item => item.UserId == analyst.Id);
+                Assert.Equal((scope.Id, SocRoles.Klant), (remaining.ScopeId, remaining.Role));
+                Assert.False(await db.PlatformRoleAssignments.AnyAsync(item => item.UserId == analyst.Id));
+                Assert.Equal(HttpStatusCode.Forbidden, (await client.GetAsync("/api/v1/users")).StatusCode);
+                Assert.Equal(HttpStatusCode.Forbidden, (await client.GetAsync(access)).StatusCode);
+                Assert.Equal(HttpStatusCode.Forbidden, (await client.GetAsync("/api/v1/workqueue")).StatusCode);
+                Assert.Equal(HttpStatusCode.Forbidden, (await client.GetAsync($"/api/v1/workqueue/{tenant.Id}/{Guid.NewGuid()}")).StatusCode);
+                Assert.Equal(HttpStatusCode.Forbidden, (await Post(client, $"{path}/scoped-roles", new
+                {
+                    grants
+                })).StatusCode);
+            }
+        }
+        finally
+        {
+            await db.Database.EnsureDeletedAsync();
+        }
+    }
+
+    [SqlServerFact]
+    public async Task ConcurrentRevocationsLeaveOneActiveAdministrator()
+    {
+        var connection = SqlServerTestDatabase.CreateConnectionString();
+        await using var db = new SocDbContext(new DbContextOptionsBuilder<SocDbContext>().UseSqlServer(connection).Options);
+        try
+        {
+            await PlatformDomainBaseline.MigrateForStartupAsync(db);
+            await using var app = new ScopedRoleTests.IdentityApplication(connection);
+            var first = Account("first", SocRoles.Beheerder);
+            var second = Account("second", SocRoles.Beheerder);
+            first.PlatformRole = new PlatformRoleAssignment { UserId = first.Id };
+            second.PlatformRole = new PlatformRoleAssignment { UserId = second.Id };
+            using var a = await LoginAsync(app, first);
+            using var b = await LoginAsync(app, second);
+            var revoke = new
+            {
+                managePlatform = false,
+                canReadAudit = false
+            };
+            var results = await Task.WhenAll(Post(a, $"users/{second.Id}/platform-role", revoke),
+                Post(b, $"users/{first.Id}/platform-role", revoke));
+            Assert.Single(results, response => response.StatusCode == HttpStatusCode.OK);
+            Assert.Single(results, response => response.StatusCode == HttpStatusCode.Forbidden);
+            Assert.Equal(1, await db.Users.CountAsync(user => user.IsActive && user.PlatformRole != null));
+            Assert.Equal(1, await db.Audit.CountAsync(entry => entry.Action == "Platformrechten gewijzigd"));
+            var remaining = await db.PlatformRoleAssignments.SingleAsync();
+            var actor = remaining.UserId == first.Id ? a : b;
+            var path = $"users/{remaining.UserId}";
+            Assert.Equal(HttpStatusCode.BadRequest, (await Post(actor, $"{path}/platform-role", revoke)).StatusCode);
+            Assert.Equal(HttpStatusCode.BadRequest, (await Post(actor, $"{path}/remove", new
+            {
+            })).StatusCode);
+            Assert.Equal(HttpStatusCode.BadRequest, (await Post(actor, $"{path}/access", new
+            {
+                role = SocRoles.Analist
+            })).StatusCode);
+            Assert.Equal(HttpStatusCode.BadRequest, (await Post(actor, path, new
+            {
+                isActive = false
+            }, HttpMethod.Patch)).StatusCode);
+            Assert.Equal(1, await db.PlatformRoleAssignments.CountAsync());
+        }
+        finally
+        {
+            await db.Database.EnsureDeletedAsync();
+        }
+    }
+
+    private static async Task<HttpClient> LoginAsync(ScopedRoleTests.IdentityApplication app, AppUser user)
+    {
+        user.TwoFactorEnabled = true;
+        var code = await ScopedRoleTests.CreateLegacyAccountAsync(app, user, Password);
+        var client = Client(app);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await Post(client, "auth/login", new
+        {
+            username = user.UserName,
+            password = Password
+        })).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await Post(client, "auth/2fa", new
+        {
+            code
+        })).StatusCode);
+        return client;
+    }
+
     private static AppUser Account(string name, string role) => new()
     {
         Id = Guid.NewGuid(),
@@ -381,10 +613,10 @@ public sealed class RoleAuthorizationIntegrationTests
     private static HttpClient Client(WebApplicationFactory<Program> application) =>
         application.CreateClient(new WebApplicationFactoryClientOptions { BaseAddress = new Uri("https://soc.test") });
 
-    private static async Task<HttpResponseMessage> Post(HttpClient client, string path, object payload)
+    private static async Task<HttpResponseMessage> Post(HttpClient client, string path, object payload, HttpMethod? method = null)
     {
         var csrf = await client.GetFromJsonAsync<JsonElement>("/api/v1/auth/csrf");
-        using var request = new HttpRequestMessage(HttpMethod.Post, $"/api/v1/{path}");
+        using var request = new HttpRequestMessage(method ?? HttpMethod.Post, $"/api/v1/{path}");
         request.Headers.Add("X-CSRF-TOKEN", csrf.GetProperty("token").GetString());
         request.Content = JsonContent.Create(payload);
         return await client.SendAsync(request);

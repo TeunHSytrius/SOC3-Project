@@ -2,7 +2,7 @@
 
 **Project:** SOC3
 **User stories:** US-45, US-04 en US-03
-**Laatste actualisatie:** 29 december 2026
+**Laatste actualisatie:** 30 december 2026
 
 Dit document beschrijft welke navigatie iedere rol ziet, hoe de navigatie is geïmplementeerd, hoe deze wordt getest en welke routes pas beschikbaar komen na verdere realisatie van de ticketworkflow.
 
@@ -42,14 +42,14 @@ Het dashboardblok Werkvoorraad gebruikt eveneens `canOpenPage(user, 'alerts', te
 | Klant                                    |       ✓       |           –            |          –           |              –               |          –           |         –         |          –          |           –           |         ✓          |
 | Accountmanager                           |       ✓       |           –            |          –           |              –               |          –           |         –         |          –          |           –           |         ✓          |
 | Ticket Intake Officer                    |       ✓       |           –            |          –           |              –               |          –           |         –         |          –          |           –           |         ✓          |
-| Security Coordinator                     |       ✓       |           –            |          –           |              –               |          –           |         –         |          –          |           –           |         ✓          |
-| System Owner                             |       ✓       |           –            |          –           |              –               |          –           |         –         |          –          |           –           |         ✓          |
-| SOC-teamleider                           |       ✓       |           –            |          –           |              –               |          –           |         –         |          –          |           ✓           |         ✓          |
+| Security Coordinator                     |       ✓       |           ✓            |          –           |              –               |          –           |         –         |          –          |           –           |         ✓          |
+| System Owner                             |       ✓       |           ✓            |          –           |              –               |          –           |         –         |          –          |           –           |         ✓          |
+| SOC-teamleider                           |       ✓       |           ✓            |          –           |              –               |          –           |         –         |          –          |           ✓           |         ✓          |
 | 2FA nog niet ingesteld, indien verplicht |       –       |           –            |          –           |              –               |          –           |         –         |          –          |           –           |         ✓          |
 
 SLA-rapportage is beschikbaar voor de scopes van de SOC-teamleider. Zonder klantselectie omvat het rapport alle klanten met die toewijzing.
 
-Elke rij toont de rechten van één toewijzing bij de gekozen klant. Toewijzingen tellen samen zonder dubbele links. Platformbeheer opent Klanten, Gebruikers & rollen, API-sleutels en Foutenlog. Auditlog vereist daarnaast `canReadAudit`. Een beheerder met een analisttoewijzing ziet ook Werkvoorraad voor de bijbehorende klant.
+Elke rij toont de rechten van één toewijzing bij de gekozen klant. Toewijzingen tellen samen zonder dubbele links. Platformbeheer opent Klanten, Gebruikers & rollen, API-sleutels en Foutenlog. Auditlog vereist daarnaast `canReadAudit`. Een beheerder met een werkvoorraadtoewijzing ziet ook Werkvoorraad voor de bijbehorende klant.
 
 Nieuwe routes worden pas toegevoegd wanneer de bijbehorende schermen en backendrechten zijn gerealiseerd.
 
@@ -69,8 +69,11 @@ De toegestane rollen zijn:
 
 - Analist.
 - Senior analist.
+- Security Coordinator.
+- SOC-teamleider.
+- System Owner (alleen toegewezen tickets).
 
-`selectedTenant` gebruikt de gekozen klant of, bij precies één klant, automatisch die klant. Zonder klant blijft Werkvoorraad verborgen. Menu, pagina en dashboardblok vereisen minstens één vermelding voor die klant in `permissions.workQueueScopes`. Als de aanroeper ook een `scopeId` meegeeft, moet die in dezelfde vermelding staan.
+`selectedTenant` gebruikt de gekozen klant of, bij precies één klant, automatisch die klant. Bij **Alle klanten** volstaat één vermelding in `permissions.workQueueScopes`. De lijst en het dashboard sturen dan geen klantfilter mee. Voor een gekozen klant moeten menu, pagina en dashboardblok een vermelding voor die klant vinden. Als de aanroeper ook een `scopeId` meegeeft, moet die in dezelfde vermelding staan.
 
 Een accountmanager met een analistrol bij klant A ziet Werkvoorraad bij A. Bij klant B met alleen de rol Accountmanager verdwijnt de link. De backend controleert lijst en detail opnieuw per scope.
 
@@ -180,7 +183,7 @@ npm --prefix frontend run build
 
 ### 7.1 Beheerder
 
-1. Log in met een demoaccount met platformbeheer zonder analisttoewijzing.
+1. Log in met een demoaccount met platformbeheer zonder werkvoorraadrechten.
 2. Controleer of Dashboard zichtbaar is.
 3. Controleer of Klanten zichtbaar is.
 4. Controleer of Gebruikers & rollen zichtbaar is.
@@ -195,7 +198,8 @@ npm --prefix frontend run build
 1. Log in met een testaccount met alleen de rol Analist en selecteer de toegewezen klant.
 2. Controleer of Dashboard, Werkvoorraad en Account zichtbaar zijn.
 3. Controleer of API-sleutels en overige beheerfuncties ontbreken.
-4. Herhaal deze controle voor Senior analist. Controleer dat Security Coordinator en SOC-teamleider zonder analisttoewijzing geen werkvoorraad zien.
+4. Herhaal voor Senior analist en Security Coordinator. Controleer bij de SOC-teamleider ook SLA-rapportage en bij de System Owner de beperkte ticketweergave.
+5. Kies Alle klanten en wissel daarna tussen een bevoegde en een onbevoegde klant. Controleer telkens de link, directe route en het dashboardblok.
 
 ### 7.3 Overige rollen
 
@@ -204,7 +208,6 @@ Controleer voor accounts met uitsluitend een van de volgende rollen en afgeronde
 - Klant.
 - Accountmanager.
 - Ticket Intake Officer.
-- System Owner.
 
 ### 7.4 Verplichte 2FA
 

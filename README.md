@@ -46,7 +46,7 @@ De huidige applicatie is een sprintincrement en geen productieklare SOC-oplossin
 | [US-31](https://trello.com/c/xTqfEn7L) | Applicatiestructuur, navigatie en klantcontext      |
 | [US-36](https://trello.com/c/bdHC7c1e) | Geïntegreerde SQL Server-databasebasis              |
 
-Het dashboard en de pagina Werkvoorraad tonen echte alerts uit `GET /api/v1/workqueue`, met filters, paginering en detailweergave (US-04). De detailpagina toont ook het gekoppelde ticket, de originele melding en de OCSF-velden (US-05). Een toegewezen analist classificeert een melding na de intake en zet een bevestigd incident door naar de Security Coordinator (US-07). Zie [WORKQUEUE.md](docs/WORKQUEUE.md), [ALERT_DETAILS.md](docs/ALERT_DETAILS.md) en [CLASSIFICATION.md](docs/CLASSIFICATION.md).
+Het dashboard en de pagina Werkvoorraad tonen echte alerts uit `GET /api/v1/workqueue`, met filters, paginering en detailweergave (US-04). Afhankelijk van de objectrechten toont de detailpagina ook het gekoppelde ticket, de originele melding en de OCSF-velden (US-05). Een toegewezen analist classificeert een melding na de intake en zet een bevestigd incident door naar de Security Coordinator (US-07). Zie [WORKQUEUE.md](docs/WORKQUEUE.md), [ALERT_DETAILS.md](docs/ALERT_DETAILS.md) en [CLASSIFICATION.md](docs/CLASSIFICATION.md).
 
 De tabel beschrijft de opgeleverde basisscope. Raadpleeg Trello voor de volledige acceptatiecriteria en vervolgwerkzaamheden.
 
@@ -79,9 +79,9 @@ Raadpleeg Trello en GitHub voor de actuele voortgang.
 
 **[US-45](https://trello.com/c/4bK0Jydi) — Procesrollen en autorisatie**
 
-De [rollenmapping en rechtenmatrix](docs/ROLES.md) zijn geïmplementeerd. Een gebruiker kan meerdere rollen per klant en scope combineren. Platformbeheer en auditinzage vereisen een expliciete platformtoewijzing met de bijbehorende rechten. De [navigatie](docs/NAVIGATION.md) volgt de effectieve rechten uit de API.
+De [rollenmapping en rechtenmatrix](docs/ROLES.md) zijn technisch geïmplementeerd als voorstel; formele bevestiging door het team en de opdrachtgever staat nog open. Een gebruiker kan meerdere rollen per klant en scope combineren. Platformbeheer en auditinzage vereisen een expliciete platformtoewijzing met de bijbehorende rechten. De [navigatie](docs/NAVIGATION.md) volgt de effectieve rechten uit de API, ook bij Alle klanten. Een hoofdrolwijziging trekt aanvullende rollen in. Alleen een auditbevoegde platformbeheerder mag auditrechten wijzigen. Zie [eerste inrichting](docs/INSTALLATIE.md#eerste-auditaccount-bij-een-bestaande-installatie).
 
-De integratie met de gedeelde SQL Server-tabellen van US-46 is geslaagd. De werkvoorraad controleert bij lijst en detail de toegestane scopes binnen de op `TenantId` gefilterde gegevens. Zie [testbewijs US-45](#testbewijs-us-45).
+De integratie met de gedeelde SQL Server-tabellen van US-46 omvat ook [PR #91](https://github.com/TeunHSytrius/SOC3-Project/pull/91). De Security Coordinator wijst tickets toe. De System Owner krijgt beperkte inzage in eigen tickets. De SOC-teamleider kan de SLA-rapportage per bevoegde scope bekijken. SLA-berekeningen en historische metingen blijven gekoppeld aan de workflow. De werkvoorraad controleert bij lijst en detail de toegestane scopes binnen de op `TenantId` gefilterde gegevens. Zie [testbewijs US-45](#testbewijs-us-45).
 
 ### 1.3 Vervolgwerk
 
@@ -92,7 +92,7 @@ De integratie met de gedeelde SQL Server-tabellen van US-46 is geslaagd. De werk
 | Gebruikersbeheer        | [US-47](https://trello.com/c/Z3aV3yEd)                 |
 | Audit en tenantisolatie | [US-48](https://trello.com/c/oDklQQlg)                 |
 
-Alert ingest, SLA-bewaking (US-08) en de actieformulieren van het SOC-proces zijn vervolgwerk.
+Alert ingest en verdere actieformulieren van het SOC-proces zijn vervolgwerk.
 
 ---
 
@@ -770,16 +770,18 @@ Auditregistraties mogen geen wachtwoorden, volledige API-sleutels, API-sleutelha
 
 ### Testbewijs US-45
 
-Alle vijf acceptatiecriteria (AC01–AC05) hebben positief technisch testbewijs. De [acceptatietests per criterium](docs/ROLES.md#6-geautomatiseerde-acceptatietests) dekken de rollenmatrix, scheiding per tenant en scope, navigatie en werkvoorraad, API-autorisatie en behoud van bestaande accounts bij migratie.
+Op 31 december 2026 is de lokale featurebranch opnieuw gecontroleerd. De geautomatiseerde resultaten zijn technisch bewijs, geen formele goedkeuring door het team of de opdrachtgever. Zie [testbewijs per test-ID en omgeving](docs/US-45-TESTBEWIJS.md) voor historische runs en de definitieve Linux-uitvoering. De [acceptatietests per criterium](docs/ROLES.md#6-geautomatiseerde-acceptatietests) dekken de geïmplementeerde rollenmatrix, scheiding per tenant en scope, navigatie en werkvoorraad, API-autorisatie en behoud van bestaande accounts bij migratie.
 
 | Controle | Resultaat |
 | --- | --- |
-| Backend op Linux met SQL Server | 247 geslaagd, 0 gefaald, 0 overgeslagen |
-| Frontend | 77 geslaagd, 0 gefaald |
-| Docker-smoketests en SQL-audit | Geslaagd |
-| Backendbuild en frontendbuild | Geslaagd |
+| Backend op Ubuntu met SQL Server | 327 geslaagd, 0 gefaald, 0 overgeslagen; 72,3 seconden |
+| Frontend | 88 geslaagd, 0 gefaald (eerdere controle) |
+| TypeScript en productiebuild | Geslaagd (eerdere controle) |
+| Docker-smoketests en SQL-audit | 19 en 7 PASS-meldingen; exitcode 0; run-ID `1798717254173` |
+| Totale build | 77,9 seconden; .NET SDK 10.0.116 |
+| Volledige Prettier-controle (tijdelijke Linux-kopie met LF) en gerichte C#-formatteringscontrole | Geslaagd |
 
-De afzonderlijke TLS-test op Windows mislukte met een EOF tijdens de TLS-handshake. Dezelfde test slaagde op Linux. De exacte oorzaak is niet vastgesteld.
+De eerdere afzonderlijke Windows-TLS-test eindigde met een EOF tijdens de handshake. Deze fout trad niet op tijdens de volledige Linux-testuitvoering. De exacte oorzaak is niet vastgesteld. De smoke- en auditrun gebruikte het geïsoleerde Compose-project `us45-final-validation` (SQL Server-poort 14336, applicatiepoort 8082). De handmatige uitkomst blijft 10 geslaagd, 1 gedeeltelijk geslaagd maar geblokkeerd en 1 niet uitgevoerd; zie het testbewijs voor de scenario's.
 
 ### 7.1 Backendtests
 

@@ -326,6 +326,52 @@ een afgeronde upgrade de eerder gemaakte back-up volgens de herstelprocedure
 van jouw SQL Server. Een downgrade tot migratie `0` verwijdert de tabellen
 van de baseline.
 
+### Rolmigraties en gedeelde workflowopslag
+
+De upgrade vanaf `InitialPlatformAndDomain` doorloopt achtereenvolgens
+`20261210104334_AddScopedRoles` en `20261211112215_ExplicitRoleAssignments`.
+De eerste migratie introduceert de tussentabel. De tweede neemt geldige
+toewijzingen over en verwijdert die tabel. Beide migraties blijven afzonderlijk
+behouden omdat hun versies al op de gedeelde featurebranch staan. Herschrijven
+of samenvoegen kan de migratiegeschiedenis laten afwijken van databases die een
+van beide migratie-ID's al hebben vastgelegd; EF Core voert een reeds toegepaste
+migratie niet opnieuw uit. Dat kan bestaande upgrades verstoren. Voeg latere
+wijzigingen daarom als nieuwe migratie toe. Controleer de toegepaste versies
+met `SELECT MigrationId FROM dbo.__EFMigrationsHistory ORDER BY MigrationId;`.
+
+Controleer na de upgrade Identity, 2FA, een bestaande login en de
+[roltoewijzingen](ROLES.md#5-meerdere-rollen-us-45). Volg buiten de demo
+daarna de [overgang naar gedeelde workflowtabellen](#workflowgegevens-overzetten-naar-gedeelde-tabellen).
+Behoud de oude klantschema’s voor verificatie en herstel.
+
+### Eerste auditaccount bij een bestaande installatie
+
+De upgrade geeft bestaande beheerders geen auditinzage. Als er al een actieve
+auditbeheerder is, laat die de andere accounts via het [platformcontract](ROLES.md#5-meerdere-rollen-us-45)
+beheren. Alleen als er geen actieve auditbeheerder is, voert een bevoegde
+databasebeheerder de volgende stappen uit op de bedoelde database.
+
+1. Maak een herstelbare back-up. Leg de keuze voor één bestaande actieve
+   platformbeheerder vast en controleer diens gebruikers-ID, identiteit en
+   werkende 2FA met een tweede bevoegde persoon. Gebruik geen demoaccount.
+2. Gebruik een afgeschermde SQL-sessie met een herleidbare beheerlogin.
+   Voer vanuit de projectmap in SQLCMD-modus onderstaande batch uit met de
+   gecontroleerde GUID. Het script weigert een ontbrekende of ongeschikte
+   gebruiker en stopt zodra er al een actieve auditbeheerder is.
+
+```sql
+DECLARE @id uniqueidentifier = 'VERVANG-DOOR-GECONTROLEERDE-GUID';
+EXEC sys.sp_set_session_context @key=N'SOC.AuditUserId', @value=@id;
+GO
+:r backend/Soc.Data/Scripts/BootstrapAudit.sql
+```
+
+3. Controleer in `platform.Audit` de actie `Eerste auditbevoegdheid ingericht`,
+   de beheerlogin en de doel-ID. Verifieer na een 2FA-login toegang tot
+   `GET /api/v1/audit` voor het gekozen account en `403` voor een beheerder
+   zonder auditrecht. Sluit de SQL-sessie. Het [script](../backend/Soc.Data/Scripts/BootstrapAudit.sql)
+   kent uitsluitend auditinzage toe en schrijft het auditrecord in dezelfde transactie.
+
 ### TLS en proxyconfiguratie voor niet-demo-omgevingen
 
 De Compose-bestanden en het native ontwikkelprofiel zijn bedoeld voor de
