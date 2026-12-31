@@ -10,7 +10,9 @@ samen op. Na toewijzing staat het ticket op `UnderInvestigation`.
 Het klantbeleid levert de oorspronkelijke deadline. Het ticket bewaart
 de geldende deadline in `Cases.Deadline`. Bij een afwijking is een
 motivatie verplicht. De audit bewaart beide deadlines, de beleidsversie,
-de motivatie en de gebruikte alert-ID. De indicator en rapportage meten
+de gebruikte alert-ID en een aanduiding dat een motivatie is ingevuld.
+De motivatie zelf staat in de interne tickettijdlijn.
+De indicator en rapportage meten
 afhandeling tegen de deadline op het ticket. De indicator laat bij een
 afwijking ook de oorspronkelijke beleidsdeadline zien. Bij een nieuwe
 toewijzing zonder afwijking geldt de beleidsdeadline.

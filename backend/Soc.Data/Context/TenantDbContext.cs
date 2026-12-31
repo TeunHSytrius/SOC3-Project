@@ -54,6 +54,11 @@ public sealed class TenantDbContext : DbContext
         {
             ConfigureSharedEntities(modelBuilder);
         }
+        else
+        {
+            modelBuilder.Entity<TenantAudit>().Ignore(audit => audit.ActorType)
+                .Ignore(audit => audit.Result).Ignore(audit => audit.ObjectType).Ignore(audit => audit.ObjectId);
+        }
 
         ConfigureAlerts(modelBuilder);
         ConfigureCases(modelBuilder);
@@ -74,6 +79,11 @@ public sealed class TenantDbContext : DbContext
 
     private void ValidateTenantWrites()
     {
+        if (ChangeTracker.Entries<TenantAudit>().Any(entry => entry.State is EntityState.Modified or EntityState.Deleted))
+        {
+            throw new InvalidOperationException("Audit records are append-only.");
+        }
+
         if (SharedTenantId is not Guid tenantId)
         {
             return;

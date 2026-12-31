@@ -216,6 +216,8 @@ public sealed partial class SocService
         return new PlatformAudit
         {
             Actor = user.Id.ToString(),
+            ActorType = "User",
+            Result = "Succeeded",
             Action = action,
             TenantId = tenant,
             Target = target
@@ -227,15 +229,56 @@ public sealed partial class SocService
         Guid scope,
         string actor,
         string action,
-        string target)
+        string? target,
+        string? objectType = null,
+        Guid? objectId = null,
+        string actorType = "User",
+        string result = "Succeeded")
     {
         tenantDb.Audit.Add(new TenantAudit
         {
             ScopeId = scope,
             Actor = actor,
+            ActorType = actorType,
+            Result = result,
+            ObjectType = objectType,
+            ObjectId = objectId,
             Action = action,
             Target = target
         });
+    }
+
+    internal async Task LogOperationalOutcome(
+        string action, string result, string objectType, Guid? actorId = null, string? actorType = null)
+    {
+        db.Audit.Add(new PlatformAudit
+        {
+            Actor = actorId?.ToString() ?? "",
+            ActorType = actorType,
+            Action = action,
+            Result = result,
+            ObjectType = objectType
+        });
+        await db.SaveChangesAsync();
+    }
+
+    internal async Task<T> AuditOperation<T>(AppUser user, string action, string objectType, Func<Task<T>> operation)
+    {
+        try
+        {
+            return await operation();
+        }
+        catch (SocException exception) when (exception.Status is 400 or 403 or 404 or 409)
+        {
+            // The object may be outside the actor's workspace. Never record request IDs as verified context.
+            await LogOperationalOutcome(action, "Denied", objectType, user.Id, "User");
+            throw;
+        }
+        catch (DbUpdateException)
+        {
+            await LogOperationalOutcome(action, "Failed", objectType, user.Id, "User");
+            throw;
+        }
     }
 
     internal async Task<Tenant> Tenant(Guid? id)

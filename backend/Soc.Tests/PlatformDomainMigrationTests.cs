@@ -90,8 +90,10 @@ public class PlatformDomainMigrationTests
             };
             var organization = new DomainOrganization { Name = "Legacy organization" };
             var membership = new DomainCustomerOrganization { Customer = customer, Organization = organization };
-            database.AddRange(user, tenant, scope, source, platformAudit, membership);
+            database.AddRange(user, tenant, scope, source, membership);
             await database.SaveChangesAsync();
+            await database.Database.ExecuteSqlInterpolatedAsync(
+                $"INSERT INTO [platform].[Audit] ([Id], [Actor], [Action], [TenantId], [Target], [CreatedAt]) VALUES ({platformAudit.Id}, {platformAudit.Actor}, {platformAudit.Action}, {platformAudit.TenantId}, {platformAudit.Target}, {platformAudit.CreatedAt})");
             await database.Database.ExecuteSqlInterpolatedAsync(
                 $"INSERT INTO [platform].[Assignments] ([Id], [UserId], [TenantId], [ScopeId]) VALUES ({assignment.Id}, {user.Id}, {tenant.Id}, {scope.Id})");
 
@@ -136,7 +138,9 @@ public class PlatformDomainMigrationTests
                 (storedMembership.CustomerOrgId, storedMembership.CustomerId, storedMembership.Customer.Email,
                     storedMembership.organizationId, storedMembership.Organization.Name));
 
+            await database.Database.MigrateAsync();
             var storedPlatformAudit = await database.Audit.SingleAsync();
+            Assert.Null(storedPlatformAudit.Result);
             Assert.Equal((platformAudit.Id, platformAudit.Actor, platformAudit.Action, platformAudit.Target,
                     platformAudit.TenantId, platformAudit.CreatedAt),
                 (storedPlatformAudit.Id, storedPlatformAudit.Actor, storedPlatformAudit.Action, storedPlatformAudit.Target,

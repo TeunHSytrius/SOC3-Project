@@ -119,7 +119,8 @@ public sealed class TicketAssignmentServiceTests
             Assert.Equal(secondAlert.Id, changed.GetProperty("ClassifiedAlertId").GetGuid());
             Assert.Equal(policy.Deadline, changed.GetProperty("PolicyDeadline").GetDateTimeOffset());
             Assert.Equal("v1", changed.GetProperty("PolicyVersion").GetString());
-            Assert.Equal("Extra afstemming nodig", changed.GetProperty("OverrideReason").GetString());
+            Assert.True(changed.GetProperty("HasOverrideReason").GetBoolean());
+            Assert.False(changed.TryGetProperty("OverrideReason", out _));
         }
         finally
         {

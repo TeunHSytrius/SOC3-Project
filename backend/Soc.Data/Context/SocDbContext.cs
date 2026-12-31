@@ -38,6 +38,26 @@ public sealed class SocDbContext : IdentityDbContext<AppUser, IdentityRole<Guid>
     public DbSet<DomainEntities.Employee> Employees => Set<DomainEntities.Employee>();
     public DbSet<DomainEntities.Evidence> Evidences => Set<DomainEntities.Evidence>();
 
+    public override int SaveChanges(bool acceptAllChangesOnSuccess)
+    {
+        ValidateAuditWrites();
+        return base.SaveChanges(acceptAllChangesOnSuccess);
+    }
+
+    public override Task<int> SaveChangesAsync(bool acceptAllChangesOnSuccess, CancellationToken cancellationToken = default)
+    {
+        ValidateAuditWrites();
+        return base.SaveChangesAsync(acceptAllChangesOnSuccess, cancellationToken);
+    }
+
+    private void ValidateAuditWrites()
+    {
+        if (ChangeTracker.Entries<PlatformAudit>().Any(entry => entry.State is EntityState.Modified or EntityState.Deleted))
+        {
+            throw new InvalidOperationException("Audit records are append-only.");
+        }
+    }
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         base.OnModelCreating(modelBuilder);

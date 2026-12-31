@@ -210,6 +210,7 @@ builder.Services.AddScoped<TicketAssignmentService>();
 builder.Services.AddScoped<TicketWorkflow>();
 builder.Services.AddScoped<ClassificationService>();
 builder.Services.AddScoped<IApiKeyValidator, ApiKeyValidator>();
+builder.Services.AddScoped<AlertIngestAudit>();
 builder.Services.AddSingleton<ApiErrorLog>();
 var app = builder.Build();
 if (!demo)

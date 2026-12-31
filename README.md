@@ -729,7 +729,7 @@ Deactivatie van klanten en gebruikers en het verwijderen van gebruikers via soft
 
 US-48A beperkt zich tot de bestaande beheerfunctionaliteit.
 
-Operationele auditregistratie voor alert ingest, triage, tickets en onderzoeken valt buiten deze story.
+Operationele auditregistratie valt onder US-48. Zie [operationele audit en dekkingsmatrix](docs/AUDIT.md), [objectautorisatie](docs/OBJECT-AUTHORIZATION.md) en [testbewijs](docs/US-48-TESTBEWIJS.md).
 
 De append-only-eigenschap geldt op applicatieniveau. US-48A introduceert geen cryptografisch onveranderbare opslag en biedt geen garantie tegen rechtstreekse wijzigingen door een SQL Server-systeembeheerder.
 
