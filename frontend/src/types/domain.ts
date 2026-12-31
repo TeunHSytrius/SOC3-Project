@@ -1,4 +1,6 @@
-export const roles = [
+import type { Role } from './soc';
+
+export const roles: Role[] = [
   'Analist',
   'Senior analist',
   'Beheerder',

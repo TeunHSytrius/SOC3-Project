@@ -198,6 +198,7 @@ public sealed class PlatformAuditIntegrationTests
             IsActive = true
         };
 
+        administrator.PlatformRole = new PlatformRoleAssignment { UserId = administrator.Id, CanReadAudit = true };
         var result = await users.CreateAsync(administrator);
 
         Assert.True(

@@ -177,7 +177,13 @@ public class TenantUpgradeTests
 
             var replacement = new AppUser { Id = Guid.NewGuid(), UserName = "new-owner" };
             platform.Add(replacement);
-            platform.Assignments.Add(new RoleAssignment { UserId = replacement.Id, TenantId = tenant.Id, ScopeId = scope.Id });
+            platform.Assignments.Add(new RoleAssignment
+            {
+                UserId = replacement.Id,
+                TenantId = tenant.Id,
+                ScopeId = scope.Id,
+                Role = replacement.Role
+            });
             await platform.SaveChangesAsync();
 
             // Exercise a handover through the persisted owner and tenant audit fields.

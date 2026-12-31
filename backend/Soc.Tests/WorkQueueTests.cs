@@ -30,31 +30,66 @@ public sealed class WorkQueueTests
     [InlineData("Onbekend", WorkQueueView.None)]
     public void ViewFor_MapsEveryRole(string role, WorkQueueView expected)
     {
+        Assert.Equal(expected, RolePolicy.WorkQueueViewFor(role));
         Assert.Equal(expected, WorkQueueService.ViewFor(role));
     }
 
     [Fact]
     public void ViewFor_CoversTheWholeRoleCatalog()
     {
-        var scopeOrOwn = SocRoles.All.Where(role => WorkQueueService.ViewFor(role) != WorkQueueView.None);
+        var scopeOrOwn = SocRoles.All.Where(role => RolePolicy.WorkQueueViewFor(role) != WorkQueueView.None);
         Assert.Equal(
             new[] { SocRoles.Analist, SocRoles.SeniorAnalist, SocRoles.SecurityCoordinator, SocRoles.SocTeamleider, SocRoles.SystemOwner }.Order(),
             scopeOrOwn.Order());
     }
 
-    [Theory]
-    [InlineData(SocRoles.Beheerder)]
-    [InlineData(SocRoles.Klant)]
-    [InlineData(SocRoles.Accountmanager)]
-    [InlineData(SocRoles.TicketIntakeOfficer)]
-    public async Task Query_RolesWithoutWorkQueue_AreForbiddenBeforeAnyDataAccess(string role)
+    [SqlServerFact]
+    public async Task Query_RolesWithoutWorkQueue_AreForbidden()
     {
-        var service = new WorkQueueService(null!, null!, null!, null!);
+        await RunAsync(async fixture =>
+        {
+            var tenant = await fixture.Tenant("Noord");
+            foreach (string role in SocRoles.All.Where(role => role != SocRoles.Beheerder &&
+                RolePolicy.WorkQueueViewFor(role) == WorkQueueView.None))
+            {
+                var user = await fixture.User(role, tenant);
+                var exception = await Assert.ThrowsAsync<SocException>(
+                    () => fixture.Service.Query(user, new WorkQueueQuery()));
+                Assert.Equal(403, exception.Status);
+            }
+            Assert.Equal(403, (await Assert.ThrowsAsync<SocException>(
+                () => fixture.Service.Query(fixture.Admin, new WorkQueueQuery()))).Status);
+        });
+    }
 
-        var exception = await Assert.ThrowsAsync<SocException>(
-            () => service.Query(new AppUser { Role = role }, new WorkQueueQuery()));
+    [SqlServerFact]
+    public async Task QueryAndDetail_KeepOwnAndFullVisibilitySeparateByScope()
+    {
+        await RunAsync(async fixture =>
+        {
+            var own = await fixture.Tenant("Noord");
+            var full = await fixture.AddScope(own, "Tweede scope");
+            var otherCustomer = await fixture.Tenant("Zuid");
+            var user = await fixture.User(SocRoles.Analist, own);
+            fixture.Platform.Assignments.AddRange(
+                new RoleAssignment { UserId = user.Id, TenantId = full.Tenant.Id, ScopeId = full.ScopeId, Role = SocRoles.SeniorAnalist },
+                new RoleAssignment { UserId = user.Id, TenantId = otherCustomer.Tenant.Id, ScopeId = otherCustomer.ScopeId, Role = SocRoles.Accountmanager });
+            await fixture.Platform.SaveChangesAsync();
 
-        Assert.Equal(403, exception.Status);
+            var hidden = NewAlert(own, "HIDDEN", T0);
+            var visible = NewAlert(full, "FULL", T0);
+            await fixture.Seed(own, database => database.Alerts.AddRange(hidden, visible,
+                NewAlert(own, "OWN", T0, owner: user.Id)));
+            await fixture.Seed(otherCustomer, database => database.Alerts.Add(NewAlert(otherCustomer, "FOREIGN", T0, owner: user.Id)));
+
+            var page = await fixture.Service.Query(user, new WorkQueueQuery());
+            Assert.Equal(["FULL", "OWN"], page.Items.Select(item => item.Number).Order());
+            Assert.Equal("FULL", (await fixture.Service.Detail(user, full.Tenant.Id, visible.Id)).Item.Number);
+            Assert.Equal(404, (await Assert.ThrowsAsync<SocException>(
+                () => fixture.Service.Detail(user, own.Tenant.Id, hidden.Id))).Status);
+            Assert.Equal(403, (await Assert.ThrowsAsync<SocException>(
+                () => fixture.Service.Query(user, new WorkQueueQuery { OrganizationId = otherCustomer.Tenant.Id }))).Status);
+        });
     }
 
     [Fact]
@@ -210,6 +245,50 @@ public sealed class WorkQueueTests
                 () => fixture.Service.Detail(owner, north.Tenant.Id, unrelated.Id))).Status);
             Assert.Equal(404, (await Assert.ThrowsAsync<SocException>(
                 () => fixture.Service.Detail(owner, south.Tenant.Id, foreign.Id))).Status);
+
+            // The assignment alone grants nothing once the role is revoked.
+            await fixture.Platform.Assignments.Where(grant => grant.UserId == owner.Id).ExecuteDeleteAsync();
+            Assert.Equal(403, (await Assert.ThrowsAsync<SocException>(
+                () => fixture.Service.Query(owner, new WorkQueueQuery()))).Status);
+            Assert.Equal(403, (await Assert.ThrowsAsync<SocException>(
+                () => fixture.Service.Detail(owner, north.Tenant.Id, own.Id))).Status);
+        });
+    }
+
+    [SqlServerFact]
+    public async Task AnalystAndOwner_ApplyRestrictionsPerObjectAndScope()
+    {
+        await RunAsync(async fixture =>
+        {
+            var north = await fixture.Tenant("North");
+            var other = await fixture.AddScope(north, "Other");
+            var user = await fixture.User(SocRoles.Analist, north, other);
+            var colleague = await fixture.User(SocRoles.Analist, north);
+            fixture.Platform.Assignments.Add(new RoleAssignment
+            {
+                UserId = user.Id,
+                TenantId = north.Tenant.Id,
+                ScopeId = north.ScopeId,
+                Role = SocRoles.SystemOwner
+            });
+            await fixture.Platform.SaveChangesAsync();
+            var ticket = NewCase(north, user.Id, colleague.Id);
+            var hiddenTicket = NewCase(other, user.Id, colleague.Id);
+            var limited = NewAlert(north, "LIMITED", T0, ticket: ticket);
+            var full = NewAlert(north, "FULL", T0, owner: user.Id);
+            var hidden = NewAlert(other, "HIDDEN", T0, ticket: hiddenTicket);
+            await fixture.Seed(north, db =>
+            {
+                db.Cases.AddRange(ticket, hiddenTicket);
+                db.Alerts.AddRange(full, limited, hidden);
+            });
+            var items = (await fixture.Service.Query(user, new WorkQueueQuery())).Items;
+            Assert.Equal(["FULL", "LIMITED"], items.Select(item => item.Number).Order());
+            Assert.Null(items.Single(item => item.Id == limited.Id).Source);
+            Assert.True((await fixture.Service.Detail(user, north.Tenant.Id, limited.Id)).Restricted);
+            Assert.False((await fixture.Service.Detail(user, north.Tenant.Id, full.Id)).Restricted);
+            Assert.Equal(404, (await Assert.ThrowsAsync<SocException>(
+                () => fixture.Service.Detail(user, north.Tenant.Id, hidden.Id))).Status);
         });
     }
 
@@ -262,13 +341,14 @@ public sealed class WorkQueueTests
             }
 
             var queue = new WorkQueueService(fixture.Platform, fixture.Factory, fixture.Core, policies);
-            var ownerQueue = await queue.Query(owner, new WorkQueueQuery { Status = "New" });
-            var item = Assert.Single(ownerQueue.Items);
+            var senior = await fixture.User(SocRoles.SeniorAnalist, north);
+            var seniorQueue = await queue.Query(senior, new WorkQueueQuery { Status = "New" });
+            var item = Assert.Single(seniorQueue.Items);
             Assert.Equal(northAlert.Id, item.Id);
             Assert.Equal(overrideDeadline, item.Deadline);
             Assert.Equal("Met", item.SlaStatus);
 
-            var detail = await queue.Detail(coordinator, north.Tenant.Id, northAlert.Id);
+            var detail = await queue.Detail(senior, north.Tenant.Id, northAlert.Id);
             Assert.NotNull(detail.Sla);
             Assert.Equal(northAlert.FirstHandledAt, detail.Sla.Response.CompletedAt);
             Assert.Equal(options.Deadline, detail.Sla.Resolution.PolicyDeadline);
@@ -286,7 +366,7 @@ public sealed class WorkQueueTests
             Assert.Equal(0, report.MissingPolicy);
             Assert.Equal(403, (await Assert.ThrowsAsync<SocException>(() =>
                 reporting.QueryAsync(teamLead, south.Tenant.Id, T0, T0.AddDays(1), default))).Status);
-        }, useSharedTables: true);
+        });
     }
 
     [SqlServerFact]
@@ -296,7 +376,7 @@ public sealed class WorkQueueTests
         {
             var north = await fixture.Tenant("Noord");
             var south = await fixture.Tenant("Zuid");
-            var coordinator = await fixture.User(SocRoles.SecurityCoordinator, north);
+            var coordinator = await fixture.User(SocRoles.SeniorAnalist, north);
 
             await fixture.Seed(north, db => db.Alerts.Add(NewAlert(north, "N-1", T0)));
             await fixture.Seed(south, db => db.Alerts.Add(NewAlert(south, "S-1", T0)));
@@ -319,7 +399,7 @@ public sealed class WorkQueueTests
         await RunAsync(async fixture =>
         {
             var north = await fixture.Tenant("Noord");
-            var lead = await fixture.User(SocRoles.SocTeamleider, north);
+            var lead = await fixture.User(SocRoles.SeniorAnalist, north);
 
             await fixture.Seed(north, db => db.Alerts.AddRange(
                 NewAlert(north, "NEW-HIGH", T0, AlertStatus.New, PriorityLevel.High),
@@ -425,7 +505,7 @@ public sealed class WorkQueueTests
         await RunAsync(async fixture =>
         {
             var north = await fixture.Tenant("Noord");
-            var lead = await fixture.User(SocRoles.SocTeamleider, north);
+            var lead = await fixture.User(SocRoles.SeniorAnalist, north);
             var alert = NewAlert(north, "A-1", T0);
 
             await fixture.Seed(north, db => db.Alerts.Add(alert));
@@ -509,7 +589,7 @@ public sealed class WorkQueueTests
             var north = await fixture.Tenant("Noord");
             var south = await fixture.Tenant("Zuid");
             var northOther = await fixture.AddScope(north, "Productie");
-            var lead = await fixture.User(SocRoles.SocTeamleider, north);
+            var lead = await fixture.User(SocRoles.SeniorAnalist, north);
             var visible = NewAlert(north, "N-ALG", T0);
             var otherScope = NewAlert(northOther, "N-PROD", T0);
             var otherCustomer = NewAlert(south, "S-1", T0);
@@ -695,7 +775,7 @@ public sealed class WorkQueueTests
         await RunAsync(async fixture =>
         {
             var north = await fixture.Tenant("Noord");
-            var coordinator = await fixture.User(SocRoles.SecurityCoordinator, north);
+            var coordinator = await fixture.User(SocRoles.SeniorAnalist, north);
             var ticketOwner = await fixture.User(SocRoles.Analist, north);
 
             var ticket = NewCase(north, ticketOwner.Id, null);
@@ -750,7 +830,7 @@ public sealed class WorkQueueTests
             var south = await fixture.Tenant("Zuid");
             var owner = await fixture.User(SocRoles.Analist, north);
             var otherAnalyst = await fixture.User(SocRoles.Analist, north);
-            var southLead = await fixture.User(SocRoles.SocTeamleider, south);
+            var southLead = await fixture.User(SocRoles.SeniorAnalist, south);
             var intake = await fixture.User(SocRoles.TicketIntakeOfficer, north);
             var customer = await fixture.User(SocRoles.Klant, north);
 
@@ -782,8 +862,7 @@ public sealed class WorkQueueTests
         });
     }
 
-    // US-04-T03: list and detail per role over two customers match a direct query on the tenant schemas
-    // under the approved rights matrix (TO §8.2): Analyst own leading work, scope roles their customers, others 403.
+    // US-04-T03: list and detail follow the implemented role matrix across two tenants.
     [SqlServerFact]
     public async Task RightsMatrix_ListAndDetailMatchDirectQuery_ForEveryRoleOverTwoCustomers()
     {
@@ -803,7 +882,7 @@ public sealed class WorkQueueTests
                 await fixture.User(SocRoles.TicketIntakeOfficer, north, south),
                 await fixture.User(SocRoles.Klant, north),
                 await fixture.User(SocRoles.Accountmanager, north, south),
-                await fixture.User(SocRoles.Beheerder, north, south)
+                fixture.Admin
             };
 
             // The analyst leads N-OWN and, through the ticket, S-TICKET; the earlier alert owner no longer counts.
@@ -865,10 +944,10 @@ public sealed class WorkQueueTests
             await AssertSees(analyst, Expected(row => row.Leading == analyst.Id));
             await AssertSees(otherAnalyst, Expected(row => row.Leading == otherAnalyst.Id));
             await AssertSees(senior, Expected(row => row.Organization == north.Tenant.Id));
+
             await AssertSees(coordinator, Expected(_ => true));
             await AssertSees(lead, Expected(row => row.Organization == south.Tenant.Id));
             await AssertSees(systemOwner, []);
-
             foreach (var user in denied)
             {
                 var list = await Assert.ThrowsAsync<SocException>(() => fixture.Service.Query(user, new WorkQueueQuery()));
@@ -889,7 +968,7 @@ public sealed class WorkQueueTests
         {
             var north = await fixture.Tenant("Noord");
             var south = await fixture.Tenant("Zuid");
-            var lead = await fixture.User(SocRoles.SocTeamleider, north, south);
+            var lead = await fixture.User(SocRoles.SeniorAnalist, north, south);
 
             await fixture.Seed(north, db => db.Alerts.Add(NewAlert(north, "N-1", T0)));
             await fixture.Service.Query(lead, new WorkQueueQuery());
@@ -965,18 +1044,18 @@ public sealed class WorkQueueTests
         Guid? owner = null,
         ResearchCase? ticket = null,
         string source = "Microsoft Sentinel") => new()
-    {
-        ScopeId = tenant.ScopeId,
-        Number = number,
-        Title = $"Melding {number}",
-        Description = "Testmelding",
-        Source = source,
-        Status = status,
-        Priority = priority,
-        OwnerId = owner,
-        CreatedAt = receivedAt,
-        CaseId = ticket?.Id
-    };
+        {
+            ScopeId = tenant.ScopeId,
+            Number = number,
+            Title = $"Melding {number}",
+            Description = "Testmelding",
+            Source = source,
+            Status = status,
+            Priority = priority,
+            OwnerId = owner,
+            CreatedAt = receivedAt,
+            CaseId = ticket?.Id
+        };
 
     private static ResearchCase NewCase(TenantFixture tenant, Guid? owner, Guid? investigator)
     {
@@ -1005,6 +1084,7 @@ public sealed class WorkQueueTests
 
     private sealed class Fixture(IServiceProvider services, AppUser administrator)
     {
+        public AppUser Admin => administrator;
         public SocDbContext Platform { get; } = services.GetRequiredService<SocDbContext>();
         public TenantDbFactory Factory { get; } = services.GetRequiredService<TenantDbFactory>();
         public WorkQueueService Service { get; } = services.GetRequiredService<WorkQueueService>();
@@ -1045,7 +1125,8 @@ public sealed class WorkQueueTests
             {
                 UserId = user.Id,
                 TenantId = tenant.Tenant.Id,
-                ScopeId = tenant.ScopeId
+                ScopeId = tenant.ScopeId,
+                Role = role
             }));
             await Platform.SaveChangesAsync();
             return user;
@@ -1059,7 +1140,7 @@ public sealed class WorkQueueTests
         }
     }
 
-    private static async Task RunAsync(Func<Fixture, Task> test, bool useSharedTables = false)
+    private static async Task RunAsync(Func<Fixture, Task> test)
     {
         var connectionString = SqlServerTestDatabase.CreateConnectionString();
         var registrations = new ServiceCollection();
@@ -1068,7 +1149,7 @@ public sealed class WorkQueueTests
         registrations.AddSingleton<IConfiguration>(new ConfigurationBuilder().Build());
         registrations.AddDataProtection().UseEphemeralDataProtectionProvider();
         registrations.AddDbContext<SocDbContext>(options => options.UseSqlServer(connectionString));
-        registrations.AddSingleton(new TenantDbFactory(connectionString, useSharedTables));
+        registrations.AddSingleton(new TenantDbFactory(connectionString, useSharedTables: true));
         registrations.AddIdentityCore<AppUser>(options => options.User.RequireUniqueEmail = true)
             .AddRoles<IdentityRole<Guid>>()
             .AddEntityFrameworkStores<SocDbContext>();
@@ -1085,6 +1166,8 @@ public sealed class WorkQueueTests
         try
         {
             await PlatformDomainBaseline.MigrateForStartupAsync(database);
+            await scope.ServiceProvider.GetRequiredService<TenantDbFactory>()
+                .MigrateSharedStorageAsync(database);
 
             var administrator = new AppUser
             {
@@ -1096,6 +1179,7 @@ public sealed class WorkQueueTests
                 Role = SocRoles.Beheerder,
                 IsActive = true
             };
+            administrator.PlatformRole = new PlatformRoleAssignment { UserId = administrator.Id };
             await scope.ServiceProvider.GetRequiredService<UserManager<AppUser>>().CreateAsync(administrator);
 
             await test(new Fixture(scope.ServiceProvider, administrator));

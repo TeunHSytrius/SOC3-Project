@@ -38,8 +38,7 @@ De werkvoorraad gebruikt de bestaande klant- en scopebinding en filtert
 op de actuele ticketeigenaar. De eigenaar krijgt nummer, klant, status,
 prioriteit, eigenaar, deadline en SLA-tijden van het eigen ticket.
 Alertbron, vrije tekst, payload en alert- en tickethistorie zitten
-buiten deze voorlopige toegang. US-45 en US-48 moeten de toegestane
-velden en historie bevestigen voordat die toegang kan worden uitgebreid.
+buiten deze toegang. Bij gecombineerde rollen bepaalt de [werkvoorraadmatrix](WORKQUEUE.md#3-rol--en-objecttoegang) per object welke gegevens zichtbaar zijn.
 
 ## Testbewijs
 

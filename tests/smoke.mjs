@@ -1248,6 +1248,107 @@ await verifyAuditAuthorization(admin, analyst, customer, guest);
 
 console.log("PASS: US-48A platform audit integrity.");
 
+// US-45: aanvullende rollen gebruiken bestaande klant- en scopekoppelingen.
+const scopedPassword = "ScopedRoleSmoke2026!";
+const scopedEmail = `scoped-role-${unique}@example.test`;
+const scopedAccount = await admin.post("users", {
+  name: "Meervoudige rollen test",
+  email: scopedEmail,
+  password: scopedPassword,
+  role: "Accountmanager",
+  organizationIds: [north.id, delta.id],
+});
+const scopedClient = new Client();
+await scopedClient.post("auth/login", {
+  username: scopedEmail,
+  password: scopedPassword,
+});
+const initialScopedRoles = (await scopedClient.ok("auth/me")).scopedRoles;
+const scopedPath = `users/${scopedAccount.id}/scoped-roles`;
+const scopedGrant = {
+  tenantId: north.id,
+  scopeId: northScope.scopeId,
+  role: "Analist",
+};
+
+assert.equal(
+  (
+    await guest.request(scopedPath, {
+      method: "POST",
+      body: { grants: [scopedGrant] },
+    })
+  ).status,
+  401,
+);
+assert.equal(
+  (
+    await scopedClient.request(scopedPath, {
+      method: "POST",
+      body: { grants: [scopedGrant] },
+    })
+  ).status,
+  403,
+);
+assert.equal(
+  (
+    await admin.request(scopedPath, {
+      method: "POST",
+      body: { grants: [scopedGrant] },
+      csrf: false,
+    })
+  ).status,
+  400,
+);
+const scopedAdministrator = await admin.ok("auth/me");
+assert.equal(
+  (
+    await admin.request(`users/${scopedAdministrator.id}/scoped-roles`, {
+      method: "POST",
+      body: { grants: [] },
+    })
+  ).status,
+  400,
+);
+for (const grants of [
+  [scopedGrant, scopedGrant],
+  [{ ...scopedGrant, role: "analist" }],
+  [{ ...scopedGrant, role: "Beheerder" }],
+  [{ ...scopedGrant, tenantId: delta.id }],
+  [{ ...scopedGrant, scopeId: unknownId }],
+]) {
+  assert.equal(
+    (await admin.request(scopedPath, { method: "POST", body: { grants } }))
+      .status,
+    400,
+  );
+}
+assert.equal((await scopedClient.ok("auth/me")).requiresTwoFactorSetup, false);
+assert.equal(
+  (await scopedClient.ok("auth/me")).permissions.managePlatform,
+  false,
+);
+assert.equal((await scopedClient.request("users")).status, 403);
+
+const scopedResult = await admin.post(scopedPath, {
+  grants: [...initialScopedRoles, scopedGrant],
+});
+assert(
+  scopedResult.scopedRoles.some(
+    (grant) =>
+      grant.tenantId === scopedGrant.tenantId &&
+      grant.scopeId === scopedGrant.scopeId &&
+      grant.role === scopedGrant.role,
+  ),
+);
+assert.equal((await scopedClient.ok("auth/me")).requiresTwoFactorSetup, true);
+assert.equal((await scopedClient.request("organizations")).status, 403);
+await admin.post(scopedPath, { grants: initialScopedRoles });
+assert.equal((await scopedClient.ok("auth/me")).requiresTwoFactorSetup, false);
+assert.equal((await scopedClient.ok("organizations")).length, 2);
+console.log(
+  "PASS: US-45 scoped roles, CSRF, authorization and mandatory 2FA in an existing session.",
+);
+
 // ============================================================
 // US-04 Werkvoorraad
 // ============================================================
@@ -1414,13 +1515,13 @@ console.log("PASS: US-48A platform audit integrity.");
       linked.every((item) => item.responsibleFor !== "Alert"),
   );
 
-  // Klantisolatie: een teamleider met alleen Northstar ziet geen andere klant.
+  // Klantisolatie: een senior analist met alleen Northstar ziet geen andere klant.
   const leadEmail = `werkvoorraad-${unique}@soc.demo`;
   await admin.post("users", {
-    name: "Werkvoorraad teamleider",
+    name: "Werkvoorraad senior analist",
     email: leadEmail,
     password: "TestAccount2026!",
-    role: "SOC-teamleider",
+    role: "Senior analist",
     organizationIds: [north.id],
   });
   const lead = new Client();
@@ -1436,7 +1537,7 @@ console.log("PASS: US-48A platform audit integrity.");
   );
   assert.equal((await queue(lead, `?organizationId=${delta.id}`)).status, 403);
 
-  // US-04-T03: rechtenmatrix uit TO §8.2 tegen de echte API.
+  // US-04-T03: current safe work queue role matrix against the real API.
   const processUser = async (role, organizationIds) => {
     const email = `werkvoorraad-${role.replace(/\W+/g, "-").toLowerCase()}-${unique}@soc.demo`;
     await admin.post("users", {
@@ -1454,38 +1555,18 @@ console.log("PASS: US-48A platform audit integrity.");
     return client;
   };
 
-  // Security Coordinator ziet precies het werk van de toegewezen klanten.
-  const coordinator = await processUser("Security Coordinator", [
-    north.id,
-    delta.id,
-  ]);
-  const coordinatorQueue = await ok(coordinator, "?pageSize=100");
-  const allowed = new Set([north.id, delta.id]);
-  assert(coordinatorQueue.totalCount > 0, "Coordinator ziet geen werk");
-  assert(
-    coordinatorQueue.items.every((item) => allowed.has(item.organizationId)),
-    "Coordinator ziet een niet-toegewezen klant",
-  );
-  assert.deepEqual(
-    coordinatorQueue.items.map((item) => item.id).sort(),
-    all.items
-      .filter((item) => allowed.has(item.organizationId))
-      .map((item) => item.id)
-      .sort(),
-    "Coordinator ziet niet hetzelfde werk als de senior analist voor dezelfde klanten",
-  );
-  const otherCustomer = all.items.find(
-    (item) => !allowed.has(item.organizationId),
-  );
-  if (otherCustomer) {
-    assert.equal(
-      (await coordinator.request(detailPath(otherCustomer))).status,
-      404,
-      "Coordinator opent detail van een niet-toegewezen klant",
-    );
+  for (const role of ["Security Coordinator", "SOC-teamleider"]) {
+    const client = await processUser(role, [north.id, delta.id]);
+    const expected = all.items.filter((item) => [north.id, delta.id].includes(item.organizationId));
+    const actual = await ok(client, "?pageSize=100");
+    assert.equal(actual.totalCount, expected.length);
+    assert.deepEqual(actual.items.map((item) => item.id), expected.map((item) => item.id));
+    assert.equal((await client.request(detailPath(expected[0]))).status, 200);
+    const foreign = all.items.find((item) => ![north.id, delta.id].includes(item.organizationId));
+    assert(foreign);
+    assert.equal((await client.request(detailPath(foreign))).status, 404);
   }
 
-  // Ticket Intake Officer heeft geen werkvoorraad.
   for (const role of ["Ticket Intake Officer"]) {
     const client = await processUser(role, [north.id]);
     assert.equal((await queue(client)).status, 403, `${role}: lijst`);
@@ -1625,7 +1706,13 @@ console.log("PASS: US-48A platform audit integrity.");
 
   // T01: vóór intake, verkeerde rol, andermans melding en klant worden geweigerd.
   assert.equal((await classify(analyst, ownAlert)).status, 409, "Vóór intake");
-  assert.equal((await classify(coordinator, ownAlert)).status, 403);
+  const coordinator = processRoleAccounts[1].session;
+  const localAlert = leadQueue.items[0];
+  const outside = all.items.find((item) => item.organizationId !== north.id);
+  assert(outside);
+  assert.equal((await coordinator.ok(classificationPath(localAlert))).canClassify, false);
+  assert.equal((await classify(coordinator, localAlert)).status, 403);
+  assert.equal((await classify(coordinator, outside)).status, 404);
   assert.equal((await classify(customer, ownAlert)).status, 403);
   const otherAlert = all.items.find(
     (item) => item.ownerId !== analystMe.id && item.ticketId === null,
@@ -1673,10 +1760,20 @@ console.log("PASS: US-48A platform audit integrity.");
   });
   assert.equal(result.status, "UnderInvestigation");
   assert.equal(Date.parse(result.deadline), Date.parse(overrideDeadline));
-  const assignedRow = (await ok(systemOwner.session)).items.find((item) => item.id === candidate.id);
+  const assignedRow = (await ok(lead)).items.find((item) => item.id === candidate.id);
   assert(assignedRow, "Toegewezen ticket ontbreekt in de werkvoorraad");
   assert.equal(assignedRow.deadline, result.deadline);
   assert(assignedRow.slaStatus);
+  const ownerQueue = await ok(systemOwner.session);
+  // A ticket can group multiple alerts. Compare every visible row with that ticket.
+  const assignedAlerts = leadQueue.items.filter((item) => item.ticketId === candidate.ticketId);
+  assert.equal(ownerQueue.totalCount, assignedAlerts.length);
+  assert.deepEqual(ownerQueue.items.map((item) => item.id), assignedAlerts.map((item) => item.id));
+  for (const item of ownerQueue.items) {
+    assert.equal(item.ticketOwnerId, systemOwner.account.id);
+    assert.equal(item.source, null);
+    assert.equal(item.title, null);
+  }
   const assignedDetail = await systemOwner.session.ok(detailPath(candidate));
   assert.equal(assignedDetail.original, null);
   assert.equal(assignedDetail.description, null);
@@ -1694,13 +1791,13 @@ console.log("PASS: US-48A platform audit integrity.");
 
   const reportQuery = "sla-report?from=2026-11-01T00:00:00Z&to=2026-12-01T00:00:00Z";
   assert.equal((await assignmentCoordinator.request(reportQuery)).status, 403);
-  const report = await lead.ok(reportQuery);
+  const report = await teamLeader.session.ok(reportQuery);
   assert.equal(report.length, 1);
   assert.equal(report[0].totals.organizationId, north.id);
   assert.equal(report[0].currentPolicy.version, "demo-v1");
   assert(report[0].totals.response.started > 0);
   assert(report[0].totals.resolution.started > 0);
-  assert.equal((await lead.request(`${reportQuery}&organizationId=${delta.id}`)).status, 403);
+  assert.equal((await teamLeader.session.request(`${reportQuery}&organizationId=${delta.id}`)).status, 403);
   console.log("PASS: US-06 toewijzing, US-08 SLA en US-09 klantgebonden rapportage.");
 
 }

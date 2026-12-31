@@ -66,7 +66,7 @@ public class PlatformDomainMigrationTests
         await using var database = OpenIsolatedDatabase();
         try
         {
-            await database.Database.EnsureCreatedAsync();
+            await CreateUntrackedBaselineAsync(database);
             await database.Database.ExecuteSqlRawAsync(
                 "ALTER TABLE [platform].[Tenants] ADD CONSTRAINT [DF_Tenants_ResponseMinutes] DEFAULT (60) FOR [ResponseMinutes];");
             var user = new AppUser { Id = Guid.NewGuid(), UserName = "legacy-analyst" };
@@ -90,8 +90,10 @@ public class PlatformDomainMigrationTests
             };
             var organization = new DomainOrganization { Name = "Legacy organization" };
             var membership = new DomainCustomerOrganization { Customer = customer, Organization = organization };
-            database.AddRange(user, tenant, scope, assignment, source, platformAudit, membership);
+            database.AddRange(user, tenant, scope, source, platformAudit, membership);
             await database.SaveChangesAsync();
+            await database.Database.ExecuteSqlInterpolatedAsync(
+                $"INSERT INTO [platform].[Assignments] ([Id], [UserId], [TenantId], [ScopeId]) VALUES ({assignment.Id}, {user.Id}, {tenant.Id}, {scope.Id})");
 
             var tenantFactory = new TenantDbFactory(database.Database.GetConnectionString()!);
             await tenantFactory.ProvisionAsync(tenant);
@@ -114,13 +116,14 @@ public class PlatformDomainMigrationTests
             database.ChangeTracker.Clear();
 
             Assert.EndsWith("_" + BaselineName, Assert.Single(await database.Database.GetAppliedMigrationsAsync()));
-            Assert.Equal(user.UserName, (await database.Users.SingleAsync()).UserName);
+            Assert.Equal(user.UserName, (await database.Users.IgnoreAutoIncludes().SingleAsync()).UserName);
             var storedTenant = await database.Tenants.SingleAsync();
             Assert.Equal((tenant.Id, tenant.Name, tenant.ResponseMinutes),
                 (storedTenant.Id, storedTenant.Name, storedTenant.ResponseMinutes));
             Assert.Equal(tenant.Id, (await database.Scopes.SingleAsync()).TenantId);
 
-            var storedAssignment = await database.Assignments.SingleAsync();
+            var storedAssignment = await database.Database.SqlQueryRaw<RoleAssignment>(
+                "SELECT *, CAST(NULL AS nvarchar(30)) AS [Role], CAST(0 AS bit) AS [IsPrimary] FROM [platform].[Assignments]").SingleAsync();
             Assert.Equal((assignment.Id, user.Id, tenant.Id, scope.Id),
                 (storedAssignment.Id, storedAssignment.UserId, storedAssignment.TenantId, storedAssignment.ScopeId));
             var storedSource = await database.Sources.SingleAsync();
@@ -155,7 +158,7 @@ public class PlatformDomainMigrationTests
         await using var database = OpenIsolatedDatabase();
         try
         {
-            await database.Database.EnsureCreatedAsync();
+            await CreateUntrackedBaselineAsync(database);
             var migrations = database.GetService<IMigrationsAssembly>();
             var baseline = Assert.Single(migrations.Migrations,
                 migration => migration.Key.EndsWith("_" + BaselineName, StringComparison.Ordinal));
@@ -181,7 +184,7 @@ public class PlatformDomainMigrationTests
             database.ChangeTracker.Clear();
 
             Assert.EndsWith("_" + BaselineName, Assert.Single(await database.Database.GetAppliedMigrationsAsync()));
-            var storedUser = await database.Users.SingleAsync();
+            var storedUser = await database.Users.IgnoreAutoIncludes().SingleAsync();
             Assert.Equal(user.Id, storedUser.Id);
             Assert.Null(storedUser.DeletedAt);
             var storedTenant = await database.Tenants.SingleAsync();
@@ -200,7 +203,7 @@ public class PlatformDomainMigrationTests
         await using var database = OpenIsolatedDatabase();
         try
         {
-            await database.Database.EnsureCreatedAsync();
+            await CreateUntrackedBaselineAsync(database);
             await database.Database.ExecuteSqlRawAsync(
                 """
                 ALTER TABLE [platform].[Tenants] ADD CONSTRAINT [DF_Tenants_ResponseMinutes] DEFAULT (90) FOR [ResponseMinutes];
@@ -224,4 +227,9 @@ public class PlatformDomainMigrationTests
     private static SocDbContext OpenDatabase(string connectionString) =>
         new(new DbContextOptionsBuilder<SocDbContext>().UseSqlServer(connectionString).Options);
 
+    private static async Task CreateUntrackedBaselineAsync(SocDbContext database)
+    {
+        await database.GetService<IMigrator>().MigrateAsync(BaselineName);
+        await database.Database.ExecuteSqlRawAsync("DROP TABLE [dbo].[__EFMigrationsHistory]");
+    }
 }

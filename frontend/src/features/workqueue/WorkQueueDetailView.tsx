@@ -7,7 +7,7 @@ import { SLOW_LOAD_MS, detailLoadingLabel, parseSelection } from './workQueue';
 
 interface WorkQueueDetailViewProps {
   selected: string;
-  mayAssign: boolean;
+  mayAssign: (tenantId: string, scopeId: string) => boolean;
   refreshQueue: () => void;
   onBack: () => void;
 }
@@ -45,7 +45,7 @@ export default function WorkQueueDetailView({
       <WorkQueueDetails
         detail={state.data}
         onBack={onBack}
-        mayAssign={mayAssign}
+        mayAssign={mayAssign(state.data.item.organizationId, state.data.item.scopeId)}
         onChanged={retry}
         onAssigned={() => {
           retry();

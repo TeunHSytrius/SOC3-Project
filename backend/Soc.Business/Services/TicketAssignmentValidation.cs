@@ -25,7 +25,7 @@ public sealed class TicketAssignmentValidation(SocDbContext platform)
         string? rowVersion,
         CancellationToken cancellationToken = default)
     {
-        Require(coordinator is { Role: SocRoles.SecurityCoordinator, IsActive: true, DeletedAt: null });
+        Require(coordinator is { IsActive: true, DeletedAt: null });
         Require(ownerId != coordinator.Id, "Je kunt het ticket niet aan jezelf toewijzen.");
         Require(ownerId != Guid.Empty, "Kies een eigenaar.", 400);
         Require(!int.TryParse(priority, out _), "Ongeldige prioriteit.", 400);
@@ -35,7 +35,7 @@ public sealed class TicketAssignmentValidation(SocDbContext platform)
             from assignment in platform.Assignments
             join scope in platform.Scopes on assignment.ScopeId equals scope.Id
             join tenant in platform.Tenants on scope.TenantId equals tenant.Id
-            where assignment.UserId == coordinator.Id && assignment.ScopeId == ticket.ScopeId &&
+            where assignment.Role == SocRoles.SecurityCoordinator && assignment.UserId == coordinator.Id && assignment.ScopeId == ticket.ScopeId &&
                 assignment.TenantId == tenantId && tenant.Id == tenantId && tenant.IsActive
             select assignment.Id).AnyAsync(cancellationToken);
         Require(coordinatorHasScope);
@@ -44,8 +44,7 @@ public sealed class TicketAssignmentValidation(SocDbContext platform)
 
         var owner = await platform.Users.AsNoTracking().SingleOrDefaultAsync(user =>
             user.Id == ownerId && user.IsActive && user.DeletedAt == null &&
-            user.Role == SocRoles.SystemOwner &&
-            platform.Assignments.Any(assignment => assignment.UserId == user.Id &&
+            platform.Assignments.Any(assignment => assignment.UserId == user.Id && assignment.Role == SocRoles.SystemOwner &&
                 assignment.TenantId == tenantId && assignment.ScopeId == ticket.ScopeId),
             cancellationToken);
 

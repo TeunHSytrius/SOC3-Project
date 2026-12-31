@@ -8,12 +8,13 @@ using static Soc.Business.Services.SocService;
 
 namespace Soc.Business.Services;
 
+[Flags]
 public enum WorkQueueView
 {
-    None,
-    Own,
-    AssignedTickets,
-    Scope
+    None = 0,
+    Own = 1,
+    AssignedTickets = 2,
+    Scope = 4
 }
 
 public sealed record WorkQueueFilter(
@@ -33,7 +34,7 @@ public enum WorkQueueSort
     Priority
 }
 
-// US-04: one shared query over the tenant schemas the user is assigned to.
+// US-04: one shared query over the assigned tenants in workflow storage.
 // One row per alert; a linked ticket and investigation lead responsibility (docs/WORKQUEUE.md §2).
 public sealed class WorkQueueService(
     SocDbContext db,
@@ -47,14 +48,21 @@ public sealed class WorkQueueService(
     private static readonly AlertStatus[] ClosedAlertStatuses = [AlertStatus.Dismissed, AlertStatus.Resolved];
     private static readonly TicketStatus[] ClosedTicketStatuses = [TicketStatus.Resolved, TicketStatus.Closed];
 
-    // Rights matrix for the work queue as approved in TO §8.2; see docs/WORKQUEUE.md §3. Deny by default.
-    public static WorkQueueView ViewFor(string role) => role switch
+    public static WorkQueueView ViewFor(string role) => RolePolicy.WorkQueueViewFor(role);
+
+    internal static async Task<Dictionary<Guid, Dictionary<Guid, WorkQueueView>>> AllowedScopes(
+        SocDbContext db, AppUser user, bool includeAssignedTickets = true)
     {
-        SocRoles.Analist => WorkQueueView.Own,
-        SocRoles.SystemOwner => WorkQueueView.AssignedTickets,
-        SocRoles.SeniorAnalist or SocRoles.SecurityCoordinator or SocRoles.SocTeamleider => WorkQueueView.Scope,
-        _ => WorkQueueView.None
-    };
+        var grants = await new RolePolicy(db).ScopedRolesAsync(user);
+        var allowed = grants.Select(grant => (grant.TenantId, grant.ScopeId, View: ViewFor(grant.Role)))
+            .Where(grant => grant.View != WorkQueueView.None &&
+                (includeAssignedTickets || grant.View != WorkQueueView.AssignedTickets))
+            .GroupBy(grant => grant.TenantId)
+            .ToDictionary(tenant => tenant.Key, tenant => tenant.GroupBy(grant => grant.ScopeId)
+                .ToDictionary(scope => scope.Key, scope => scope.Aggregate(WorkQueueView.None, (view, grant) => view | grant.View)));
+        Require(allowed.Count > 0);
+        return allowed;
+    }
 
     // Without a ticket the alert owner is responsible. Once linked, the investigation owner leads,
     // falling back to the ticket owner; the earlier alert owner no longer counts.
@@ -104,11 +112,14 @@ public sealed class WorkQueueService(
 
     public async Task<WorkQueuePage> Query(AppUser user, WorkQueueQuery query)
     {
-        var view = ViewFor(user.Role);
-        Require(view != WorkQueueView.None);
-
+        var allowed = await AllowedScopes(db, user);
         var filter = Validate(query);
-        var workspaces = await platform.Workspaces(user, filter.OrganizationId);
+        Require(filter.OrganizationId is not { } tenantId || allowed.ContainsKey(tenantId));
+        var workspaces = (await platform.Workspaces(user, filter.OrganizationId))
+            .Where(workspace => allowed.ContainsKey(workspace.Tenant.Id))
+            .Select(workspace => (workspace.Tenant, Scopes: workspace.Scopes
+                .Where(allowed[workspace.Tenant.Id].ContainsKey).ToList()))
+            .ToList();
 
         // Every tenant returns at most its first page*pageSize rows; the merged order decides the page.
         var window = filter.Page * filter.PageSize;
@@ -119,7 +130,7 @@ public sealed class WorkQueueService(
         foreach (var (tenant, scopes) in workspaces)
         {
             await using var tenantDb = factory.Open(tenant);
-            var alerts = Filtered(Visible(tenantDb.Alerts.AsNoTracking(), view, user.Id, scopes), filter);
+            var alerts = Filtered(Visible(tenantDb.Alerts.AsNoTracking(), user.Id, scopes, allowed[tenant.Id]), filter);
 
             total += await alerts.CountAsync();
 
@@ -139,7 +150,8 @@ public sealed class WorkQueueService(
         var page = Order(rows, filter.Sort)
             .Skip((filter.Page - 1) * filter.PageSize)
             .Take(filter.PageSize)
-            .Select(entry => ToItem(entry.Row, entry.Tenant, view, Indicator(entry.Row, entry.Tenant, now)))
+            .Select(entry => ToItem(entry.Row, entry.Tenant, ViewForRow(entry.Row, user.Id, allowed[entry.Tenant.Id][entry.Row.ScopeId]),
+                Indicator(entry.Row, entry.Tenant, now)))
             .ToList();
 
         var items = await WithOwnerNames(page);
@@ -158,27 +170,34 @@ public sealed class WorkQueueService(
     // Same visibility as the list, independent of filters and paging. Unknown and unauthorized give the same 404.
     public async Task<WorkQueueDetail> Detail(AppUser user, Guid organizationId, Guid alertId)
     {
-        var view = ViewFor(user.Role);
-        Require(view != WorkQueueView.None);
+        var allowed = await AllowedScopes(db, user);
+        if (!allowed.TryGetValue(organizationId, out var views))
+        {
+            throw new SocException(404, "Melding niet gevonden.");
+        }
 
-        var workspace = (await platform.Workspaces(user))
+        var (tenant, scopes) = (await platform.Workspaces(user))
             .FirstOrDefault(candidate => candidate.Tenant.Id == organizationId);
-        Require(workspace.Tenant is not null, "Melding niet gevonden.", 404);
+        if (tenant is null)
+        {
+            throw new SocException(404, "Melding niet gevonden.");
+        }
 
-        var (tenant, scopes) = workspace;
         await using var tenantDb = factory.Open(tenant);
-        var alerts = Visible(tenantDb.Alerts.AsNoTracking(), view, user.Id, scopes)
+        var alerts = Visible(tenantDb.Alerts.AsNoTracking(), user.Id,
+                scopes.Where(views.ContainsKey), views)
             .Where(alert => alert.Id == alertId);
 
-        var row = await Project(alerts).SingleOrDefaultAsync();
-        Require(row is not null, "Melding niet gevonden.", 404);
+        var row = await Project(alerts).SingleOrDefaultAsync()
+            ?? throw new SocException(404, "Melding niet gevonden.");
 
-        var indicator = Indicator(row!, tenant!, DateTimeOffset.UtcNow);
-        var item = (await WithOwnerNames([ToItem(row!, tenant!, view, indicator)])).Single();
-        var ticket = await TicketDetail(tenantDb, row!, view == WorkQueueView.AssignedTickets);
+        var view = ViewForRow(row, user.Id, views[row.ScopeId]);
+        var indicator = Indicator(row, tenant, DateTimeOffset.UtcNow);
+        var item = (await WithOwnerNames([ToItem(row, tenant, view, indicator)])).Single();
+        var ticket = await TicketDetail(tenantDb, row, view == WorkQueueView.AssignedTickets);
         if (view == WorkQueueView.AssignedTickets)
         {
-            await AuditDetail(user, tenant!, tenantDb, item, alertId);
+            await AuditDetail(user, tenant, tenantDb, item, alertId);
             return new WorkQueueDetail { Item = item, Ticket = ticket, Sla = indicator, Restricted = true };
         }
 
@@ -210,7 +229,7 @@ public sealed class WorkQueueService(
         var truncated = original is not null && original.Length > AlertDetailLimits.MaxOriginalLength;
         var ocsf = OcsfFields.Extract(extra.NormalizedPayload);
 
-        await AuditDetail(user, tenant!, tenantDb, item, alertId);
+        await AuditDetail(user, tenant, tenantDb, item, alertId);
 
         return new WorkQueueDetail
         {
@@ -275,32 +294,30 @@ public sealed class WorkQueueService(
             OwnerId = ticket.OwnerId,
             OwnerName = ownerName,
             Deadline = ticket.Deadline,
-            InvestigationStatus = row.InvestigationStatus?.ToString()
+            InvestigationStatus = restricted ? null : row.InvestigationStatus?.ToString()
         };
     }
 
     internal static IQueryable<Alert> Visible(
         IQueryable<Alert> alerts,
-        WorkQueueView view,
         Guid userId,
-        List<Guid> scopes)
+        IEnumerable<Guid> scopes,
+        Dictionary<Guid, WorkQueueView> views)
     {
-        alerts = alerts.Where(alert => scopes.Contains(alert.ScopeId));
+        var fullScopes = scopes.Where(scope => views[scope].HasFlag(WorkQueueView.Scope)).ToArray();
+        var ownScopes = scopes.Where(scope => views[scope].HasFlag(WorkQueueView.Own)).ToArray();
 
-        if (view == WorkQueueView.AssignedTickets)
-        {
-            return alerts.Where(alert => alert.Case != null && alert.Case.OwnerId == userId);
-        }
+        var ticketScopes = scopes.Where(scope => views[scope].HasFlag(WorkQueueView.AssignedTickets)).ToArray();
 
         // Same rule as Responsible(): only the current leading responsible sees the work.
-        return view == WorkQueueView.Own
-            ? alerts.Where(alert =>
+        return alerts.Where(alert => fullScopes.Contains(alert.ScopeId) ||
+            ticketScopes.Contains(alert.ScopeId) && alert.Case != null && alert.Case.OwnerId == userId ||
+            ownScopes.Contains(alert.ScopeId) && (
                 (alert.CaseId == null && alert.OwnerId == userId) ||
                 (alert.Case != null && alert.Case.Investigation != null && alert.Case.Investigation.OwnerId != null &&
                     alert.Case.Investigation.OwnerId == userId) ||
                 (alert.Case != null && (alert.Case.Investigation == null || alert.Case.Investigation.OwnerId == null) &&
-                    alert.Case.OwnerId == userId))
-            : alerts;
+                    alert.Case.OwnerId == userId)));
     }
 
     private static IQueryable<Alert> Filtered(IQueryable<Alert> alerts, WorkQueueFilter filter)
@@ -386,6 +403,19 @@ public sealed class WorkQueueService(
         return WorkflowSla.Indicator(response, resolution);
     }
 
+    // A ticket owner with an analyst role only gets full detail when leading that work.
+    private static WorkQueueView ViewForRow(Row row, Guid userId, WorkQueueView views)
+    {
+        if (views.HasFlag(WorkQueueView.Scope))
+        {
+            return WorkQueueView.Scope;
+        }
+        var (ownerId, _) = Responsible(row.AlertOwnerId, row.TicketId, row.TicketOwnerId, row.InvestigationOwnerId);
+        return views.HasFlag(WorkQueueView.Own) && ownerId == userId
+            ? WorkQueueView.Own
+            : WorkQueueView.AssignedTickets;
+    }
+
     private static WorkQueueItem ToItem(Row row, Tenant tenant, WorkQueueView view, SlaIndicatorDto? indicator)
     {
         var restricted = view == WorkQueueView.AssignedTickets;
@@ -431,13 +461,13 @@ public sealed class WorkQueueService(
     // Same order as SQL Server, including its uniqueidentifier ordering for ties.
     private static IEnumerable<(Tenant Tenant, Row Row)> Order(
         IEnumerable<(Tenant Tenant, Row Row)> rows, WorkQueueSort sort) => sort switch
-    {
-        WorkQueueSort.Newest => rows.OrderByDescending(entry => entry.Row.CreatedAt)
-            .ThenByDescending(entry => new SqlGuid(entry.Row.Id)),
-        WorkQueueSort.Priority => rows.OrderByDescending(entry => (int?)entry.Row.Priority ?? 0)
-            .ThenBy(entry => entry.Row.CreatedAt).ThenBy(entry => new SqlGuid(entry.Row.Id)),
-        _ => rows.OrderBy(entry => entry.Row.CreatedAt).ThenBy(entry => new SqlGuid(entry.Row.Id))
-    };
+        {
+            WorkQueueSort.Newest => rows.OrderByDescending(entry => entry.Row.CreatedAt)
+                .ThenByDescending(entry => new SqlGuid(entry.Row.Id)),
+            WorkQueueSort.Priority => rows.OrderByDescending(entry => (int?)entry.Row.Priority ?? 0)
+                .ThenBy(entry => entry.Row.CreatedAt).ThenBy(entry => new SqlGuid(entry.Row.Id)),
+            _ => rows.OrderBy(entry => entry.Row.CreatedAt).ThenBy(entry => new SqlGuid(entry.Row.Id))
+        };
 
     private async Task<List<WorkQueueItem>> WithOwnerNames(List<WorkQueueItem> page)
     {

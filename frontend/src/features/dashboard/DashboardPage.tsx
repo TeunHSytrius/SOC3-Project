@@ -1,6 +1,7 @@
 import type { State } from '../../types/soc';
 import type { WorkspaceActions } from '../../types/workspace';
 import { Badge, Button, PageHeader, Panel, Table } from '../../components/Ui';
+import { selectedTenant } from '../../app/workspaceState';
 import { canOpenPage } from '../../app/navigation';
 import WorkQueueDashboard from '../workqueue/WorkQueueDashboard';
 
@@ -44,7 +45,9 @@ export default function DashboardPage({ state, navigate, isAdmin }: DashboardPro
           </Table>
         </Panel>
       )}
-      {canOpenPage(user, 'alerts') && <WorkQueueDashboard state={state} navigate={navigate} />}
+      {canOpenPage(user, 'alerts', selectedTenant(state)) && (
+        <WorkQueueDashboard state={{ org: selectedTenant(state) }} navigate={navigate} />
+      )}
       <Panel title="Mijn account">
         <div className="bodypad">
           <p>Rol: {user.role}</p>

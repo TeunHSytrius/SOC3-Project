@@ -28,7 +28,7 @@ public sealed class TicketAssignmentServiceTests
             platform.AddRange(tenant, scope, coordinator, owner, replacement);
             platform.Assignments.AddRange(new[] { coordinator, owner, replacement }.Select(user => new RoleAssignment
             {
-                UserId = user.Id, TenantId = tenant.Id, ScopeId = scope.Id
+                UserId = user.Id, Role = user.Role, TenantId = tenant.Id, ScopeId = scope.Id
             }));
             await platform.SaveChangesAsync();
 

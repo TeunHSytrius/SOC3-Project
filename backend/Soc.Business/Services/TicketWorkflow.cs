@@ -16,7 +16,6 @@ public sealed class TicketWorkflow(
 {
     public async Task<TicketAssignmentOptions?> OptionsAsync(AppUser user, Guid tenantId, Guid alertId)
     {
-        Require(user.Role == SocRoles.SecurityCoordinator);
         var (tenant, alert, ticket) = await LoadAsync(user, tenantId, alertId);
         var policy = ticket is null ? null : policies.At(tenant, ticket.CreatedAt);
         if (ticket is null || policy is null || !TicketAssignmentValidation.IsEligibleForAssignment(
@@ -27,8 +26,8 @@ public sealed class TicketWorkflow(
         }
 
         var owners = await db.Users.AsNoTracking()
-            .Where(owner => owner.IsActive && owner.DeletedAt == null && owner.Role == SocRoles.SystemOwner &&
-                db.Assignments.Any(link => link.UserId == owner.Id && link.TenantId == tenant.Id && link.ScopeId == alert.ScopeId))
+            .Where(owner => owner.IsActive && owner.DeletedAt == null &&
+                db.Assignments.Any(link => link.UserId == owner.Id && link.Role == SocRoles.SystemOwner && link.TenantId == tenant.Id && link.ScopeId == alert.ScopeId))
             .OrderBy(owner => owner.Name)
             .Select(owner => new TicketOwnerOption(owner.Id, owner.Name)).ToListAsync();
 
@@ -39,7 +38,6 @@ public sealed class TicketWorkflow(
 
     public async Task<TicketAssignmentResult> AssignAsync(AppUser user, Guid tenantId, Guid alertId, TicketAssignmentRequest request)
     {
-        Require(user.Role == SocRoles.SecurityCoordinator);
         var (tenant, alert, ticket) = await LoadAsync(user, tenantId, alertId);
         if (ticket is null)
         {
@@ -57,7 +55,7 @@ public sealed class TicketWorkflow(
 
     private async Task<(Tenant Tenant, Alert Alert, ResearchCase? Ticket)> LoadAsync(AppUser user, Guid tenantId, Guid alertId)
     {
-        var (tenant, scopes) = (await platform.Workspaces(user)).FirstOrDefault(item => item.Tenant.Id == tenantId);
+        var (tenant, scopes) = (await platform.Workspaces(user, role: SocRoles.SecurityCoordinator)).FirstOrDefault(item => item.Tenant.Id == tenantId);
         if (tenant is null)
         {
             throw new SocException(404, "Melding niet gevonden.");

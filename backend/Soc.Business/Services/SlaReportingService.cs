@@ -15,10 +15,9 @@ public sealed class SlaReportingService(SocService platform, TenantDbFactory fac
     public async Task<IReadOnlyList<SlaReportCustomer>> QueryAsync(
         AppUser user, Guid? organizationId, DateTimeOffset from, DateTimeOffset to, CancellationToken cancellationToken)
     {
-        Require(user.Role == SocRoles.SocTeamleider);
         var now = DateTimeOffset.UtcNow;
         Require(from < to, "De rapportageperiode is ongeldig.", 400);
-        var workspaces = await platform.Workspaces(user, organizationId);
+        var workspaces = await platform.Workspaces(user, organizationId, role: SocRoles.SocTeamleider);
         var results = new List<SlaReportCustomer>();
         foreach (var (tenant, scopes) in workspaces.OrderBy(workspace => workspace.Tenant.Name))
         {

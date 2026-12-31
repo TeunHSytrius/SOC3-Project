@@ -56,7 +56,14 @@ export default function WorkQueuePage({ state, navigate }: WorkQueuePageProps) {
     return (
       <WorkQueueDetailView
         selected={state.selected}
-        mayAssign={state.user?.role === 'Security Coordinator'}
+        mayAssign={(tenantId, scopeId) =>
+          state.user?.scopedRoles?.some(
+            (grant) =>
+              grant.tenantId === tenantId &&
+              grant.scopeId === scopeId &&
+              grant.role === 'Security Coordinator',
+          ) ?? false
+        }
         refreshQueue={retry}
         onBack={() => navigate('alerts')}
       />

@@ -200,6 +200,8 @@ builder.Services.AddScoped<SocService>();
 builder.Services.AddScoped<OrganizationService>();
 builder.Services.AddScoped<AdministrationService>();
 builder.Services.AddScoped<UserManagementService>();
+builder.Services.AddScoped<RolePolicy>();
+builder.Services.AddScoped<ScopedRoleService>();
 builder.Services.AddScoped<ApiKeyService>();
 builder.Services.AddScoped<WorkQueueService>();
 builder.Services.AddScoped<SlaPolicyCatalog>();

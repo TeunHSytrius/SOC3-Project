@@ -72,7 +72,7 @@ git pull --ff-only origin develop
 docker compose up --build --wait --wait-timeout 360
 ```
 
-Het commando bouwt de frontend en backend en wacht op de SQL Server-healthcheck. De demo past bij het starten eerst de EF Core-migraties toe en initialiseert daarna de klantschema’s en demoaccounts. Een volume van vóór de migraties vereist eerst de [baselineprocedure](#ef-core-baseline-voor-platform-en-domain). Bij een succesvolle start staan app en sqlserver op healthy. Open [http://localhost:8081](http://localhost:8081). Log in met een groepsaccount uit de [README](../README.md) en het initiële wachtwoord `Demo2026!`.
+Het commando bouwt de frontend en backend en wacht op de SQL Server-healthcheck. De demo past bij het starten eerst de EF Core-migraties toe en initialiseert daarna de gedeelde workflowtabellen en demoaccounts. Een bestaande installatie met legacy-klantschema’s doorloopt de gedocumenteerde migratie naar gedeelde tabellen. Een volume van vóór de migraties vereist eerst de [baselineprocedure](#ef-core-baseline-voor-platform-en-domain). Bij een succesvolle start staan app en sqlserver op healthy. Open [http://localhost:8081](http://localhost:8081). Log in met een groepsaccount uit de [README](../README.md) en het initiële wachtwoord `Demo2026!`.
 
 ```bash
 docker compose ps
@@ -277,7 +277,7 @@ Gebruik een eigen SQL Server-database en stel `ConnectionStrings:Soc` in volgens
 de instructies hierboven. Installeer `dotnet-ef` 10.0.16 voor de EF-commando's.
 
 De standaard demo-opstart via Docker en het native ontwikkelprofiel passen de
-migraties automatisch toe vóór het aanmaken van demogegevens en klantschema’s.
+migraties automatisch toe vóór het aanmaken van demogegevens en gedeelde workflowtabellen.
 Voor een lege database buiten de demo-opstart voer je de migraties apart uit
 vanuit de hoofdmap.
 
@@ -325,6 +325,52 @@ latere upgrades uit met `dotnet ef database update`. Gebruik voor terugval na
 een afgeronde upgrade de eerder gemaakte back-up volgens de herstelprocedure
 van jouw SQL Server. Een downgrade tot migratie `0` verwijdert de tabellen
 van de baseline.
+
+### Rolmigraties en gedeelde workflowopslag
+
+De upgrade vanaf `InitialPlatformAndDomain` doorloopt achtereenvolgens
+`20261210104334_AddScopedRoles` en `20261211112215_ExplicitRoleAssignments`.
+De eerste migratie introduceert de tussentabel. De tweede neemt geldige
+toewijzingen over en verwijdert die tabel. Beide migraties blijven afzonderlijk
+behouden omdat hun versies al op de gedeelde featurebranch staan. Herschrijven
+of samenvoegen kan de migratiegeschiedenis laten afwijken van databases die een
+van beide migratie-ID's al hebben vastgelegd; EF Core voert een reeds toegepaste
+migratie niet opnieuw uit. Dat kan bestaande upgrades verstoren. Voeg latere
+wijzigingen daarom als nieuwe migratie toe. Controleer de toegepaste versies
+met `SELECT MigrationId FROM dbo.__EFMigrationsHistory ORDER BY MigrationId;`.
+
+Controleer na de upgrade Identity, 2FA, een bestaande login en de
+[roltoewijzingen](ROLES.md#5-meerdere-rollen-us-45). Volg buiten de demo
+daarna de [overgang naar gedeelde workflowtabellen](#workflowgegevens-overzetten-naar-gedeelde-tabellen).
+Behoud de oude klantschema’s voor verificatie en herstel.
+
+### Eerste auditaccount bij een bestaande installatie
+
+De upgrade geeft bestaande beheerders geen auditinzage. Als er al een actieve
+auditbeheerder is, laat die de andere accounts via het [platformcontract](ROLES.md#5-meerdere-rollen-us-45)
+beheren. Alleen als er geen actieve auditbeheerder is, voert een bevoegde
+databasebeheerder de volgende stappen uit op de bedoelde database.
+
+1. Maak een herstelbare back-up. Leg de keuze voor één bestaande actieve
+   platformbeheerder vast en controleer diens gebruikers-ID, identiteit en
+   werkende 2FA met een tweede bevoegde persoon. Gebruik geen demoaccount.
+2. Gebruik een afgeschermde SQL-sessie met een herleidbare beheerlogin.
+   Voer vanuit de projectmap in SQLCMD-modus onderstaande batch uit met de
+   gecontroleerde GUID. Het script weigert een ontbrekende of ongeschikte
+   gebruiker en stopt zodra er al een actieve auditbeheerder is.
+
+```sql
+DECLARE @id uniqueidentifier = 'VERVANG-DOOR-GECONTROLEERDE-GUID';
+EXEC sys.sp_set_session_context @key=N'SOC.AuditUserId', @value=@id;
+GO
+:r backend/Soc.Data/Scripts/BootstrapAudit.sql
+```
+
+3. Controleer in `platform.Audit` de actie `Eerste auditbevoegdheid ingericht`,
+   de beheerlogin en de doel-ID. Verifieer na een 2FA-login toegang tot
+   `GET /api/v1/audit` voor het gekozen account en `403` voor een beheerder
+   zonder auditrecht. Sluit de SQL-sessie. Het [script](../backend/Soc.Data/Scripts/BootstrapAudit.sql)
+   kent uitsluitend auditinzage toe en schrijft het auditrecord in dezelfde transactie.
 
 ### TLS en proxyconfiguratie voor niet-demo-omgevingen
 
@@ -448,7 +494,7 @@ klant, met een filter op die klant-ID. `platform.Tenants.SchemaName`
 blijft beschikbaar als verwijzing naar de bron van de migratie.
 
 Stop de API en andere schrijvers, maak een herstelbare back-up en oefen
-op een kopie. Zorg dat alle platformmigraties zijn toegepast. Herstel
+op een kopie. Pas eerst alle `SocDbContext`-migraties voor `platform` en `domain` toe. Herstel
 eventuele ongeldige legacy scopes vóór de overgang met de procedure
 hieronder. Voer daarna met de bestaande databaseverbinding uit:
 
@@ -485,6 +531,8 @@ automatisch door dezelfde migratie voordat de werkvoorraad opent.
 
 ### Oude klantschema’s voorbereiden voor de overgang
 
+`upgrade-tenant-schemas` en `recover-tenant-investigation` zijn alleen beschikbaar vóór de overgang. Na registratie van de gedeelde opslag weigert de applicatie beide commando’s.
+
 Maak een herstelbare back-up, stop schrijvende processen en oefen de upgrade
 op een kopie. Registreer zo nodig eerst de US-46A-baseline en pas alle
 `SocDbContext`-migraties toe. Upgrade daarna de bestaande klantschema’s vanuit de
@@ -493,6 +541,8 @@ hoofdmap met dezelfde databaseverbinding:
 ```bash
 dotnet run --project backend/Soc.Api --no-launch-profile -- upgrade-tenant-schemas
 ```
+
+De platformmigraties omvatten ook de US-45-rolmigratie. Zie het rollencontract voor behoud van accounts en de afzonderlijke auditbevoegdheid. [Rollen en migratie](ROLES.md#5-meerdere-rollen-us-45)
 
 Per klantschema worden de bestaande kolommen aangepast en wordt zo nodig
 `Investigations` aangemaakt. Historische onderzoekstekst uit `Cases` wordt
@@ -554,11 +604,12 @@ in de oude tabellen voor een afzonderlijk beoordeelde omzetting.
 
 ### 2.6 Testen zonder Docker
 
-Voer de backendtests uit vanuit de hoofdmap:
+Voer vanuit de hoofdmap de backendtests, frontendtests en frontendbuild uit. Stel voor een volledige uitvoering eerst `SOC_SQL_TEST_CONNECTION` in zoals hieronder beschreven.
 
 ```bash
 dotnet test backend/Soc.Tests/Soc.Tests.csproj
 cd frontend
+npm test
 npm run build
 cd ..
 ```

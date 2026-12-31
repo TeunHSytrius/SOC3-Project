@@ -2,6 +2,7 @@ using Microsoft.Extensions.Configuration;
 using System.Text.Json;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
+using Soc.Business.DTOs;
 using Soc.Business.Models;
 using Soc.Data.Context;
 using Soc.Data.Entities;
@@ -14,6 +15,7 @@ public sealed partial class SocService
     private readonly TenantDbFactory factory;
     private readonly UserManager<AppUser> users;
     private readonly IConfiguration config;
+    private readonly RolePolicy rolePolicy;
 
     public SocService(SocDbContext db, TenantDbFactory factory, UserManager<AppUser> users, IConfiguration config)
     {
@@ -21,6 +23,7 @@ public sealed partial class SocService
         this.factory = factory;
         this.users = users;
         this.config = config;
+        rolePolicy = new RolePolicy(db);
     }
 
     public static void Require(bool condition, string message = "Toegang geweigerd.", int status = 403)
@@ -46,8 +49,7 @@ public sealed partial class SocService
         return password!;
     }
 
-    public static bool Analyst(AppUser user) => user.Role is SocRoles.Analist or SocRoles.SeniorAnalist;
-    public static void Admin(AppUser user) => Require(user.Role == SocRoles.Beheerder);
+    public static void Admin(AppUser user) => Require(RolePolicy.IsAdministrator(user));
     internal static bool Closed(ResearchCase researchCase) => researchCase.Status == TicketStatus.Closed;
 
     internal static PriorityLevel Priority(string? value)
@@ -65,9 +67,9 @@ public sealed partial class SocService
         return value;
     }
 
-    private bool NeedsTwoFactor(AppUser user)
+    private bool NeedsTwoFactor(AppUser user, ScopedRoleGrant[] grants)
     {
-        bool internalRole = SocRoles.InternalRoles.Contains(user.Role);
+        bool internalRole = RolePolicy.RequiresTwoFactor(user, grants);
 
         if (user.TwoFactorEnabled || !internalRole)
         {
@@ -75,7 +77,7 @@ public sealed partial class SocService
         }
 
         bool demoAccount = config.GetValue<bool>("Demo:Enabled") &&
-            user.Email!.EndsWith("@soc.demo", StringComparison.OrdinalIgnoreCase);
+            user.Email?.EndsWith("@soc.demo", StringComparison.OrdinalIgnoreCase) == true;
 
         return !demoAccount;
     }
@@ -85,18 +87,26 @@ public sealed partial class SocService
         var user = await users.GetUserAsync(principal);
 
         Require(user is { IsActive: true }, "Log opnieuw in.", 401);
-        Require(allowSetup || !NeedsTwoFactor(user!), "Stel eerst tweestapsverificatie in via Account.", 403);
+        if (!allowSetup && !user!.TwoFactorEnabled)
+        {
+            var grants = await rolePolicy.ScopedRolesAsync(user);
+            Require(!NeedsTwoFactor(user, grants), "Stel eerst tweestapsverificatie in via Account.", 403);
+        }
 
         return user!;
     }
 
-    public async Task<object> PublicUser(AppUser user)
+    public async Task<object> PublicUser(AppUser user, bool showScopedRoles = false)
     {
-        var organizationIds = await db.Assignments
-            .Where(assignment => assignment.UserId == user.Id)
-            .Select(assignment => assignment.TenantId)
-            .Distinct()
-            .ToArrayAsync();
+        var grants = await rolePolicy.ScopedRolesAsync(user);
+        var requiresTwoFactorSetup = NeedsTwoFactor(user, grants);
+        var workQueueScopes = requiresTwoFactorSetup ? [] : grants
+            .Where(grant => RolePolicy.Allows(grant.Role, ScopePermission.ViewWorkQueue))
+            .Select(grant => new { grant.TenantId, grant.ScopeId }).Distinct().ToArray();
+        var organizationIds = showScopedRoles
+            ? await db.Assignments.Where(assignment => assignment.UserId == user.Id)
+                .Select(assignment => assignment.TenantId).Distinct().ToArrayAsync()
+            : grants.Select(grant => grant.TenantId).Distinct().ToArray();
 
         return new
         {
@@ -106,8 +116,17 @@ public sealed partial class SocService
             user.Role,
             user.IsActive,
             user.TwoFactorEnabled,
-            requiresTwoFactorSetup = NeedsTwoFactor(user),
-            organizationIds
+            requiresTwoFactorSetup,
+            scopedRoles = requiresTwoFactorSetup && !showScopedRoles ? [] : grants,
+            permissions = new
+            {
+                managePlatform = !requiresTwoFactorSetup && RolePolicy.IsAdministrator(user),
+                canReadAudit = !requiresTwoFactorSetup && RolePolicy.CanReadAudit(user),
+                analyzeAlerts = !requiresTwoFactorSetup &&
+                    grants.Any(grant => RolePolicy.IsAnalystRole(grant.Role)),
+                workQueueScopes
+            },
+            organizationIds = requiresTwoFactorSetup && !showScopedRoles ? [] : organizationIds
         };
     }
 
@@ -116,23 +135,45 @@ public sealed partial class SocService
         var publicUser = await PublicUser(user);
 
         var workspaces = await (
-            from assignment in db.Assignments
+            from assignment in rolePolicy.ActiveAssignments(user.Id)
             join scope in db.Scopes on assignment.ScopeId equals scope.Id
             join tenant in db.Tenants on assignment.TenantId equals tenant.Id
-            where assignment.UserId == user.Id
             select new
             {
                 workspaceId = tenant.Id,
                 tenantName = tenant.Name,
                 scopeId = scope.Id,
                 scopeName = scope.Name
-            }).ToListAsync();
+            }).Distinct().ToListAsync();
 
         return new
         {
             user = publicUser,
             workspaces
         };
+    }
+
+    public async Task<object> ScopeAccess(AppUser user, Guid tenantId, Guid scopeId)
+    {
+        var roles = await rolePolicy.EffectiveRolesAsync(user, tenantId, scopeId);
+        Require(roles.Length > 0, "Werkruimte niet gevonden.", 404);
+        var permissions = Enum.GetValues<ScopePermission>()
+            .Where(permission => roles.Any(role => RolePolicy.Allows(role, permission)))
+            .ToArray();
+        return new
+        {
+            tenantId,
+            scopeId,
+            roles,
+            permissions
+        };
+    }
+
+    public async Task RequireWorkQueueAccess(AppUser user, Guid tenantId, Guid scopeId)
+    {
+        var roles = await rolePolicy.EffectiveRolesAsync(user, tenantId, scopeId);
+        Require(roles.Length > 0, "Werkruimte niet gevonden.", 404);
+        Require(roles.Any(role => RolePolicy.Allows(role, ScopePermission.ViewWorkQueue)));
     }
 
     public async Task Log(
@@ -203,25 +244,35 @@ public sealed partial class SocService
             ?? throw new SocException(404, "Klant niet gevonden.");
     }
 
-    internal async Task<List<Guid>> Scopes(AppUser user, Guid tenant)
+    internal async Task<List<Guid>> Scopes(AppUser user, Guid tenant, string? role = null)
     {
-        return await db.Assignments
-            .Where(assignment => assignment.UserId == user.Id && assignment.TenantId == tenant)
+        if (!user.IsActive)
+        {
+            return [];
+        }
+        return await rolePolicy.ActiveAssignments(user.Id)
+            .Where(assignment => assignment.TenantId == tenant && (role == null || assignment.Role == role))
             .Select(assignment => assignment.ScopeId)
+            .Distinct()
             .ToListAsync();
     }
 
     internal async Task<List<(Tenant Tenant, List<Guid> Scopes)>> Workspaces(
         AppUser user,
         Guid? tenant = null,
-        Guid? scope = null)
+        Guid? scope = null,
+        string? role = null)
     {
-        var organizationIds = await db.Assignments
-            .Where(assignment => assignment.UserId == user.Id)
+        var organizationIds = await rolePolicy.ActiveAssignments(user.Id)
+            .Where(assignment => role == null || assignment.Role == role)
             .Select(assignment => assignment.TenantId)
             .Distinct()
             .ToListAsync();
 
+        if (role != null)
+        {
+            Require(organizationIds.Count > 0);
+        }
         if (tenant.HasValue)
         {
             Require(
@@ -240,7 +291,7 @@ public sealed partial class SocService
 
         foreach (var organization in activeTenants)
         {
-            var scopes = await Scopes(user, organization.Id);
+            var scopes = await Scopes(user, organization.Id, role);
 
             if (scope.HasValue)
             {

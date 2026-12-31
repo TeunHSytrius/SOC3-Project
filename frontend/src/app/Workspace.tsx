@@ -19,6 +19,7 @@ import AccountPage from '../features/auth/AccountPage';
 import ActionDialog from '../features/shared/ActionDialog';
 
 import { canOpenPage, getNavigation } from './navigation';
+import { selectedTenant } from './workspaceState';
 
 interface WorkspaceProps {
   state: State;
@@ -43,7 +44,8 @@ function WorkspacePage({
 }: WorkspacePageProps) {
   const pageProps = { state, ...actions };
 
-  if (!state.user || !canOpenPage(state.user, state.page)) {
+  // Navigation is a UI convenience; the API enforces authorization independently.
+  if (!state.user || !canOpenPage(state.user, state.page, selectedTenant(state))) {
     return null;
   }
 
@@ -52,7 +54,12 @@ function WorkspacePage({
       return <DashboardPage {...pageProps} />;
 
     case 'alerts':
-      return <WorkQueuePage state={state} navigate={actions.navigate} />;
+      return (
+        <WorkQueuePage
+          state={{ ...state, org: selectedTenant(state) }}
+          navigate={actions.navigate}
+        />
+      );
 
     case 'sla':
       return <SlaReportPage organizationId={state.org} />;
@@ -105,7 +112,7 @@ export default function Workspace(props: WorkspaceProps) {
 
   const { user, orgs, org } = state;
 
-  const [keyRefreshVersion, setKeyRefreshVersion] = useState(0);
+  const [refreshVersion, setRefreshVersion] = useState(0);
 
   if (!user) {
     return null;
@@ -125,10 +132,15 @@ export default function Workspace(props: WorkspaceProps) {
     (orgs.length === 1 ? orgs[0] : customerOptions[0]);
 
   function handleRefresh() {
-    setKeyRefreshVersion((version) => version + 1);
+    setRefreshVersion((version) => version + 1);
 
     void refresh();
   }
+
+  const pageKey =
+    state.page === 'alerts' || state.page === 'dashboard'
+      ? JSON.stringify([user.id, refreshVersion, user.scopedRoles])
+      : undefined;
 
   return (
     <AppShell
@@ -141,10 +153,13 @@ export default function Workspace(props: WorkspaceProps) {
       onCustomerChange={(id) =>
         actions.update({
           org: id,
+          page: canOpenPage(user, state.page, selectedTenant({ org: id, orgs }))
+            ? state.page
+            : 'dashboard',
           selected: null,
         })
       }
-      navigationItems={getNavigation(user)}
+      navigationItems={getNavigation(user, selectedTenant(state))}
       currentPath={state.page === 'dashboard' ? '/' : '/' + state.page}
       onNavigate={(href) => actions.navigate(href === '/' ? 'dashboard' : href.slice(1))}
       actions={
@@ -177,7 +192,7 @@ export default function Workspace(props: WorkspaceProps) {
         </div>
       )}
 
-      <WorkspacePage {...props} keyRefreshVersion={keyRefreshVersion} />
+      <WorkspacePage {...props} key={pageKey} keyRefreshVersion={refreshVersion} />
 
       {state.modal && <ActionDialog state={state} {...actions} />}
     </AppShell>

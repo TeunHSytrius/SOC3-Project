@@ -12,7 +12,7 @@ public sealed class OrganizationService(
 {
     public async Task<List<Tenant>> Organizations(AppUser user)
     {
-        if (user.Role == SocRoles.Beheerder)
+        if (RolePolicy.IsAdministrator(user))
         {
             return await db.Tenants
                 .OrderBy(organization => organization.Name)
@@ -32,7 +32,7 @@ public sealed class OrganizationService(
         var tenant = await platform.Tenant(id);
 
         Require(
-            user.Role == SocRoles.Beheerder ||
+            RolePolicy.IsAdministrator(user) ||
             tenant.IsActive &&
             (await platform.Scopes(user, id)).Count > 0,
             "Klant niet gevonden.",

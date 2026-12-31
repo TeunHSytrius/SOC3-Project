@@ -9,7 +9,7 @@ public sealed class AdministrationService(SocDbContext db)
 {
     public async Task<object> Audit(AppUser user)
     {
-        Admin(user);
+        Require(RolePolicy.CanReadAudit(user));
 
         return await db.Audit.AsNoTracking()
             .OrderByDescending(entry => entry.CreatedAt)

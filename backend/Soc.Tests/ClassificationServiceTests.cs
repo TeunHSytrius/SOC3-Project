@@ -68,9 +68,15 @@ public sealed class ClassificationServiceTests
             var request = Request(alert.RowVersion);
 
             await RejectAsync(400, () => fixture.Service.Classify(
-                analyst, atlas.Tenant.Id, alert.Id, request with { Reason = " " }));
+                analyst, atlas.Tenant.Id, alert.Id, request with
+                {
+                    Reason = " "
+                }));
             await RejectAsync(400, () => fixture.Service.Classify(
-                analyst, atlas.Tenant.Id, alert.Id, request with { AlertRowVersion = null }));
+                analyst, atlas.Tenant.Id, alert.Id, request with
+                {
+                    AlertRowVersion = null
+                }));
 
             var before = DateTimeOffset.UtcNow.AddSeconds(-1);
             var result = await fixture.Service.Classify(analyst, atlas.Tenant.Id, alert.Id, request);
@@ -114,7 +120,10 @@ public sealed class ClassificationServiceTests
 
             var alert = await fixture.Intake(atlas, analyst);
             var investigate = await fixture.Service.Classify(analyst, atlas.Tenant.Id, alert.Id,
-                Request(alert.RowVersion) with { Outcome = TriageOutcomes.Investigate });
+                Request(alert.RowVersion) with
+                {
+                    Outcome = TriageOutcomes.Investigate
+                });
             Assert.False(investigate.CanHandover);
             Assert.Equal("Bevestigd op het werkstation.", investigate.Reason);
             await RejectAsync(409, () => fixture.Service.Handover(analyst, atlas.Tenant.Id, alert.Id,
@@ -127,11 +136,20 @@ public sealed class ClassificationServiceTests
 
             var handover = Handover(incident, coordinator);
             await RejectAsync(400, () => fixture.Service.Handover(
-                analyst, atlas.Tenant.Id, alert.Id, handover with { Explanation = "" }));
+                analyst, atlas.Tenant.Id, alert.Id, handover with
+                {
+                    Explanation = ""
+                }));
             await RejectAsync(403, () => fixture.Service.Handover(
-                analyst, atlas.Tenant.Id, alert.Id, handover with { CoordinatorId = foreign.Id }));
+                analyst, atlas.Tenant.Id, alert.Id, handover with
+                {
+                    CoordinatorId = foreign.Id
+                }));
             await RejectAsync(403, () => fixture.Service.Handover(
-                analyst, atlas.Tenant.Id, alert.Id, handover with { CoordinatorId = senior.Id }));
+                analyst, atlas.Tenant.Id, alert.Id, handover with
+                {
+                    CoordinatorId = senior.Id
+                }));
             await RejectAsync(403, () => fixture.Service.Handover(senior, atlas.Tenant.Id, alert.Id, handover));
 
             await fixture.Service.Handover(analyst, atlas.Tenant.Id, alert.Id, handover);
@@ -146,8 +164,11 @@ public sealed class ClassificationServiceTests
                 entry.Actor == analyst.Name && entry.Text.Contains("Graag prioriteren.")));
             Assert.Equal(1, await db.Audit.CountAsync(entry => entry.Action == ClassificationService.HandoverAuditAction));
 
-            // The coordinator reads the classification; the analyst no longer leads the ticket.
-            var seen = await fixture.Service.Get(coordinator, atlas.Tenant.Id, alert.Id);
+            var readOnly = await fixture.Service.Get(coordinator, atlas.Tenant.Id, alert.Id);
+            Assert.False(readOnly.CanClassify);
+            Assert.False(readOnly.CanHandover);
+            await RejectAsync(403, () => fixture.Service.Classify(coordinator, atlas.Tenant.Id, alert.Id, Request(alert.RowVersion)));
+            var seen = await fixture.Service.Get(senior, atlas.Tenant.Id, alert.Id);
             Assert.Equal((TriageOutcomes.ConfirmedIncident, false, false), (seen.Outcome, seen.CanClassify, seen.CanHandover));
             await RejectAsync(404, () => fixture.Service.Get(analyst, atlas.Tenant.Id, alert.Id));
         });
@@ -166,7 +187,10 @@ public sealed class ClassificationServiceTests
             {
                 var alert = await fixture.Intake(atlas, analyst);
                 var result = await fixture.Service.Classify(analyst, atlas.Tenant.Id, alert.Id,
-                    Request(alert.RowVersion) with { Outcome = outcome });
+                    Request(alert.RowVersion) with
+                    {
+                        Outcome = outcome
+                    });
                 await RejectAsync(409, () => fixture.Service.Handover(
                     analyst, atlas.Tenant.Id, alert.Id, Handover(result, coordinator)));
 
@@ -251,7 +275,6 @@ public sealed class ClassificationServiceTests
                 await db.SaveChangesAsync();
             }
 
-            // The System Owner does see the ticket in the restricted work queue, but not the classification.
             await RejectAsync(403, () => fixture.Service.Get(owner, atlas.Tenant.Id, alert.Id));
             await RejectAsync(403, () => fixture.Service.Classify(owner, atlas.Tenant.Id, alert.Id,
                 Request(Convert.FromBase64String(classified.AlertRowVersion))));
@@ -443,6 +466,7 @@ public sealed class ClassificationServiceTests
             platform.Assignments.Add(new RoleAssignment
             {
                 UserId = user.Id,
+                Role = role,
                 TenantId = tenant.Tenant.Id,
                 ScopeId = tenant.ScopeId
             });
@@ -531,7 +555,9 @@ public sealed class ClassificationServiceTests
         try
         {
             await PlatformDomainBaseline.MigrateForStartupAsync(database);
+            await scope.ServiceProvider.GetRequiredService<TenantDbFactory>().MigrateSharedStorageAsync(database);
             var administrator = NewUser(SocRoles.Beheerder);
+            administrator.PlatformRole = new PlatformRoleAssignment { UserId = administrator.Id };
             var result = await scope.ServiceProvider.GetRequiredService<UserManager<AppUser>>()
                 .CreateAsync(administrator);
             Assert.True(result.Succeeded);

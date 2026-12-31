@@ -1,8 +1,8 @@
 # Rolgebonden navigatie
 
 **Project:** SOC3
-**User stories:** US-45B, US-04 en US-03
-**Laatste actualisatie:** 14 december 2026
+**User stories:** US-45, US-04 en US-03
+**Laatste actualisatie:** 30 december 2026
 
 Dit document beschrijft welke navigatie iedere rol ziet, hoe de navigatie is geïmplementeerd, hoe deze wordt getest en welke routes pas beschikbaar komen na verdere realisatie van de ticketworkflow.
 
@@ -20,37 +20,36 @@ Alle rolgebonden navigatie wordt centraal beheerd in:
 | ------------------------- | -------------------------------------------------------------- |
 | `NavigationKey`           | Type voor alle bestaande navigatieroutes                       |
 | `navigationItems`         | Alle bestaande routes met label en href                        |
-| `roleNavigation`          | Vastgelegde navigatieroutes per gebruikersrol                  |
-| `allowedPages(user)`      | Bepaalt de toegestane pagina's voor een gebruiker              |
-| `getNavigation(user)`     | Geeft de menu-items voor AppShell terug                        |
-| `canOpenPage(user, page)` | Controleert of een pagina voor de gebruiker geopend mag worden |
+| `allowedPages(user, tenantId, scopeId)`      | Bepaalt de toegestane pagina's voor een gebruiker              |
+| `getNavigation(user, tenantId, scopeId)`     | Geeft de menu-items voor AppShell terug                        |
+| `canOpenPage(user, page, tenantId, scopeId)` | Controleert of een pagina voor de gebruiker geopend mag worden |
 
-Het type `Record<Role, ...>` zorgt ervoor dat iedere bestaande rol in de navigatieconfiguratie wordt opgenomen.
+De frontend leest `permissions` uit `GET /api/v1/auth/me`. `allowedPages` gebruikt `managePlatform`, `canReadAudit` en `workQueueScopes`. Voor SLA-rapportage gebruikt de frontend de toewijzingen in `scopedRoles`. Het rollabel en `analyzeAlerts` bepalen de navigatie niet. Zonder aanvullende rechten ziet een actieve gebruiker Dashboard en Account.
 
-Wanneer een gebruiker nog verplichte 2FA moet instellen, is uitsluitend de accountpagina beschikbaar.
-
-Een onbekende rol krijgt alleen Dashboard en Account.
+Een inactieve gebruiker krijgt geen routes. Bij `requiresTwoFactorSetup` blijft voor een actieve gebruiker alleen Account beschikbaar, ook bij gecombineerde rollen. Zie het [2FA-beleid](ROLES.md#1-rolwaarden).
 
 In `Workspace.tsx` wordt gecontroleerd of de gebruiker de geselecteerde pagina mag openen.
 
-Het dashboardblok Werkvoorraad gebruikt eveneens `canOpenPage(user, 'alerts')`, zodat de navigatie, pagina-afscherming en dashboardweergave dezelfde rolvoorwaarden hanteren.
+Het dashboardblok Werkvoorraad gebruikt eveneens `canOpenPage(user, 'alerts', tenantId)`, zodat de navigatie, pagina-afscherming en dashboardweergave dezelfde rolvoorwaarden hanteren.
 
 ## 2. Huidige routes per rol
 
-| Rol                                      | Dashboard `/` | Werkvoorraad `/alerts` | Klanten `/customers` | Gebruikers & rollen `/users` | API-sleutels `/keys` | Auditlog `/audit` | Foutenlog `/errors` | Account `/account` |
-| ---------------------------------------- | :-----------: | :--------------------: | :------------------: | :--------------------------: | :------------------: | :---------------: | :-----------------: | :----------------: |
-| Beheerder                                |       ✓       |           –            |          ✓           |              ✓               |          ✓           |         ✓         |          ✓          |         ✓          |
-| Analist                                  |       ✓       |           ✓            |          –           |              –               |          –           |         –         |          –          |         ✓          |
-| Senior analist                           |       ✓       |           ✓            |          –           |              –               |          –           |         –         |          –          |         ✓          |
-| Klant                                    |       ✓       |           –            |          –           |              –               |          –           |         –         |          –          |         ✓          |
-| Accountmanager                           |       ✓       |           –            |          –           |              –               |          –           |         –         |          –          |         ✓          |
-| Ticket Intake Officer                    |       ✓       |           –            |          –           |              –               |          –           |         –         |          –          |         ✓          |
-| Security Coordinator                     |       ✓       |           ✓            |          –           |              –               |          –           |         –         |          –          |         ✓          |
-| System Owner                             |       ✓       |           –            |          –           |              –               |          –           |         –         |          –          |         ✓          |
-| SOC-teamleider                           |       ✓       |           ✓            |          –           |              –               |          –           |         –         |          –          |         ✓          |
-| 2FA nog niet ingesteld, indien verplicht |       –       |           –            |          –           |              –               |          –           |         –         |          –          |         ✓          |
+| Rol                                      | Dashboard `/` | Werkvoorraad `/alerts` | Klanten `/customers` | Gebruikers & rollen `/users` | API-sleutels `/keys` | Auditlog `/audit` | Foutenlog `/errors` | SLA-rapportage `/sla` | Account `/account` |
+| ---------------------------------------- | :-----------: | :--------------------: | :------------------: | :--------------------------: | :------------------: | :---------------: | :-----------------: | :-------------------: | :----------------: |
+| Platformbeheer (`managePlatform`)         |       ✓       |           –            |          ✓           |              ✓               |          ✓           |    apart recht   |          ✓          |           –           |         ✓          |
+| Analist                                  |       ✓       |           ✓            |          –           |              –               |          –           |         –         |          –          |           –           |         ✓          |
+| Senior analist                           |       ✓       |           ✓            |          –           |              –               |          –           |         –         |          –          |           –           |         ✓          |
+| Klant                                    |       ✓       |           –            |          –           |              –               |          –           |         –         |          –          |           –           |         ✓          |
+| Accountmanager                           |       ✓       |           –            |          –           |              –               |          –           |         –         |          –          |           –           |         ✓          |
+| Ticket Intake Officer                    |       ✓       |           –            |          –           |              –               |          –           |         –         |          –          |           –           |         ✓          |
+| Security Coordinator                     |       ✓       |           ✓            |          –           |              –               |          –           |         –         |          –          |           –           |         ✓          |
+| System Owner                             |       ✓       |           ✓            |          –           |              –               |          –           |         –         |          –          |           –           |         ✓          |
+| SOC-teamleider                           |       ✓       |           ✓            |          –           |              –               |          –           |         –         |          –          |           ✓           |         ✓          |
+| 2FA nog niet ingesteld, indien verplicht |       –       |           –            |          –           |              –               |          –           |         –         |          –          |           –           |         ✓          |
 
-De tabel beschrijft uitsluitend bestaande en geïmplementeerde navigatieroutes.
+SLA-rapportage is beschikbaar voor de scopes van de SOC-teamleider. Zonder klantselectie omvat het rapport alle klanten met die toewijzing.
+
+Elke rij toont de rechten van één toewijzing bij de gekozen klant. Toewijzingen tellen samen zonder dubbele links. Platformbeheer opent Klanten, Gebruikers & rollen, API-sleutels en Foutenlog. Auditlog vereist daarnaast `canReadAudit`. Een beheerder met een werkvoorraadtoewijzing ziet ook Werkvoorraad voor de bijbehorende klant.
 
 Nieuwe routes worden pas toegevoegd wanneer de bijbehorende schermen en backendrechten zijn gerealiseerd.
 
@@ -72,10 +71,11 @@ De toegestane rollen zijn:
 - Senior analist.
 - Security Coordinator.
 - SOC-teamleider.
+- System Owner (alleen toegewezen tickets).
 
-Deze rolverdeling sluit aan op `WorkQueueService.ViewFor` in de backend.
+`selectedTenant` gebruikt de gekozen klant of, bij precies één klant, automatisch die klant. Bij **Alle klanten** volstaat één vermelding in `permissions.workQueueScopes`. De lijst en het dashboard sturen dan geen klantfilter mee. Voor een gekozen klant moeten menu, pagina en dashboardblok een vermelding voor die klant vinden. Als de aanroeper ook een `scopeId` meegeeft, moet die in dezelfde vermelding staan.
 
-De Beheerder is platformbeheerder en heeft binnen de huidige rolverdeling geen toegang tot de operationele werkvoorraad.
+Een accountmanager met een analistrol bij klant A ziet Werkvoorraad bij A. Bij klant B met alleen de rol Accountmanager verdwijnt de link. De backend controleert lijst en detail opnieuw per scope.
 
 De oude demo-alertpagina is vervangen door de daadwerkelijke werkvoorraadfunctionaliteit.
 
@@ -89,7 +89,7 @@ API-sleutelbeheer is beschikbaar via:
 
 De navigatieroute heeft het label API-sleutels.
 
-Uitsluitend de rol Beheerder heeft toegang tot deze pagina, voor zover de gebruiker voldoet aan de bestaande authenticatie- en 2FA-voorwaarden.
+De route vereist een actieve platformtoewijzing en naleving van de bestaande authenticatie- en 2FA-voorwaarden. De frontend leest die bevoegdheid uit `permissions.managePlatform`.
 
 Het beheerscherm ondersteunt:
 
@@ -101,7 +101,7 @@ Het beheerscherm ondersteunt:
 - Bekijken van sleutelstatussen.
 - Intrekken van sleutels.
 
-De frontend beperkt toegang via `roleNavigation`, `allowedPages` en `canOpenPage`.
+De frontend beperkt toegang via de serverrechten in `allowedPages` en `canOpenPage`.
 
 De backend controleert de daadwerkelijke bevoegdheden bij alle sleutelbeheerendpoints.
 
@@ -161,8 +161,9 @@ De tests controleren:
 - Beheerfuncties ontbreken bij niet-beheerders.
 - Werkvoorraad is uitsluitend beschikbaar voor de toegestane operationele rollen.
 - API-sleutelbeheer is uitsluitend beschikbaar voor beheerders.
-- Verplichte 2FA beperkt toegang tot Account.
-- Onbekende rollen krijgen alleen Dashboard en Account.
+- Bij nog in te stellen verplichte 2FA blijft alleen Account beschikbaar.
+- Zonder toegekende rechten blijven alleen Dashboard en Account beschikbaar, ook bij het label Beheerder.
+- Gecombineerde rechten, intrekking en wijzigingen van klant of scope werken door in de navigatie.
 - Onbekende pagina's zijn niet toegankelijk.
 - Een ontbrekende gebruiker krijgt geen toegang.
 
@@ -182,31 +183,31 @@ npm --prefix frontend run build
 
 ### 7.1 Beheerder
 
-1. Log in met een bestaand beheerdersaccount uit de demo-omgeving.
+1. Log in met een demoaccount met platformbeheer zonder werkvoorraadrechten.
 2. Controleer of Dashboard zichtbaar is.
 3. Controleer of Klanten zichtbaar is.
 4. Controleer of Gebruikers & rollen zichtbaar is.
 5. Controleer of API-sleutels zichtbaar is.
-6. Controleer of Auditlog en Foutenlog zichtbaar zijn.
+6. Controleer of Foutenlog zichtbaar is. Auditlog verschijnt alleen met `canReadAudit`.
 7. Controleer of Account zichtbaar is.
 8. Controleer of Werkvoorraad niet beschikbaar is.
 9. Open API-sleutels en controleer of het beheerscherm wordt weergegeven.
 
 ### 7.2 Operationele rollen
 
-1. Log in met een testaccount met de rol Analist.
+1. Log in met een testaccount met alleen de rol Analist en selecteer de toegewezen klant.
 2. Controleer of Dashboard, Werkvoorraad en Account zichtbaar zijn.
 3. Controleer of API-sleutels en overige beheerfuncties ontbreken.
-4. Herhaal deze controle voor Senior analist, Security Coordinator en SOC-teamleider.
+4. Herhaal voor Senior analist en Security Coordinator. Controleer bij de SOC-teamleider ook SLA-rapportage en bij de System Owner de beperkte ticketweergave.
+5. Kies Alle klanten en wissel daarna tussen een bevoegde en een onbevoegde klant. Controleer telkens de link, directe route en het dashboardblok.
 
 ### 7.3 Overige rollen
 
-Controleer voor de volgende rollen of uitsluitend Dashboard en Account beschikbaar zijn:
+Controleer voor accounts met uitsluitend een van de volgende rollen en afgeronde 2FA waar vereist of alleen Dashboard en Account beschikbaar zijn.
 
 - Klant.
 - Accountmanager.
 - Ticket Intake Officer.
-- System Owner.
 
 ### 7.4 Verplichte 2FA
 
@@ -296,23 +297,15 @@ Na de statuscorrectie van API-sleutelbeheer is de volledige frontendtestsuite op
 
 De statuscorrectie heeft geen wijzigingen aangebracht in de bestaande rolverdeling.
 
-De volledige API-smoketest en handmatige integratieverificatie moeten nog opnieuw worden uitgevoerd voor de definitieve oplevering.
+Deze resultaten horen bij de toenmalige versie. Zie [testbewijs US-45](../README.md#testbewijs-us-45) voor de huidige verificatie.
 
 ## 9. Routes die pas na verdere realisatie beschikbaar komen
 
 De onderstaande routes bestaan nog niet als afzonderlijke gerealiseerde navigatieroutes.
 
-Ze staan daarom niet in `roleNavigation`.
+De navigatie toont die routes zodra hun schermen en serverrechten beschikbaar zijn.
 
-De namen en rolverdeling zijn voorstellen en worden vastgesteld binnen de verdere realisatie van de procesfunctionaliteit, US-45 en US-48.
-
-| Voorstel route      | Doel                                                  | Verwachte rollen                     | Afhankelijkheid                                |
-| ------------------- | ----------------------------------------------------- | ------------------------------------ | ---------------------------------------------- |
-| Intake              | Nieuwe meldingen beoordelen en als ticket registreren | Ticket Intake Officer                | Ticketmodel en intake-endpoints                |
-| Werkvoorraad-acties | Toegewezen tickets onderzoeken en bijwerken           | Analist, Senior analist              | Actieformulieren, toewijzing en procesrechten  |
-| Coördinatie         | Tickets toewijzen, prioriteren en escaleren           | Security Coordinator, SOC-teamleider | Toewijzings- en escalatierechten               |
-| Systeemtickets      | Tickets bekijken en opvolgen voor eigen systemen      | System Owner                         | Systeem-eigenaarkoppeling en objectautorisatie |
-| Teamoverzicht       | Bezetting en voortgang van het SOC-team               | SOC-teamleider                       | Rapportage-endpoints                           |
+De voorgestelde schermen voor intake, werkvoorraadacties, coördinatie, systeemtickets en teamoverzicht verlenen geen aanvullende rechten. De [rechtenmatrix](ROLES.md#3-wat-iedere-rol-nu-mag) geldt voor de bestaande handelingen.
 
 De bestaande werkvoorraadlijst en detailweergave vallen onder US-04 en zijn reeds gerealiseerd.
 
@@ -326,7 +319,7 @@ Bij het toevoegen van een nieuwe route wordt de volgende werkwijze gevolgd:
 2. Realiseer en controleer de backendrechten.
 3. Voeg een sleutel toe aan `NavigationKey`.
 4. Voeg het label en de href toe aan `navigationItems`.
-5. Voeg de route toe aan de bevoegde rollen in `roleNavigation`.
+5. Voeg de route toe aan `allowedPages` op basis van de bijbehorende serverbevoegdheid.
 6. Voeg de bijbehorende pagina toe in `Workspace.tsx`.
 7. Actualiseer de verwachte routes in `navigation.test.ts`.
 8. Voeg positieve en negatieve autorisatietests toe.

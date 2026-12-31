@@ -3,14 +3,14 @@ import type { ApiErrorEntry, AuditRow, Organization, State, User } from '../type
 import type { ActionResult } from '../types/workspace';
 
 export async function loadWorkspace(user: User): Promise<Partial<State>> {
-  if (user.role !== 'Beheerder') {
+  if (user.permissions?.managePlatform !== true) {
     return { orgs: await api<Organization[]>('organizations') };
   }
 
   const [orgs, users, audit, errors] = await Promise.all([
     api<Organization[]>('organizations'),
     api<User[]>('users'),
-    api<AuditRow[]>('audit'),
+    user.permissions.canReadAudit === true ? api<AuditRow[]>('audit') : Promise.resolve([]),
     api<ApiErrorEntry[]>('errors'),
   ]);
   return { orgs, users, audit, errors };

@@ -10,8 +10,6 @@ namespace Soc.Tests;
 public sealed class TicketAssignmentValidationTests
 {
     [Theory]
-    [InlineData(SocRoles.Beheerder, true, false)]
-    [InlineData(SocRoles.SystemOwner, true, false)]
     [InlineData(SocRoles.SecurityCoordinator, false, false)]
     [InlineData(SocRoles.SecurityCoordinator, true, true)]
     public async Task OnlyAnActiveCoordinatorCanAssign(string role, bool active, bool deleted)
@@ -76,6 +74,13 @@ public sealed class TicketAssignmentValidationTests
             var ticket = new ResearchCase { ScopeId = scope.Id, RowVersion = [1, 2, 3, 4, 5, 6, 7, 8] };
             var version = Convert.ToBase64String(ticket.RowVersion);
             var validation = new TicketAssignmentValidation(platform);
+            foreach (var role in new[] { SocRoles.Beheerder, SocRoles.SystemOwner })
+            {
+                var denied = await Assert.ThrowsAsync<SocException>(() => validation.ValidateAsync(
+                    NewUser(role), tenant.Id, ticket, owner.Id, "High", version));
+                Assert.Equal(403, denied.Status);
+            }
+
             var selected = await validation.ValidateAsync(coordinator, tenant.Id, ticket, owner.Id, "High", version);
 
             Assert.Equal(owner.Id, selected.Owner.Id);
@@ -110,5 +115,5 @@ public sealed class TicketAssignmentValidationTests
     private static AppUser NewUser(string role) => new() { Id = Guid.NewGuid(), Role = role, IsActive = true };
 
     private static RoleAssignment Assignment(AppUser user, Scope scope) =>
-        new() { UserId = user.Id, TenantId = scope.TenantId, ScopeId = scope.Id };
+        new() { UserId = user.Id, Role = user.Role, TenantId = scope.TenantId, ScopeId = scope.Id };
 }

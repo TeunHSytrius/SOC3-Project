@@ -1,6 +1,13 @@
 import React from 'react';
 import Workspace from './app/Workspace';
-import { emptyWorkspaceData, initialState, roleAccess, startPage } from './app/workspaceState';
+import {
+  emptyWorkspaceData,
+  initialState,
+  roleAccess,
+  selectedTenant,
+  startPage,
+} from './app/workspaceState';
+import { canOpenPage } from './app/navigation';
 import LoginPage from './features/auth/LoginPage';
 import { LoadingState } from './components/PageStates';
 import { formData } from './features/shared/formData';
@@ -137,17 +144,33 @@ export default class App extends React.Component<Record<string, never>, State> {
   }
 
   private refresh = async (user = this.state.user): Promise<boolean | undefined> => {
-    if (!user || user.requiresTwoFactorSetup) {
+    if (!user) {
       return;
     }
     const version = ++this.refreshVersion;
 
     try {
-      const data = await loadWorkspace(user);
+      const current = await currentUser();
+      if (current.id !== user.id || !this.isCurrentRefresh(version, user)) {
+        return;
+      }
+      if (current.requiresTwoFactorSetup) {
+        this.update({
+          ...emptyWorkspaceData(),
+          user: current,
+          page: 'account',
+          selected: null,
+          modal: null,
+        });
+        return true;
+      }
+      const data = { ...emptyWorkspaceData(), ...(await loadWorkspace(current)) };
       if (!this.isCurrentRefresh(version, user)) {
         return;
       }
-      this.update(data);
+      const tenantId = selectedTenant({ org: this.state.org, orgs: data.orgs });
+      const page = canOpenPage(current, this.state.page, tenantId) ? this.state.page : 'dashboard';
+      this.update({ ...data, user: current, page });
       return true;
     } catch (error) {
       if (this.isCurrentRefresh(version, user)) {
@@ -199,6 +222,9 @@ export default class App extends React.Component<Record<string, never>, State> {
   };
 
   private navigate = (page: string, selected: string | null = null) => {
+    if (!canOpenPage(this.state.user, page, selectedTenant(this.state))) {
+      return;
+    }
     window.scrollTo({ top: 0, behavior: 'auto' });
     const clearMessages = { selected, error: '', notice: '', modal: null };
     if (page === this.state.page && (selected || this.state.selected)) {
