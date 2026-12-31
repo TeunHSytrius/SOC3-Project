@@ -180,9 +180,10 @@ public sealed partial class SocService
         AppUser user,
         string action,
         Guid? tenant = null,
-        string? target = null)
+        string? target = null,
+        Guid? scope = null)
     {
-        db.Audit.Add(CreateAuditRecord(user, action, tenant, target));
+        db.Audit.Add(CreateAuditRecord(user, action, tenant, target, scope));
         await db.SaveChangesAsync();
     }
 
@@ -211,7 +212,8 @@ public sealed partial class SocService
         AppUser user,
         string action,
         Guid? tenant,
-        string? target)
+        string? target,
+        Guid? scope = null)
     {
         return new PlatformAudit
         {
@@ -220,6 +222,7 @@ public sealed partial class SocService
             Result = "Succeeded",
             Action = action,
             TenantId = tenant,
+            ScopeId = scope,
             Target = target
         };
     }
@@ -271,7 +274,8 @@ public sealed partial class SocService
         catch (SocException exception) when (exception.Status is 400 or 403 or 404 or 409)
         {
             // The object may be outside the actor's workspace. Never record request IDs as verified context.
-            await LogOperationalOutcome(action, "Denied", objectType, user.Id, "User");
+            var result = exception.Status is 400 or 409 ? "Rejected" : "Denied";
+            await LogOperationalOutcome(action, result, objectType, user.Id, "User");
             throw;
         }
         catch (DbUpdateException)

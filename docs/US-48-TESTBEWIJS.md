@@ -35,12 +35,24 @@ Totaal: **9 geslaagde handmatige controles, 1 geblokkeerde, 1 niet uitgevoerde e
 | Volledige backendregressie, Ubuntu WSL2 met .NET SDK 10.0.116 en geïsoleerde SQL Server 2022-container op poort 14340 | **330 geslaagd, 0 gefaald, 0 overgeslagen**; testduur 1,2633 minuten. SQL-verbinding met TLS 1.2, `Encrypt=True`, `TrustServerCertificate=False` en vertrouwd lokaal SQL Server-certificaat. |
 | Eerdere afzonderlijke TLS-testset onder de vertrouwde certificaatconfiguratie | **15/15 geslaagd**. |
 | Gerichte SQL Server-suite na de laatste wijziging van de ingestfixture | **86 geslaagd, 0 gefaald, 0 overgeslagen**. Hierin zitten de drie nieuwe auditproeven, de classificatie-, toewijzings- en werkvoorraadtests, de baseline- en workflowmigraties en de beheerrollbacktests. |
+| Gerichte tests na reviewpunt 1 | **2/2 geslaagd**. |
+| Gerichte tests na reviewpunten 3 en 4 | **67/67 geslaagd**. |
 | Gerichte auditproef met verplichte SQL-versleuteling en certificaatvalidatie | 0 geslaagd, 2 gefaald, 0 overgeslagen in de eerste proef. SQL Client meldde `The instance of SQL Server you attempted to connect to requires encryption but this machine does not support it.` |
 | Backendbuild en EF-modelsnapshot | Build geslaagd. `dotnet ef migrations has-pending-model-changes` vond geen verschil. |
 | Frontend | 88 geslaagd, 0 gefaald, 0 overgeslagen. TypeScript en productiebuild geslaagd. Prettier in de Windows-kopie meldde 54 bestaande CRLF-afwijkingen. Alle 107 ondersteunde bron- en testbestanden slaagden bij een controle met LF in geheugen. |
 | C#-opmaak | Nieuwe C#-bestanden gericht gecontroleerd. De bredere controle op betrokken bestaande bestanden meldde bestaande witruimte- en regeleindeafwijkingen. |
 | Compose en scripts | Compose-configuratie, JavaScript-syntax en `git diff --check` geslaagd. |
 | Docker-smoke en SQL-audit | **19** smoke-PASS-meldingen en **8** SQL-PASS-meldingen, exitcode 0. De SQL-run controleerde ook gestructureerde tickettoewijzing en SLA-inzage. |
+
+De resultaten van 2/2 na reviewpunt 1, 67/67 na reviewpunten 3 en 4, en 330/330 van de WSL2-backendregressie zijn uitgevoerd vóór de aanvullende testasserties in de latere afrondingswijziging. Die asserties controleren dat `Rejected`/`Denied` platformauditregels zonder bevestigde context geen `ScopeId` krijgen en dat succesvolle classificatieraadpleging de bevestigde scope bevat.
+
+### Aanvullende testasserties na review
+
+Na toevoeging van de aanvullende auditasserties zijn alle 9 tests uit `ClassificationServiceTests` opnieuw uitgevoerd onder Ubuntu WSL2 met SQL Server en een vertrouwde TLS-verbinding.
+
+Resultaat: 9 geslaagd, 0 mislukt en 0 overgeslagen. De build is geslaagd met twee EF1002-waarschuwingen.
+
+Hiermee zijn ook de aanvullende controles op ontbrekende scopegegevens bij afgewezen verzoeken en de juiste scope bij classificatieraadpleging succesvol getest.
 
 De definitieve rooktest en SQL-audit gebruikten run-ID `1798731526371` in het geïsoleerde Compose-project `us48-final-validation`, met SQL Server op poort `14339` en de applicatie op `8086`. De eerste smoke-run op een eerdere build stopte op een regressie waarbij een System Owner zonder toewijzingsbevoegdheid 404 kreeg voor toewijzingsopties. De herhaalde run bevestigde het herstelde 403-contract. De bestaande ontwikkel- en demodatabases bleven buiten beide runs.
 

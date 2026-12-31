@@ -124,6 +124,12 @@ public sealed class ClassificationServiceTests
             Assert.Equal((atlas.Tenant.Id, alert.Id.ToString()), (platformAudit.TenantId, platformAudit.Target));
             Assert.Equal(1, await fixture.Platform.Audit.AsNoTracking().CountAsync(entry =>
                 entry.Action == ClassificationService.ClassifyAuditAction && entry.Result == "Succeeded"));
+            Assert.Equal(3, await fixture.Platform.Audit.AsNoTracking().CountAsync(entry =>
+                entry.Action == ClassificationService.ClassifyAuditAction && entry.Result == "Rejected"));
+            Assert.All(await fixture.Platform.Audit.AsNoTracking().Where(entry =>
+                entry.Action == ClassificationService.ClassifyAuditAction && entry.Result == "Rejected").ToListAsync(),
+                entry => Assert.Null(entry.ScopeId));
+            Assert.Equal(atlas.ScopeId, platformAudit.ScopeId);
         });
     }
 
@@ -192,6 +198,14 @@ public sealed class ClassificationServiceTests
                 (platformAudit.TenantId, platformAudit.Target));
             Assert.Equal(1, await fixture.Platform.Audit.AsNoTracking().CountAsync(entry =>
                 entry.Action == ClassificationService.HandoverAuditAction && entry.Result == "Succeeded"));
+            Assert.Equal(2, await fixture.Platform.Audit.AsNoTracking().CountAsync(entry =>
+                entry.Action == ClassificationService.HandoverAuditAction && entry.Result == "Rejected"));
+            Assert.Equal(3, await fixture.Platform.Audit.AsNoTracking().CountAsync(entry =>
+                entry.Action == ClassificationService.HandoverAuditAction && entry.Result == "Denied"));
+            Assert.All(await fixture.Platform.Audit.AsNoTracking().Where(entry =>
+                entry.Action == ClassificationService.HandoverAuditAction && (entry.Result == "Rejected" || entry.Result == "Denied"))
+                .ToListAsync(), entry => Assert.Null(entry.ScopeId));
+            Assert.Equal(atlas.ScopeId, platformAudit.ScopeId);
 
             var readOnly = await fixture.Service.Get(coordinator, atlas.Tenant.Id, alert.Id);
             Assert.False(readOnly.CanClassify);
@@ -199,6 +213,11 @@ public sealed class ClassificationServiceTests
             await RejectAsync(403, () => fixture.Service.Classify(coordinator, atlas.Tenant.Id, alert.Id, Request(alert.RowVersion)));
             var seen = await fixture.Service.Get(senior, atlas.Tenant.Id, alert.Id);
             Assert.Equal((TriageOutcomes.ConfirmedIncident, false, false), (seen.Outcome, seen.CanClassify, seen.CanHandover));
+            var readAudits = await fixture.Platform.Audit.AsNoTracking()
+                .Where(entry => entry.Action == ClassificationService.ReadAuditAction && entry.Result == "Succeeded")
+                .ToListAsync();
+            Assert.Equal(2, readAudits.Count);
+            Assert.All(readAudits, entry => Assert.Equal(atlas.ScopeId, entry.ScopeId));
             await RejectAsync(404, () => fixture.Service.Get(analyst, atlas.Tenant.Id, alert.Id));
         });
     }

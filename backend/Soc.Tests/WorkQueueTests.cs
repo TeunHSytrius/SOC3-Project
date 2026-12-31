@@ -665,6 +665,7 @@ public sealed class WorkQueueTests
             var platformAudit = await fixture.Platform.Audit.AsNoTracking()
                 .SingleAsync(row => row.Action == "Werkvoorraaditem geraadpleegd");
             Assert.Equal((north.Tenant.Id, alert.Id.ToString()), (platformAudit.TenantId!.Value, platformAudit.Target));
+            Assert.Equal(north.ScopeId, platformAudit.ScopeId);
 
             await using var tenantDb = fixture.Factory.Open(north.Tenant);
             var tenantAudit = await tenantDb.Audit.AsNoTracking()

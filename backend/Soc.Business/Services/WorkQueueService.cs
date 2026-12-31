@@ -242,7 +242,7 @@ public sealed class WorkQueueService(
     {
         LogTenant(tenantDb, item.ScopeId, user.Id.ToString(), DetailAuditAction, alertId.ToString(), "Alert", alertId);
         await tenantDb.SaveChangesAsync();
-        await platform.Log(user, DetailAuditAction, tenant.Id, alertId.ToString());
+        await platform.Log(user, DetailAuditAction, tenant.Id, alertId.ToString(), item.ScopeId);
     }
 
     private async Task<WorkQueueTicketDetail?> TicketDetail(TenantDbContext tenantDb, Row row, bool restricted)
