@@ -35,7 +35,7 @@ US-45A noemt zes procesrollen. Vier daarvan zijn nieuwe rolwaarden. Twee vallen 
 | SOC-teamleider | `SOC-teamleider` | Nieuwe rolwaarde |
 | Systeembeheerder | `Beheerder` | Bestaande beheerrol. Er is geen aparte waarde `Systeembeheerder`; die wordt geweigerd. |
 
-Deze mapping en de onderstaande rechtenmatrix beschrijven het technisch geïmplementeerde voorstel voor US-45. De implementatie is geen formele bevestiging van de procesafspraken: team en opdrachtgever moeten de mapping en rechtenmatrix nog formeel bevestigen.
+Deze mapping en de onderstaande rechtenmatrix beschrijven de technisch geïmplementeerde afspraken voor US-45. Thijs Dronkers heeft de volledige rollenmapping en rechtenmatrix goedgekeurd op 31 december 2026, zoals vastgelegd in commit `68439b9`, zonder inhoudelijke wijzigingen. De goedkeuring omvat bestaande en nieuwe procesrollen, effectieve bevoegdheden en de mapping van gemigreerde roltoewijzingen. Dit is de goedkeuring van de rollenmapping en rechtenmatrix; het is geen afzonderlijke goedkeuring van PR #95 of van de opdrachtgever.
 
 ## 3. Wat iedere rol nu mag
 
@@ -65,7 +65,7 @@ De geïmplementeerde werkvoorraadweergave wordt per toegewezen tenant en scope g
 | `System Owner` | Uitsluitend toegewezen tickets, met beperkte detailweergave |
 | Overige rollen | Geen werkvoorraad |
 
-De mapping beschrijft de code. Formele bevestiging door het team of de opdrachtgever is hiermee niet aangetoond. Eventuele uitbreiding van de velden voor System Owners en een recht op heropening vragen een afzonderlijk ontwerpbesluit.
+De implementatie en goedgekeurde mapping beschrijven de huidige bevoegdheden. Eventuele uitbreiding van de velden voor System Owners en een recht op heropening vragen een afzonderlijk ontwerpbesluit.
 
 De backend leest de toewijzingen bij ieder verzoek opnieuw. Een bestaande sessie verliest ingetrokken rechten direct. De navigatie volgt bij het opnieuw ophalen van `auth/me`.
 
