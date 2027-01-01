@@ -60,6 +60,11 @@ public sealed class SlaReportingService(SocService platform, TenantDbFactory fac
             var agreement = policyNow is null ? null : new SlaAgreement(policyNow.Version,
                 policyNow.Response.Duration.TotalMinutes, policyNow.Resolution.Duration.TotalMinutes);
             results.Add(new SlaReportCustomer(tenant.Name, agreement, totals, alerts.Count + tickets.Count - rows.Count));
+            foreach (var scope in scopes)
+            {
+                LogTenant(target, scope, user.Id.ToString(), "SLA-rapportage geraadpleegd", null, "SlaReport");
+            }
+            await target.SaveChangesAsync(cancellationToken);
         }
 
         return results;

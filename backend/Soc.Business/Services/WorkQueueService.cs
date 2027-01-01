@@ -50,20 +50,6 @@ public sealed class WorkQueueService(
 
     public static WorkQueueView ViewFor(string role) => RolePolicy.WorkQueueViewFor(role);
 
-    internal static async Task<Dictionary<Guid, Dictionary<Guid, WorkQueueView>>> AllowedScopes(
-        SocDbContext db, AppUser user, bool includeAssignedTickets = true)
-    {
-        var grants = await new RolePolicy(db).ScopedRolesAsync(user);
-        var allowed = grants.Select(grant => (grant.TenantId, grant.ScopeId, View: ViewFor(grant.Role)))
-            .Where(grant => grant.View != WorkQueueView.None &&
-                (includeAssignedTickets || grant.View != WorkQueueView.AssignedTickets))
-            .GroupBy(grant => grant.TenantId)
-            .ToDictionary(tenant => tenant.Key, tenant => tenant.GroupBy(grant => grant.ScopeId)
-                .ToDictionary(scope => scope.Key, scope => scope.Aggregate(WorkQueueView.None, (view, grant) => view | grant.View)));
-        Require(allowed.Count > 0);
-        return allowed;
-    }
-
     // Without a ticket the alert owner is responsible. Once linked, the investigation owner leads,
     // falling back to the ticket owner; the earlier alert owner no longer counts.
     public static (Guid? OwnerId, string ResponsibleFor) Responsible(
@@ -112,7 +98,7 @@ public sealed class WorkQueueService(
 
     public async Task<WorkQueuePage> Query(AppUser user, WorkQueueQuery query)
     {
-        var allowed = await AllowedScopes(db, user);
+        var allowed = await OperationalAccess.AllowedScopes(db, user);
         var filter = Validate(query);
         Require(filter.OrganizationId is not { } tenantId || allowed.ContainsKey(tenantId));
         var workspaces = (await platform.Workspaces(user, filter.OrganizationId))
@@ -130,7 +116,7 @@ public sealed class WorkQueueService(
         foreach (var (tenant, scopes) in workspaces)
         {
             await using var tenantDb = factory.Open(tenant);
-            var alerts = Filtered(Visible(tenantDb.Alerts.AsNoTracking(), user.Id, scopes, allowed[tenant.Id]), filter);
+            var alerts = Filtered(OperationalAccess.Visible(tenantDb.Alerts.AsNoTracking(), user.Id, scopes, allowed[tenant.Id]), filter);
 
             total += await alerts.CountAsync();
 
@@ -170,7 +156,7 @@ public sealed class WorkQueueService(
     // Same visibility as the list, independent of filters and paging. Unknown and unauthorized give the same 404.
     public async Task<WorkQueueDetail> Detail(AppUser user, Guid organizationId, Guid alertId)
     {
-        var allowed = await AllowedScopes(db, user);
+        var allowed = await OperationalAccess.AllowedScopes(db, user);
         if (!allowed.TryGetValue(organizationId, out var views))
         {
             throw new SocException(404, "Melding niet gevonden.");
@@ -184,7 +170,7 @@ public sealed class WorkQueueService(
         }
 
         await using var tenantDb = factory.Open(tenant);
-        var alerts = Visible(tenantDb.Alerts.AsNoTracking(), user.Id,
+        var alerts = OperationalAccess.Visible(tenantDb.Alerts.AsNoTracking(), user.Id,
                 scopes.Where(views.ContainsKey), views)
             .Where(alert => alert.Id == alertId);
 
@@ -254,9 +240,9 @@ public sealed class WorkQueueService(
     // The ticket's own values; the work queue item keeps showing the leading (effective) values.
     private async Task AuditDetail(AppUser user, Tenant tenant, TenantDbContext tenantDb, WorkQueueItem item, Guid alertId)
     {
-        LogTenant(tenantDb, item.ScopeId, user.Id.ToString(), DetailAuditAction, alertId.ToString());
+        LogTenant(tenantDb, item.ScopeId, user.Id.ToString(), DetailAuditAction, alertId.ToString(), "Alert", alertId);
         await tenantDb.SaveChangesAsync();
-        await platform.Log(user, DetailAuditAction, tenant.Id, alertId.ToString());
+        await platform.Log(user, DetailAuditAction, tenant.Id, alertId.ToString(), item.ScopeId);
     }
 
     private async Task<WorkQueueTicketDetail?> TicketDetail(TenantDbContext tenantDb, Row row, bool restricted)
@@ -296,28 +282,6 @@ public sealed class WorkQueueService(
             Deadline = ticket.Deadline,
             InvestigationStatus = restricted ? null : row.InvestigationStatus?.ToString()
         };
-    }
-
-    internal static IQueryable<Alert> Visible(
-        IQueryable<Alert> alerts,
-        Guid userId,
-        IEnumerable<Guid> scopes,
-        Dictionary<Guid, WorkQueueView> views)
-    {
-        var fullScopes = scopes.Where(scope => views[scope].HasFlag(WorkQueueView.Scope)).ToArray();
-        var ownScopes = scopes.Where(scope => views[scope].HasFlag(WorkQueueView.Own)).ToArray();
-
-        var ticketScopes = scopes.Where(scope => views[scope].HasFlag(WorkQueueView.AssignedTickets)).ToArray();
-
-        // Same rule as Responsible(): only the current leading responsible sees the work.
-        return alerts.Where(alert => fullScopes.Contains(alert.ScopeId) ||
-            ticketScopes.Contains(alert.ScopeId) && alert.Case != null && alert.Case.OwnerId == userId ||
-            ownScopes.Contains(alert.ScopeId) && (
-                (alert.CaseId == null && alert.OwnerId == userId) ||
-                (alert.Case != null && alert.Case.Investigation != null && alert.Case.Investigation.OwnerId != null &&
-                    alert.Case.Investigation.OwnerId == userId) ||
-                (alert.Case != null && (alert.Case.Investigation == null || alert.Case.Investigation.OwnerId == null) &&
-                    alert.Case.OwnerId == userId)));
     }
 
     private static IQueryable<Alert> Filtered(IQueryable<Alert> alerts, WorkQueueFilter filter)
@@ -495,7 +459,7 @@ public sealed class WorkQueueService(
             foreach (var scope in scopes)
             {
                 var results = items.Count(item => item.OrganizationId == tenant.Id && item.ScopeId == scope);
-                LogTenant(tenantDb, scope, user.Id.ToString(), AuditAction, AuditTarget(filter, results));
+                LogTenant(tenantDb, scope, user.Id.ToString(), AuditAction, AuditTarget(filter, results), "WorkQueue");
             }
             await tenantDb.SaveChangesAsync();
         }

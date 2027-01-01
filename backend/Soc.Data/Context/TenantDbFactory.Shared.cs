@@ -10,6 +10,7 @@ public sealed partial class TenantDbFactory
 {
     private const string SharedMigration = "001_SharedTenantWorkflow";
     private const string SharedSlaHistoryMigration = "002_InvestigationSlaHistory";
+    private const string SharedAuditMigration = "004_OperationalAudit";
     private static readonly Type[] CopyOrder =
     [
         typeof(ResearchCase), typeof(Alert), typeof(AlertEvent), typeof(Investigation),
@@ -25,14 +26,32 @@ public sealed partial class TenantDbFactory
     // one of them still receives the others.
     private static async Task<bool> SharedMigrationsCompleteAsync(SocDbContext platformDb) =>
         await HasSharedMigrationAsync(platformDb, SharedSlaHistoryMigration) &&
-        await HasSharedMigrationAsync(platformDb, SharedClassificationMigration);
+        await HasSharedMigrationAsync(platformDb, SharedClassificationMigration) &&
+        await HasSharedMigrationAsync(platformDb, SharedAuditMigration);
 
     // Runs inside the caller's transaction and shared storage lock; each step is idempotent.
     private static async Task ApplySharedMigrationsAsync(SocDbContext platformDb)
     {
         await ApplySharedSlaHistoryMigrationAsync(platformDb);
         await ApplySharedClassificationAsync(platformDb);
+        await ApplySharedAuditAsync(platformDb);
     }
+
+    private static Task ApplySharedAuditAsync(SocDbContext database) => database.Database.ExecuteSqlInterpolatedAsync(
+        $"""
+        IF NOT EXISTS (SELECT 1 FROM [workflow].[__SocWorkflowMigrations] WHERE [MigrationId] = {SharedAuditMigration})
+        BEGIN
+            IF COL_LENGTH(N'workflow.Audit', N'ActorType') IS NULL
+                ALTER TABLE [workflow].[Audit] ADD [ActorType] nvarchar(max) NULL;
+            IF COL_LENGTH(N'workflow.Audit', N'Result') IS NULL
+                ALTER TABLE [workflow].[Audit] ADD [Result] nvarchar(max) NULL;
+            IF COL_LENGTH(N'workflow.Audit', N'ObjectType') IS NULL
+                ALTER TABLE [workflow].[Audit] ADD [ObjectType] nvarchar(max) NULL;
+            IF COL_LENGTH(N'workflow.Audit', N'ObjectId') IS NULL
+                ALTER TABLE [workflow].[Audit] ADD [ObjectId] uniqueidentifier NULL;
+            INSERT INTO [workflow].[__SocWorkflowMigrations] ([MigrationId]) VALUES ({SharedAuditMigration});
+        END;
+        """);
 
     private static async Task<bool> HasSharedMigrationAsync(SocDbContext platformDb, string migration)
     {
@@ -197,8 +216,11 @@ public sealed partial class TenantDbFactory
             var targetTable = $"[workflow].[{table}]";
             var sourceTable = $"[{source.Schema}].[{table}]";
             var store = StoreObjectIdentifier.Table(table, TenantDbContext.SharedSchema);
+            var sourceEntity = source.Model.FindEntityType(type)!;
+            var addedColumns = type == typeof(TenantAudit)
+                ? "AND name NOT IN (N'ActorType', N'Result', N'ObjectType', N'ObjectId')" : "";
             var columns = string.Join(", ", entity.GetProperties()
-                .Where(property => property.Name != "TenantId" && !property.IsConcurrencyToken)
+                .Where(property => sourceEntity.FindProperty(property.Name) != null && !property.IsConcurrencyToken)
                 .Select(property => $"[{property.GetColumnName(store)}]"));
 
             // Identifiers come from the validated legacy context and the EF workflow model.
@@ -211,10 +233,10 @@ public sealed partial class TenantDbFactory
                     FROM sys.columns WHERE object_id = OBJECT_ID(N'{{sourceTable}}')
                     EXCEPT
                     SELECT name, system_type_id, max_length, precision, scale, is_nullable
-                    FROM sys.columns WHERE object_id = OBJECT_ID(N'{{targetTable}}') AND name <> N'TenantId'
+                    FROM sys.columns WHERE object_id = OBJECT_ID(N'{{targetTable}}') AND name <> N'TenantId' {{addedColumns}}
                 ) OR EXISTS (
                     SELECT name, system_type_id, max_length, precision, scale, is_nullable
-                    FROM sys.columns WHERE object_id = OBJECT_ID(N'{{targetTable}}') AND name <> N'TenantId'
+                    FROM sys.columns WHERE object_id = OBJECT_ID(N'{{targetTable}}') AND name <> N'TenantId' {{addedColumns}}
                     EXCEPT
                     SELECT name, system_type_id, max_length, precision, scale, is_nullable
                     FROM sys.columns WHERE object_id = OBJECT_ID(N'{{sourceTable}}')

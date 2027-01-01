@@ -31,22 +31,13 @@ public sealed class TicketAssignmentValidation(SocDbContext platform)
         Require(!int.TryParse(priority, out _), "Ongeldige prioriteit.", 400);
         var selectedPriority = Priority(priority);
 
-        var coordinatorHasScope = await (
-            from assignment in platform.Assignments
-            join scope in platform.Scopes on assignment.ScopeId equals scope.Id
-            join tenant in platform.Tenants on scope.TenantId equals tenant.Id
-            where assignment.Role == SocRoles.SecurityCoordinator && assignment.UserId == coordinator.Id && assignment.ScopeId == ticket.ScopeId &&
-                assignment.TenantId == tenantId && tenant.Id == tenantId && tenant.IsActive
-            select assignment.Id).AnyAsync(cancellationToken);
-        Require(coordinatorHasScope);
+        var access = new OperationalAccess(platform);
+        await access.RequireAsync(coordinator, tenantId, ticket.ScopeId, ScopePermission.AssignSystemOwner);
 
         CheckVersion(ticket.RowVersion, rowVersion);
 
-        var owner = await platform.Users.AsNoTracking().SingleOrDefaultAsync(user =>
-            user.Id == ownerId && user.IsActive && user.DeletedAt == null &&
-            platform.Assignments.Any(assignment => assignment.UserId == user.Id && assignment.Role == SocRoles.SystemOwner &&
-                assignment.TenantId == tenantId && assignment.ScopeId == ticket.ScopeId),
-            cancellationToken);
+        var owner = await access.Assignees(tenantId, ticket.ScopeId, SocRoles.SystemOwner)
+            .SingleOrDefaultAsync(user => user.Id == ownerId, cancellationToken);
 
         Require(owner is not null, "Deze eigenaar kan het ticket niet krijgen.");
         return (owner!, selectedPriority);

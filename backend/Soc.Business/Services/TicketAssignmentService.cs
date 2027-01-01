@@ -31,6 +31,9 @@ public sealed class TicketAssignmentService(SocDbContext platform, TenantDbFacto
             !string.IsNullOrWhiteSpace(policy.PolicyVersion),
             "Er is geen toepasbaar SLA-beleid voor deze klant.", 409);
 
+        await new OperationalAccess(platform).RequireAsync(coordinator, tenant.Id, scopeId,
+            Models.ScopePermission.AssignSystemOwner);
+
         await using var db = factory.Open(tenant);
         var ticket = await db.Cases
             .SingleOrDefaultAsync(item => item.Id == ticketId && item.ScopeId == scopeId, cancellationToken)
@@ -67,7 +70,7 @@ public sealed class TicketAssignmentService(SocDbContext platform, TenantDbFacto
             policy.PolicyVersion,
             PolicyDeadline = policy.Deadline,
             Deadline = deadline,
-            OverrideReason = reason
+            HasOverrideReason = reason is not null
         });
 
         ticket.OwnerId = owner.Id;
@@ -75,7 +78,20 @@ public sealed class TicketAssignmentService(SocDbContext platform, TenantDbFacto
         ticket.Priority = priority;
         ticket.Deadline = deadline;
         ticket.Status = TicketStatus.UnderInvestigation;
-        LogTenant(db, ticket.ScopeId, coordinator.Id.ToString(), "TicketAssigned", audit);
+        if (reason is not null)
+        {
+            db.CaseEvents.Add(new CaseEvent
+            {
+                CaseId = ticket.Id,
+                ScopeId = ticket.ScopeId,
+                At = DateTimeOffset.UtcNow,
+                Actor = coordinator.Id.ToString(),
+                Kind = "DeadlineOverride",
+                Text = reason,
+                Visible = false
+            });
+        }
+        LogTenant(db, ticket.ScopeId, coordinator.Id.ToString(), "TicketAssigned", audit, "Ticket", ticket.Id);
         try
         {
             await db.SaveChangesAsync(cancellationToken);

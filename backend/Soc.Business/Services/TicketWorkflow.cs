@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using Soc.Business.DTOs;
 using Soc.Business.Models;
 using Soc.Data.Context;
 using Soc.Data.Entities;
@@ -17,6 +18,9 @@ public sealed class TicketWorkflow(
     public async Task<TicketAssignmentOptions?> OptionsAsync(AppUser user, Guid tenantId, Guid alertId)
     {
         var (tenant, alert, ticket) = await LoadAsync(user, tenantId, alertId);
+        await using var audit = factory.Open(tenant);
+        LogTenant(audit, alert.ScopeId, user.Id.ToString(), "Tickettoewijzing geraadpleegd", null, "Alert", alert.Id);
+        await audit.SaveChangesAsync();
         var policy = ticket is null ? null : policies.At(tenant, ticket.CreatedAt);
         if (ticket is null || policy is null || !TicketAssignmentValidation.IsEligibleForAssignment(
                 alert.Triage, alert.FirstHandledAt, alert.ClassifiedAt, alert.ClassificationReason) ||
@@ -25,9 +29,7 @@ public sealed class TicketWorkflow(
             return null;
         }
 
-        var owners = await db.Users.AsNoTracking()
-            .Where(owner => owner.IsActive && owner.DeletedAt == null &&
-                db.Assignments.Any(link => link.UserId == owner.Id && link.Role == SocRoles.SystemOwner && link.TenantId == tenant.Id && link.ScopeId == alert.ScopeId))
+        var owners = await new OperationalAccess(db).Assignees(tenant.Id, alert.ScopeId, SocRoles.SystemOwner)
             .OrderBy(owner => owner.Name)
             .Select(owner => new TicketOwnerOption(owner.Id, owner.Name)).ToListAsync();
 
@@ -36,7 +38,10 @@ public sealed class TicketWorkflow(
                 .Resolution.Deadline!.Value, owners);
     }
 
-    public async Task<TicketAssignmentResult> AssignAsync(AppUser user, Guid tenantId, Guid alertId, TicketAssignmentRequest request)
+    public Task<TicketAssignmentResult> AssignAsync(AppUser user, Guid tenantId, Guid alertId, TicketAssignmentRequest request) =>
+        platform.AuditOperation(user, "TicketAssigned", "Ticket", () => AssignCoreAsync(user, tenantId, alertId, request));
+
+    private async Task<TicketAssignmentResult> AssignCoreAsync(AppUser user, Guid tenantId, Guid alertId, TicketAssignmentRequest request)
     {
         var (tenant, alert, ticket) = await LoadAsync(user, tenantId, alertId);
         if (ticket is null)
@@ -55,12 +60,13 @@ public sealed class TicketWorkflow(
 
     private async Task<(Tenant Tenant, Alert Alert, ResearchCase? Ticket)> LoadAsync(AppUser user, Guid tenantId, Guid alertId)
     {
-        var (tenant, scopes) = (await platform.Workspaces(user, role: SocRoles.SecurityCoordinator)).FirstOrDefault(item => item.Tenant.Id == tenantId);
-        if (tenant is null)
+        var scopes = await new OperationalAccess(db).ScopesAsync(user, tenantId, ScopePermission.AssignSystemOwner);
+        if (scopes.Length == 0)
         {
             throw new SocException(404, "Melding niet gevonden.");
         }
 
+        var tenant = await platform.Tenant(tenantId);
         await using var target = factory.Open(tenant);
         var result = await target.Alerts.AsNoTracking()
             .Where(alert => alert.Id == alertId && scopes.Contains(alert.ScopeId))

@@ -42,6 +42,18 @@ public sealed class ClassificationServiceTests
             await RejectAsync(403, () => fixture.Service.Classify(coordinator, atlas.Tenant.Id, alert.Id, request));
             await RejectAsync(403, () => fixture.Service.Classify(officer, atlas.Tenant.Id, alert.Id, request));
             await RejectAsync(404, () => fixture.Service.Classify(foreign, atlas.Tenant.Id, alert.Id, request));
+            await RejectAsync(404, () => fixture.Service.Classify(foreign, atlas.Tenant.Id, Guid.NewGuid(), request));
+            var denied = await fixture.Platform.Audit.AsNoTracking().Where(entry =>
+                entry.Actor == foreign.Id.ToString() && entry.Action == ClassificationService.ClassifyAuditAction).ToListAsync();
+            Assert.Equal(2, denied.Count);
+            Assert.All(denied, entry =>
+            {
+                Assert.Equal(("User", "Denied", "Alert"), (entry.ActorType, entry.Result, entry.ObjectType));
+                Assert.Null(entry.TenantId);
+                Assert.Null(entry.ScopeId);
+                Assert.Null(entry.ObjectId);
+                Assert.Null(entry.Target);
+            });
 
             await using (var db = fixture.Factory.Open(atlas.Tenant))
             {
@@ -101,8 +113,23 @@ public sealed class ClassificationServiceTests
 
             var audit = await db.Audit.AsNoTracking()
                 .SingleAsync(entry => entry.Action == ClassificationService.ClassifyAuditAction);
+            Assert.Equal(("User", "Succeeded", "Alert", alert.Id, TimeSpan.Zero),
+                (audit.ActorType, audit.Result, audit.ObjectType, audit.ObjectId, audit.CreatedAt.Offset));
             Assert.Equal((atlas.ScopeId, analyst.Id.ToString(), alert.Id.ToString()),
                 (audit.ScopeId, audit.Actor, audit.Target));
+
+            var platformAudit = await fixture.Platform.Audit.AsNoTracking()
+                .SingleAsync(entry => entry.Action == ClassificationService.ClassifyAuditAction &&
+                    entry.Result == "Succeeded");
+            Assert.Equal((atlas.Tenant.Id, alert.Id.ToString()), (platformAudit.TenantId, platformAudit.Target));
+            Assert.Equal(1, await fixture.Platform.Audit.AsNoTracking().CountAsync(entry =>
+                entry.Action == ClassificationService.ClassifyAuditAction && entry.Result == "Succeeded"));
+            Assert.Equal(3, await fixture.Platform.Audit.AsNoTracking().CountAsync(entry =>
+                entry.Action == ClassificationService.ClassifyAuditAction && entry.Result == "Rejected"));
+            Assert.All(await fixture.Platform.Audit.AsNoTracking().Where(entry =>
+                entry.Action == ClassificationService.ClassifyAuditAction && entry.Result == "Rejected").ToListAsync(),
+                entry => Assert.Null(entry.ScopeId));
+            Assert.Equal(atlas.ScopeId, platformAudit.ScopeId);
         });
     }
 
@@ -164,12 +191,33 @@ public sealed class ClassificationServiceTests
                 entry.Actor == analyst.Name && entry.Text.Contains("Graag prioriteren.")));
             Assert.Equal(1, await db.Audit.CountAsync(entry => entry.Action == ClassificationService.HandoverAuditAction));
 
+            var platformAudit = await fixture.Platform.Audit.AsNoTracking()
+                .SingleAsync(entry => entry.Action == ClassificationService.HandoverAuditAction &&
+                    entry.Result == "Succeeded");
+            Assert.Equal((atlas.Tenant.Id, stored.CaseId!.Value.ToString()),
+                (platformAudit.TenantId, platformAudit.Target));
+            Assert.Equal(1, await fixture.Platform.Audit.AsNoTracking().CountAsync(entry =>
+                entry.Action == ClassificationService.HandoverAuditAction && entry.Result == "Succeeded"));
+            Assert.Equal(2, await fixture.Platform.Audit.AsNoTracking().CountAsync(entry =>
+                entry.Action == ClassificationService.HandoverAuditAction && entry.Result == "Rejected"));
+            Assert.Equal(3, await fixture.Platform.Audit.AsNoTracking().CountAsync(entry =>
+                entry.Action == ClassificationService.HandoverAuditAction && entry.Result == "Denied"));
+            Assert.All(await fixture.Platform.Audit.AsNoTracking().Where(entry =>
+                entry.Action == ClassificationService.HandoverAuditAction && (entry.Result == "Rejected" || entry.Result == "Denied"))
+                .ToListAsync(), entry => Assert.Null(entry.ScopeId));
+            Assert.Equal(atlas.ScopeId, platformAudit.ScopeId);
+
             var readOnly = await fixture.Service.Get(coordinator, atlas.Tenant.Id, alert.Id);
             Assert.False(readOnly.CanClassify);
             Assert.False(readOnly.CanHandover);
             await RejectAsync(403, () => fixture.Service.Classify(coordinator, atlas.Tenant.Id, alert.Id, Request(alert.RowVersion)));
             var seen = await fixture.Service.Get(senior, atlas.Tenant.Id, alert.Id);
             Assert.Equal((TriageOutcomes.ConfirmedIncident, false, false), (seen.Outcome, seen.CanClassify, seen.CanHandover));
+            var readAudits = await fixture.Platform.Audit.AsNoTracking()
+                .Where(entry => entry.Action == ClassificationService.ReadAuditAction && entry.Result == "Succeeded")
+                .ToListAsync();
+            Assert.Equal(2, readAudits.Count);
+            Assert.All(readAudits, entry => Assert.Equal(atlas.ScopeId, entry.ScopeId));
             await RejectAsync(404, () => fixture.Service.Get(analyst, atlas.Tenant.Id, alert.Id));
         });
     }
@@ -294,10 +342,10 @@ public sealed class ClassificationServiceTests
         {
             Assert.Equal(7, await ClassificationColumnCount(platform));
             Assert.Equal(1, await SlaColumnCount(platform));
-            Assert.Equal(["001_SharedTenantWorkflow", "002_InvestigationSlaHistory", "003_AlertClassification"],
+            Assert.Equal(["001_SharedTenantWorkflow", "002_InvestigationSlaHistory", "003_AlertClassification", "004_OperationalAudit"],
                 await SharedMigrations(platform));
             Assert.Equal(0, await factory.MigrateSharedStorageAsync(platform));
-            Assert.Equal(3, (await SharedMigrations(platform)).Count);
+            Assert.Equal(4, (await SharedMigrations(platform)).Count);
         });
     }
 
@@ -308,13 +356,13 @@ public sealed class ClassificationServiceTests
         await RunSharedUpgradeAsync(async (platform, factory, alertId) =>
         {
             await DropClassificationAsync(platform);
-            Assert.Equal(["001_SharedTenantWorkflow", "002_InvestigationSlaHistory"], await SharedMigrations(platform));
+            Assert.Equal(["001_SharedTenantWorkflow", "002_InvestigationSlaHistory", "004_OperationalAudit"], await SharedMigrations(platform));
 
             Assert.Equal(0, await factory.MigrateSharedStorageAsync(platform));
             Assert.Equal(0, await factory.MigrateSharedStorageAsync(platform));
             Assert.Equal(7, await ClassificationColumnCount(platform));
             Assert.Equal(1, await SlaColumnCount(platform));
-            Assert.Equal(["001_SharedTenantWorkflow", "002_InvestigationSlaHistory", "003_AlertClassification"],
+            Assert.Equal(["001_SharedTenantWorkflow", "002_InvestigationSlaHistory", "003_AlertClassification", "004_OperationalAudit"],
                 await SharedMigrations(platform));
             await AssertAlertKeptAsync(platform, factory, alertId);
         });
@@ -332,13 +380,13 @@ public sealed class ClassificationServiceTests
                 ALTER TABLE [workflow].[Investigations] DROP COLUMN [HistoricalSlaResultJson];
                 DELETE FROM [workflow].[__SocWorkflowMigrations] WHERE [MigrationId] = N'002_InvestigationSlaHistory';
                 """);
-            Assert.Equal(["001_SharedTenantWorkflow"], await SharedMigrations(platform));
+            Assert.Equal(["001_SharedTenantWorkflow", "004_OperationalAudit"], await SharedMigrations(platform));
 
             Assert.Equal(0, await factory.MigrateSharedStorageAsync(platform));
             Assert.Equal(0, await factory.MigrateSharedStorageAsync(platform));
             Assert.Equal(7, await ClassificationColumnCount(platform));
             Assert.Equal(1, await SlaColumnCount(platform));
-            Assert.Equal(["001_SharedTenantWorkflow", "002_InvestigationSlaHistory", "003_AlertClassification"],
+            Assert.Equal(["001_SharedTenantWorkflow", "002_InvestigationSlaHistory", "003_AlertClassification", "004_OperationalAudit"],
                 await SharedMigrations(platform));
             await AssertAlertKeptAsync(platform, factory, alertId);
         });
@@ -430,6 +478,7 @@ public sealed class ClassificationServiceTests
     {
         private readonly SocDbContext platform = services.GetRequiredService<SocDbContext>();
 
+        public SocDbContext Platform => platform;
         public TenantDbFactory Factory { get; } = services.GetRequiredService<TenantDbFactory>();
 
         // US-06 with the demo SLA policy, so a ticket always has a deadline to assign against.

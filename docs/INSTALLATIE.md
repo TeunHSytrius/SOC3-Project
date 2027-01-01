@@ -328,6 +328,12 @@ van de baseline.
 
 ### Rolmigraties en gedeelde workflowopslag
 
+US-48 voegt `20261231153046_OperationalAudit` toe aan de EF-migraties voor
+`platform.Audit`. De gedeelde opslag past `004_OperationalAudit` toe op
+`workflow.Audit` via de bestaande startupprocedure. Beide stappen voegen
+nullable kolommen toe. Historische records worden ongewijzigd behouden.
+Zie [operationele audit](AUDIT.md) voor de velden en het bewaarbeleid.
+
 De upgrade vanaf `InitialPlatformAndDomain` doorloopt achtereenvolgens
 `20261210104334_AddScopedRoles` en `20261211112215_ExplicitRoleAssignments`.
 De eerste migratie introduceert de tussentabel. De tweede neemt geldige

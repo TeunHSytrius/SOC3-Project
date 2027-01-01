@@ -25,15 +25,18 @@ public sealed class ClassificationService(
         var (tenant, tenantDb, alert, analyst) = await OpenAlert(user, organizationId, alertId);
         await using (tenantDb)
         {
-            LogTenant(tenantDb, alert.ScopeId, user.Id.ToString(), ReadAuditAction, alertId.ToString());
+            LogTenant(tenantDb, alert.ScopeId, user.Id.ToString(), ReadAuditAction, alertId.ToString(), "Alert", alert.Id);
             await tenantDb.SaveChangesAsync();
-            await platform.Log(user, ReadAuditAction, tenant.Id, alertId.ToString());
+            await platform.Log(user, ReadAuditAction, tenant.Id, alertId.ToString(), alert.ScopeId);
 
             return await ToDto(user, tenant, alert, analyst);
         }
     }
 
-    public async Task<AlertClassification> Classify(
+    public Task<AlertClassification> Classify(AppUser user, Guid organizationId, Guid alertId, ClassifyAlertRequest request) =>
+        platform.AuditOperation(user, ClassifyAuditAction, "Alert", () => ClassifyCore(user, organizationId, alertId, request));
+
+    private async Task<AlertClassification> ClassifyCore(
         AppUser user,
         Guid organizationId,
         Guid alertId,
@@ -62,16 +65,23 @@ public sealed class ClassificationService(
 
             AddHistory(tenantDb, alert.Case!, user, now, "Classification",
                 $"Melding geclassificeerd als {TriageOutcomes.Label(valid.Outcome)}: {valid.Reason}");
-            LogTenant(tenantDb, alert.ScopeId, user.Id.ToString(), ClassifyAuditAction, alertId.ToString());
+            LogTenant(tenantDb, alert.ScopeId, user.Id.ToString(), ClassifyAuditAction, alertId.ToString(), "Alert", alert.Id);
 
             await Save(tenantDb);
-            await platform.Log(user, ClassifyAuditAction, tenant.Id, alertId.ToString());
+            await platform.Log(user, ClassifyAuditAction, tenant.Id, alertId.ToString(), alert.ScopeId);
 
             return await ToDto(user, tenant, alert, analyst);
         }
     }
 
-    public async Task Handover(
+    public Task Handover(AppUser user, Guid organizationId, Guid alertId, HandoverToCoordinatorRequest request) =>
+        platform.AuditOperation(user, HandoverAuditAction, "Ticket", async () =>
+        {
+            await HandoverCore(user, organizationId, alertId, request);
+            return true;
+        });
+
+    private async Task HandoverCore(
         AppUser user,
         Guid organizationId,
         Guid alertId,
@@ -98,10 +108,10 @@ public sealed class ClassificationService(
 
             AddHistory(tenantDb, ticket, user, clock.GetUtcNow(), "Handover",
                 $"Overgedragen aan coordinator {coordinator.Name}: {explanation}");
-            LogTenant(tenantDb, ticket.ScopeId, user.Id.ToString(), HandoverAuditAction, ticket.Id.ToString());
+            LogTenant(tenantDb, ticket.ScopeId, user.Id.ToString(), HandoverAuditAction, ticket.Id.ToString(), "Ticket", ticket.Id);
 
             await Save(tenantDb);
-            await platform.Log(user, HandoverAuditAction, tenant.Id, ticket.Id.ToString());
+            await platform.Log(user, HandoverAuditAction, tenant.Id, ticket.Id.ToString(), ticket.ScopeId);
         }
     }
 
@@ -129,7 +139,7 @@ public sealed class ClassificationService(
         Guid organizationId,
         Guid alertId)
     {
-        var allowed = await WorkQueueService.AllowedScopes(db, user, includeAssignedTickets: false);
+        var allowed = await OperationalAccess.AllowedScopes(db, user, includeAssignedTickets: false);
         Require(allowed.ContainsKey(organizationId), "Melding niet gevonden.", 404);
         var views = allowed[organizationId];
         var (tenant, scopes) = (await platform.Workspaces(user))
@@ -139,7 +149,7 @@ public sealed class ClassificationService(
             throw new SocException(404, "Melding niet gevonden.");
         }
         var tenantDb = factory.Open(tenant);
-        var alert = await WorkQueueService.Visible(tenantDb.Alerts, user.Id, scopes.Where(views.ContainsKey), views)
+        var alert = await OperationalAccess.Visible(tenantDb.Alerts, user.Id, scopes.Where(views.ContainsKey), views)
             .Include(candidate => candidate.Case)
             .SingleOrDefaultAsync(candidate => candidate.Id == alertId);
         if (alert is null)
@@ -192,11 +202,7 @@ public sealed class ClassificationService(
     }
 
     private IQueryable<AppUser> CoordinatorsIn(Guid tenantId, Guid scopeId) =>
-        db.Users.AsNoTracking()
-            .Where(candidate => candidate.IsActive && candidate.DeletedAt == null &&
-                db.Tenants.Any(tenant => tenant.Id == tenantId && tenant.IsActive) &&
-                db.Assignments.Any(assignment => assignment.UserId == candidate.Id && assignment.Role == SocRoles.SecurityCoordinator &&
-                    assignment.TenantId == tenantId && assignment.ScopeId == scopeId));
+        new OperationalAccess(db).Assignees(tenantId, scopeId, SocRoles.SecurityCoordinator);
 
     private Task<List<ClassificationCoordinator>> Coordinators(Guid tenantId, Guid scopeId) =>
         CoordinatorsIn(tenantId, scopeId)

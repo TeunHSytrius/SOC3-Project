@@ -402,3 +402,32 @@ IF EXISTS (
 PRINT 'PASS: bescherming gevoelige informatie.';
 DROP TABLE #Actual;
 PRINT 'PASS: US-48A SQL platform audit integrity.';
+
+-- US-48: the run-specific coordinator assigned the ticket and the team lead read its SLA report.
+DECLARE @Coordinator uniqueidentifier = (
+    SELECT Id FROM platform.AspNetUsers WHERE Email = CONCAT('procesrol-1-', @RunId, '@soc.demo')
+);
+DECLARE @TeamLead uniqueidentifier = (
+    SELECT Id FROM platform.AspNetUsers WHERE Email = CONCAT('procesrol-3-', @RunId, '@soc.demo')
+);
+IF NOT EXISTS (
+    SELECT 1
+    FROM workflow.Audit AS audit
+    JOIN workflow.Cases AS ticket
+        ON ticket.TenantId = audit.TenantId AND ticket.ScopeId = audit.ScopeId AND ticket.Id = audit.ObjectId
+    WHERE audit.TenantId = @Northstar AND TRY_CONVERT(uniqueidentifier, audit.Actor) = @Coordinator
+        AND audit.Action = N'TicketAssigned' AND audit.ActorType = N'User'
+        AND audit.Result = N'Succeeded' AND audit.ObjectType = N'Ticket'
+        AND DATEPART(TZOFFSET, audit.CreatedAt) = 0 AND ISJSON(audit.Target) = 1
+        AND JSON_VALUE(CASE WHEN ISJSON(audit.Target) = 1 THEN audit.Target END, '$.HasOverrideReason') = N'true'
+        AND JSON_VALUE(CASE WHEN ISJSON(audit.Target) = 1 THEN audit.Target END, '$.OverrideReason') IS NULL
+) THROW 50015, 'US-48: gestructureerde toewijzingsaudit ontbreekt of bevat een vrije motivatie.', 1;
+IF NOT EXISTS (
+    SELECT 1
+    FROM workflow.Audit AS audit
+    JOIN platform.Scopes AS scope ON scope.TenantId = audit.TenantId AND scope.Id = audit.ScopeId
+    WHERE audit.TenantId = @Northstar AND TRY_CONVERT(uniqueidentifier, audit.Actor) = @TeamLead
+        AND audit.Action = N'SLA-rapportage geraadpleegd' AND audit.ActorType = N'User'
+        AND audit.Result = N'Succeeded' AND audit.ObjectType = N'SlaReport'
+) THROW 50016, 'US-48: SLA-inzage binnen de geverifieerde scope ontbreekt.', 1;
+PRINT 'PASS: US-48 tickettoewijzing en SLA-inzage in klantaudit.';

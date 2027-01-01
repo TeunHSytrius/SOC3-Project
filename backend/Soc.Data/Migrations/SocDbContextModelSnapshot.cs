@@ -18,7 +18,7 @@ namespace Soc.Data.Migrations
 #pragma warning disable 612, 618
             modelBuilder
                 .HasDefaultSchema("platform")
-                .HasAnnotation("ProductVersion", "10.0.0")
+                .HasAnnotation("ProductVersion", "10.0.16")
                 .HasAnnotation("Relational:MaxIdentifierLength", 128);
 
             SqlServerModelBuilderExtensions.UseIdentityColumns(modelBuilder);
@@ -323,7 +323,7 @@ namespace Soc.Data.Migrations
 
                     b.ToTable("Employees", "domain");
 
-                    b.HasDiscriminator().HasValue("Employee");
+                    b.HasDiscriminator<string>("Discriminator").HasValue("Employee");
 
                     b.UseTphMappingStrategy();
                 });
@@ -635,8 +635,23 @@ namespace Soc.Data.Migrations
                         .IsRequired()
                         .HasColumnType("nvarchar(max)");
 
+                    b.Property<string>("ActorType")
+                        .HasColumnType("nvarchar(max)");
+
                     b.Property<DateTimeOffset>("CreatedAt")
                         .HasColumnType("datetimeoffset");
+
+                    b.Property<Guid?>("ObjectId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("ObjectType")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<string>("Result")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<Guid?>("ScopeId")
+                        .HasColumnType("uniqueidentifier");
 
                     b.Property<string>("Target")
                         .HasColumnType("nvarchar(max)");
