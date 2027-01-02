@@ -86,7 +86,25 @@ Lezen volgt de werkvoorraad van US-04 en US-45: de toegewezen System Owner, de a
 
 Elke actie komt in de klantaudit, samen met de `CaseEvent` en de ticketwijziging in één `SaveChanges`, en daarna in `platform.Audit`. Geweigerde en mislukte pogingen legt `SocService.AuditOperation` vast als `Rejected`, `Denied` of `Failed` (US-48).
 
-## 7. Open punten
+## 7. Frontend
+
+Het paneel **Uitvoering** staat in de detailpagina van de werkvoorraad, onder de classificatie. Het volgt het patroon van US-07.
+
+- **Wanneer zichtbaar.** Zodra het ticket een System Owner heeft, dus de status niet meer `Open` is (`showsExecution`). Het paneel verschijnt ook in de beperkte weergave van de System Owner, want daar hoort de uitvoering.
+- **Vastgelegde uitvoeringen.** Iedereen die het ticket ziet, ziet de records: beoordeling, type actie, acties, doel, tijdstip, resultaat, bewijs, uitvoerder en registratietijd.
+- **Formulier.** Alleen als `canRecord` waar is, dus voor de toegewezen System Owner terwijl het ticket `UnderInvestigation` is. De velden volgen §2. Het tijdstip komt uit een `datetime-local`-veld, geldt als lokale tijd en gaat als ISO-tijd in UTC naar de API. De knop _Uitvoering vastleggen en doorzetten naar {analist}_ noemt de analist die valideert.
+- **Terugsturen.** Kies blokkade of afwijzing en een coordinator uit `coordinators`, en vul een verplichte toelichting in. Zonder beschikbare coordinator toont het paneel een melding in plaats van het formulier.
+- **Knoppen.** Ze blijven uitgeschakeld tot alle verplichte velden gevuld zijn (`executionError`, `returnError`). De backend herhaalt iedere controle, ook het tijdstip ten opzichte van het ticket.
+- **Conflict.** Bij 409 krijgt de melding van de API de toevoeging _Vernieuw de pagina om de actuele gegevens te zien._
+- **Na succes.** Na vastleggen of terugsturen is de System Owner geen eigenaar meer en valt het ticket uit diens werkvoorraad (`AssignedTickets`). Daarom gaat het scherm terug naar de werkvoorraad, net als na de overdracht in US-07. Wie het ticket daarna opent, ziet de vernieuwde detailgegevens en historie.
+- **Bestanden.**
+  - `frontend/src/features/workqueue/execution.ts`: typen, labels en validatie.
+  - `ExecutionPanel.tsx`: het paneel.
+  - `frontend/src/services/executionService.ts`: de API-aanroepen met sessie en CSRF via de bestaande `api`-client.
+  - `useExecution` in `useWorkQueue.ts`: laden van de gegevens.
+  - `frontend/tests/execution.test.ts`: unit-tests.
+
+## 8. Open punten
 
 1. **Type actie.** De lijst is een voorstel. Het team of de opdrachtgever bevestigt de waarden.
 2. **Bewijssoorten.** US-15 legt een tekstuele referentie vast. Zodra US-17 bestanden ondersteunt, kan de referentie naar een bestand verwijzen.

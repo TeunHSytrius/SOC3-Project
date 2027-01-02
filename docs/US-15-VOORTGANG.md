@@ -8,7 +8,7 @@ Branch: `feature/US-15-oplossing-uitvoeren`, vanaf `develop` (0c46cf7).
 | --- | --------------------------------------------------------------------------- | ------ |
 | 1   | Gedeelde ticketvelden gebruiken en uitvoeringsrecords specificeren          | Gereed |
 | 2   | Uitvoeringsactie, verplichte gegevens en overgangen met rol-/objectcontrole | Gereed |
-| 3   | Uitvoeringsformulier en actie in de detailcontext                           | Open   |
+| 3   | Uitvoeringsformulier en actie in de detailcontext                           | Gereed |
 | 4   | Tests voor verboden uitvoering, ontbrekende velden, blokkade en doorzetten  | Open   |
 
 ## Logboek
@@ -27,3 +27,11 @@ Branch: `feature/US-15-oplossing-uitvoeren`, vanaf `develop` (0c46cf7).
 - Elke actie wordt geaudit in de klantaudit en in `platform.Audit`. Geweigerde pogingen worden vastgelegd via `AuditOperation`.
 - `ExecutionController` biedt `GET`, `POST` en `POST return` onder `/api/v1/workqueue/{org}/{alert}/execution`.
 - De tickethistorie in de werkvoorraad toont een leesbare regel voor uitvoeringen en terugsturen.
+
+### 3. Uitvoeringsformulier in de detailpagina
+
+- Het paneel `ExecutionPanel` staat in de detailpagina van de werkvoorraad en volgt het patroon van de classificatie uit US-07.
+- Iedereen die het ticket ziet, ziet de vastgelegde uitvoeringen. Alleen de toegewezen System Owner (`canRecord`) krijgt het formulier en het terugstuurdeel.
+- Het formulier bevat beoordeling, type actie, acties, doel, tijdstip, resultaat en bewijsreferentie. Het terugstuurdeel bevat reden, coordinator en toelichting. De knoppen blijven uitgeschakeld tot de verplichte velden gevuld zijn. Bij 409 vraagt de melding om te vernieuwen.
+- Typen, labels en validatie staan in `execution.ts`, met unit-tests in `frontend/tests/execution.test.ts`.
+- `npm run format:check`, `npm test` (98 tests geslaagd) en `npm run build` zijn geslaagd.
