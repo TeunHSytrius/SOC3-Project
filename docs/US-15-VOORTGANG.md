@@ -9,7 +9,7 @@ Branch: `feature/US-15-oplossing-uitvoeren`, vanaf `develop` (0c46cf7).
 | 1   | Gedeelde ticketvelden gebruiken en uitvoeringsrecords specificeren          | Gereed |
 | 2   | Uitvoeringsactie, verplichte gegevens en overgangen met rol-/objectcontrole | Gereed |
 | 3   | Uitvoeringsformulier en actie in de detailcontext                           | Gereed |
-| 4   | Tests voor verboden uitvoering, ontbrekende velden, blokkade en doorzetten  | Open   |
+| 4   | Tests voor verboden uitvoering, ontbrekende velden, blokkade en doorzetten  | Gereed |
 
 ## Logboek
 
@@ -35,3 +35,10 @@ Branch: `feature/US-15-oplossing-uitvoeren`, vanaf `develop` (0c46cf7).
 - Het formulier bevat beoordeling, type actie, acties, doel, tijdstip, resultaat en bewijsreferentie. Het terugstuurdeel bevat reden, coordinator en toelichting. De knoppen blijven uitgeschakeld tot de verplichte velden gevuld zijn. Bij 409 vraagt de melding om te vernieuwen.
 - Typen, labels en validatie staan in `execution.ts`, met unit-tests in `frontend/tests/execution.test.ts`.
 - `npm run format:check`, `npm test` (98 tests geslaagd) en `npm run build` zijn geslaagd.
+
+### 4. Tests
+
+- `ExecutionServiceTests` draait op SQL Server en volgt de echte keten van intaketoestand, classificatie en overdracht (US-07) tot toewijzing (US-06). De tests dekken T01 tot en met T04: wie mag vastleggen, opslag van alle velden, de overgang naar de analist, terugsturen en audit.
+- `ExecutionRulesTests` test de validatie, de tijdcontrole, het JSON-formaat, de historieregel en de labels zonder database.
+- Alle 30 tests voor US-15 zijn geslaagd. De 9 tests die lokaal falen, vragen een vertrouwd SQL-certificaat en raken US-15 niet. Zie [US-15-TESTBEWIJS.md](US-15-TESTBEWIJS.md).
+- Nog open: de browsercontrole bij de review.
