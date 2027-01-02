@@ -55,7 +55,38 @@ Terugsturen is een `CaseEvent` met `Kind` `ExecutionReturned` en JSON met `versi
 
 De System Owner kan het ticket niet afsluiten. Afsluiten hoort bij US-38.
 
-## 5. Open punten
+De analist moet nog actief zijn en de rol Analist of Senior analist hebben in dezelfde klant en scope. Is dat niet zo, dan weigert de server het vastleggen met 409 en stuurt de System Owner het ticket terug naar de coordinator.
+
+## 5. Routes
+
+Alle routes vereisen een sessie en, bij wijzigingen, het CSRF-token. `ExecutionService` controleert rechten en versies onafhankelijk van de frontend.
+
+| Methode en route                                        | Verwerking                                                                 |
+| ------------------------------------------------------- | -------------------------------------------------------------------------- |
+| `GET /api/v1/workqueue/{org}/{alert}/execution`         | Uitvoeringen van het ticket, `canRecord`, analist, coordinators en versie  |
+| `POST /api/v1/workqueue/{org}/{alert}/execution`        | `RecordExecutionRequest`: uitvoering vastleggen en doorzetten naar analist |
+| `POST /api/v1/workqueue/{org}/{alert}/execution/return` | `ReturnExecutionRequest`: terugsturen naar coordinator (204)               |
+
+| Status | Betekenis                                                                                    |
+| ------ | -------------------------------------------------------------------------------------------- |
+| 400    | Verplicht veld ontbreekt, ongeldige waarde of tijdstip buiten het ticket                     |
+| 403    | Geen System Owner in deze scope, niet de toegewezen System Owner of geen geldige coordinator |
+| 404    | Melding onbekend, van een andere klant of buiten de eigen werkvoorraad                       |
+| 409    | Verkeerde ticketstatus, verouderde versie of analist niet meer beschikbaar                   |
+
+Lezen volgt de werkvoorraad van US-04 en US-45: de toegewezen System Owner, de analist van de melding en rollen met scope-inzicht zien de uitvoeringen.
+
+## 6. Audit
+
+| Handeling             | Auditactie                              | Object |
+| --------------------- | --------------------------------------- | ------ |
+| Uitvoering raadplegen | `Uitvoering geraadpleegd`               | Ticket |
+| Uitvoering vastleggen | `Uitvoering geregistreerd`              | Ticket |
+| Terugsturen           | `Ticket teruggestuurd naar coordinator` | Ticket |
+
+Elke actie komt in de klantaudit, samen met de `CaseEvent` en de ticketwijziging in één `SaveChanges`, en daarna in `platform.Audit`. Geweigerde en mislukte pogingen legt `SocService.AuditOperation` vast als `Rejected`, `Denied` of `Failed` (US-48).
+
+## 7. Open punten
 
 1. **Type actie.** De lijst is een voorstel. Het team of de opdrachtgever bevestigt de waarden.
 2. **Bewijssoorten.** US-15 legt een tekstuele referentie vast. Zodra US-17 bestanden ondersteunt, kan de referentie naar een bestand verwijzen.
