@@ -2,7 +2,9 @@ import { Badge, Button, PageHeader, Panel } from '../../components/Ui';
 import { fmt } from '../../types/domain';
 import AlertTimeline from './AlertTimeline';
 import ClassificationPanel from './ClassificationPanel';
+import ExecutionPanel from './ExecutionPanel';
 import { optionLabel, outcomes, showsClassification } from './classification';
+import { showsExecution } from './execution';
 import { SlaIndicator } from '../shared/SlaIndicator';
 import TicketAssignmentForm from './TicketAssignmentForm';
 import {
@@ -199,6 +201,13 @@ export default function WorkQueueDetails({
           alertId={item.id}
           onChanged={onChanged}
           onHandedOver={onBack}
+        />
+      )}
+      {showsExecution(detail) && (
+        <ExecutionPanel
+          organizationId={item.organizationId}
+          alertId={item.id}
+          onHandedOff={onBack}
         />
       )}
       {detail.sla && (

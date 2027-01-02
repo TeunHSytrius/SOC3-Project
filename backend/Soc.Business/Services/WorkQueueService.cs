@@ -204,12 +204,16 @@ public sealed class WorkQueueService(
             .Select(entry => new WorkQueueHistoryEvent(entry.At, entry.Actor, entry.Text, "Alert"))
             .ToListAsync();
 
+        // US-15: execution records are stored as JSON; the history shows a readable line.
         var ticketHistory = ticket is null
             ? []
-            : await tenantDb.CaseEvents.AsNoTracking()
+            : (await tenantDb.CaseEvents.AsNoTracking()
                 .Where(entry => entry.CaseId == ticket.Id)
-                .Select(entry => new WorkQueueHistoryEvent(entry.At, entry.Actor, entry.Text, "Ticket"))
-                .ToListAsync();
+                .Select(entry => new { entry.At, entry.Actor, entry.Kind, entry.Text })
+                .ToListAsync())
+                .Select(entry => new WorkQueueHistoryEvent(entry.At, entry.Actor,
+                    ExecutionRules.HistoryText(entry.Kind, entry.Text), "Ticket"))
+                .ToList();
 
         var original = NullIfBlank(extra.Original);
         var truncated = original is not null && original.Length > AlertDetailLimits.MaxOriginalLength;
